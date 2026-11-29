@@ -34,7 +34,7 @@
 
 This document is the Requirements Analysis Report (WBS-18.5). It builds on the Requirements Specification (WBS-18.4, version 1.1) and is traced to the Project Charter (05.10.2026) and Project Plan v1.1 (19.10.2026).
 
-- **Sections 2 and 3** are the specification: FR-01–FR-100, NFR-01–NFR-35, UT-01–UT-09, P-01–P-05, SC-01–SC-13, US-01–US-42 and UC-01–UC-31.
+- **Sections 2 and 3** are the specification: FR-01–FR-100, NFR-01–NFR-35, UT-01–UT-09, P-01–P-05, SC-01–SC-13, US-01–US-42 and 18 use cases, UC-01–UC-28 (merged IDs are listed in 3.4.1).
 - **Section 4** is the user interface model: ten screens, UI-01–UI-10, mapped to user stories, Project Plan components and requirements.
 - **Section 5** gives the flow diagrams:
   - the data model of every service schema, with what is built, in review or planned;
@@ -412,7 +412,7 @@ From `/api/docs` Kerem scripts twenty repositories. Bursts get 429 with `Retry-A
 | - | WBS-18.5 | Course deliverable: Requirement Analysis Report. | - |
 | - | WBS-18.6 | Course deliverable: Software Design Report. | - |
 | - | WBS-18.7 | Course deliverable: Software Test Report. | - |
-| - | WBS-18.8 | Demo day (UC-30, UC-31). | - |
+| - | WBS-18.8 | Demo day (FR-95, FR-96). | - |
 
 ### 3.3 Use Case Diagrams
 
@@ -439,78 +439,63 @@ flowchart LR
     subgraph System["git2"]
         subgraph Access["Identity and access"]
             UC04(["UC-04: Sign in/out"])
-            UC05(["UC-05: Configure SSO/LDAP"])
-            UC06(["UC-06: Sign in with SSO/LDAP"])
             UC07(["UC-07: Manage users, orgs, teams"])
             UC08(["UC-08: Manage tokens and SSH keys"])
         end
         subgraph Platform["API and docs"]
-            UC09(["UC-09: Call REST API via gateway"])
-            UC29(["UC-29: Read API reference and guides"])
+            UC09(["UC-09: Use REST API and reference"])
         end
         subgraph Code["Repositories"]
-            UC10(["UC-10: Create/delete repository"])
-            UC11(["UC-11: Push and clone"])
-            UC12(["UC-12: Browse code and history"])
-            UC13(["UC-13: Search code (optional)"])
+            UC10(["UC-10: Create repository, use with Git"])
+            UC12(["UC-12: Browse and search code"])
             UC14(["UC-14: Protect a branch"])
-            UC15(["UC-15: Git LFS"])
         end
         subgraph Review["Review and issues"]
-            UC16(["UC-16: Open MR"])
-            UC17(["UC-17: Review MR"])
+            UC16(["UC-16: Open and review MR"])
             UC18(["UC-18: Merge MR"])
-            UC19(["UC-19: Track issues"])
-            UC20(["UC-20: Read notifications"])
+            UC19(["UC-19: Issues and notifications"])
         end
         subgraph CICD["CI/CD"]
-            UC21(["UC-21: Run pipeline on push"])
-            UC22(["UC-22: Follow pipeline"])
+            UC21(["UC-21: Run and follow pipeline"])
         end
         subgraph AdminPlane["Admin plane"]
-            UC03(["UC-03: Set up instance, change settings"])
+            UC03(["UC-03: Set up and administer instance"])
             UC23(["UC-23: Manage runners"])
-            UC24(["UC-24: Audit log and health"])
             UC25(["UC-25: Configure and run backups"])
         end
         subgraph Operations["Server operations"]
-            UC01(["UC-01: Install git2"])
-            UC02(["UC-02: Upgrade git2"])
+            UC01(["UC-01: Install and upgrade git2"])
             UC26(["UC-26: Restore on new server"])
         end
         subgraph Clients["Terminal and AI clients"]
             UC27(["UC-27: Use git2 CLI"])
             UC28(["UC-28: Use git2 via MCP"])
         end
-        subgraph E2E["End-to-end flows"]
-            UC30(["UC-30: Push to merge"])
-            UC31(["UC-31: New instance into service"])
-        end
     end
 
-    Dev --> UC04 & UC06 & UC08 & UC09 & UC10 & UC11 & UC12 & UC13 & UC15 & UC16 & UC19 & UC20 & UC21 & UC22 & UC27 & UC29 & UC30
-    Lead --> UC04 & UC10 & UC14 & UC17 & UC18 & UC19 & UC20 & UC30
-    Admin --> UC04 & UC03 & UC05 & UC07 & UC23 & UC24 & UC25 & UC29 & UC31
-    Ops --> UC01 & UC02 & UC26 & UC29 & UC31
+    Dev --> UC04 & UC08 & UC09 & UC10 & UC12 & UC16 & UC19 & UC21 & UC27
+    Lead --> UC04 & UC10 & UC14 & UC16 & UC18 & UC19
+    Admin --> UC04 & UC03 & UC07 & UC23 & UC25
+    Ops --> UC01 & UC26
     Agent --> UC28 & UC09
-    UC05 --- IdP
-    UC06 --- IdP
+    UC03 --- IdP
+    UC04 --- IdP
     UC21 --- Runner
     UC23 --- Runner
-    UC22 --- Store
+    UC21 --- Store
     UC25 --- Store
     UC26 --- Store
     Clock --> UC25
     Access ~~~ Code ~~~ CICD
     Platform ~~~ Review ~~~ Clients
-    Operations ~~~ AdminPlane ~~~ E2E
+    Operations ~~~ AdminPlane
 ```
 
 **Notes:**
 
-- **Actors.** UT-01 and UT-02 use the Dash plane, the CLI (UC-27) or Git (UC-11); UT-03 the Admin plane; UT-04 the host or cluster; UT-05 only git2-mcp and the REST API. UT-06–UT-09 support; UT-09 starts scheduled backups.
-- **Coverage (task: use cases).** T-01: UC-09. T-02: UC-04. T-03: UC-07, UC-08. T-04: UC-05, UC-06. T-05: UC-10, UC-11. T-06: UC-12, UC-13 (optional, WBS-6.2). T-07: UC-14, UC-15. T-08: UC-16–UC-18. T-09: UC-19, UC-20. T-10: UC-21–UC-23. T-11: UC-03, UC-23, UC-24. T-12: UC-25, UC-26. T-13: UC-01, UC-02. T-14: UC-27. T-15: UC-28. T-16: UC-29. T-17: UC-30, UC-31. T-18 is a process task with no use case.
-- **Relationships** («include», «extend») are shown only in 3.3.2–3.3.13.
+- **Actors.** UT-01 and UT-02 use the Dash plane, the CLI (UC-27) or Git (UC-10); UT-03 the Admin plane; UT-04 the host or cluster; UT-05 only git2-mcp and the REST API. UT-06–UT-09 support; UT-09 starts scheduled backups.
+- **Coverage.** The use cases of each task are in 3.4.1. T-17 runs them end to end, and T-18 is a process task with no use case.
+- **Relationships** («include», «extend») are shown only in 3.3.2–3.3.12.
 
 #### 3.3.2 Functionality-Specific Use Case Diagram: Identity and Access Management
 
@@ -522,30 +507,30 @@ flowchart LR
 
     subgraph System["git2: auth-svc, admin-api, admin-web"]
         UC04(["UC-04: Sign in/out"])
-        UC06(["UC-06: Sign in with SSO/LDAP"])
         UC08(["UC-08: Manage tokens and SSH keys"])
         UC07(["UC-07: Manage users, orgs, teams"])
-        UC05(["UC-05: Configure SSO/LDAP"])
+        UC03(["UC-03: Set up and administer instance"])
+        SSO(["Sign in with SSO/LDAP (FR-22, FR-23)"])
         Refresh(["Refresh session (FR-10)"])
         Sync(["Sync teams from LDAP groups (FR-24)"])
         Audit(["Write audit entry (FR-68)"])
     end
 
-    Dev --> UC04 & UC06 & UC08
-    Admin --> UC04 & UC07 & UC05
-    UC06 -.->|«extend»| UC04
+    Dev --> UC04 & UC08
+    Admin --> UC04 & UC07 & UC03
+    SSO -.->|«extend»| UC04
     UC04 -.->|«include»| Refresh
-    UC06 -.->|«include»| Sync
+    SSO -.->|«include»| Sync
     UC07 -.->|«include»| Audit
-    UC05 -.->|«include»| Audit
-    UC05 --- IdP
-    UC06 --- IdP
+    UC03 -.->|«include»| Audit
+    UC03 --- IdP
+    SSO --- IdP
 ```
 
-**Functionality covered:** T-02, T-03, T-04 / FR-08–FR-24 / UC-04–UC-08  
+**Functionality covered:** T-02, T-03, T-04 / FR-08–FR-24 / UC-03, UC-04, UC-07, UC-08  
 **Diagram notes:**
 
-- UC-06 extends UC-04: SSO/LDAP replaces the password step when a provider is configured. UC-08 is self-service.
+- SSO or LDAP sign-in extends UC-04 once an administrator connects a provider (UC-03). UC-08 is self-service.
 
 #### 3.3.3 Functionality-Specific Use Case Diagram: Service Foundation, API Gateway and Documentation
 
@@ -553,33 +538,30 @@ flowchart LR
 flowchart LR
     Dev["UT-01 Developer"]
     Agent["UT-05 AI agent"]
-    Admin["UT-03 Admin"]
-    Ops["UT-04 Operator"]
 
     subgraph System["git2: gateway, contracts, docs"]
-        UC09(["UC-09: Call REST API via gateway"])
-        UC29(["UC-29: Read API reference and guides"])
+        UC09(["UC-09: Use REST API and reference"])
+        Docs(["Read API reference and guides (FR-91–FR-94)"])
         Limit(["Check rate limit (FR-05)"])
         Token(["Validate token (FR-03, FR-12)"])
         Perm(["Check permission (FR-16)"])
         Cache(["Serve cached read (FR-06)"])
     end
 
-    Dev --> UC09 & UC29
+    Dev --> UC09
     Agent --> UC09
-    Admin --> UC29
-    Ops --> UC29
+    UC09 -.->|«include»| Docs
     UC09 -.->|«include»| Limit
     UC09 -.->|«include»| Token
     UC09 -.->|«include»| Perm
     Cache -.->|«extend»| UC09
 ```
 
-**Functionality covered:** T-01, T-16 / FR-01–FR-07, FR-99, FR-91–FR-94 / UC-09, UC-29  
+**Functionality covered:** T-01, T-16 / FR-01–FR-07, FR-99, FR-91–FR-94 / UC-09  
 **Diagram notes:**
 
 - Cache extends only frequently read data. The CLI and git2-mcp also use UC-09.
-- The event outbox (FR-04) is part of UC-11 and UC-21.
+- The event outbox (FR-04) is part of UC-10 and UC-21.
 
 #### 3.3.4 Functionality-Specific Use Case Diagram: Repository Hosting, Code Browsing, Branch Protection and Git LFS
 
@@ -589,32 +571,31 @@ flowchart LR
     Lead["UT-02 Team lead"]
 
     subgraph System["git2: git-svc, dash-api, dash-web"]
-        UC10(["UC-10: Create/delete repository"])
-        UC11(["UC-11: Push and clone"])
-        UC12(["UC-12: Browse code and history"])
-        UC13(["UC-13: Search code (optional, FR-33)"])
+        UC10(["UC-10: Create repository, use with Git"])
+        UC12(["UC-12: Browse and search code"])
         UC14(["UC-14: Protect a branch"])
-        UC15(["UC-15: Git LFS (FR-37)"])
         Rules(["Check branch rules (FR-35)"])
         Event(["Record repo.pushed (FR-04)"])
+        LFS(["Git LFS (FR-37)"])
         SSH(["SSH transport (optional, FR-29)"])
+        Search(["Search code (optional, FR-33)"])
     end
 
-    Dev --> UC10 & UC11 & UC12 & UC13 & UC15
+    Dev --> UC10 & UC12
     Lead --> UC10 & UC14
-    UC11 -.->|«include»| Rules
-    UC11 -.->|«include»| Event
-    UC15 -.->|«extend»| UC11
-    SSH -.->|«extend»| UC11
-    UC13 -.->|«extend»| UC12
+    UC10 -.->|«include»| Rules
+    UC10 -.->|«include»| Event
+    LFS -.->|«extend»| UC10
+    SSH -.->|«extend»| UC10
+    Search -.->|«extend»| UC12
 ```
 
-**Functionality covered:** T-05, T-06, T-07 / FR-25–FR-37 / UC-10–UC-15  
+**Functionality covered:** T-05, T-06, T-07 / FR-25–FR-37 / UC-10, UC-12, UC-14  
 **Diagram notes:**
 
-- UT-01 starts UC-10 to UC-13 and UC-15; UT-02 starts UC-10 and UC-14.
-- Every push (UC-11) «include»s the branch-rule check and one `repo.pushed` record.
-- LFS (UC-15) and optional SSH «extend» UC-11; optional search (UC-13) «extend»s UC-12.
+- UT-01 starts UC-10 and UC-12; UT-02 starts UC-10 and UC-14.
+- Every push (UC-10) «include»s the branch-rule check and one `repo.pushed` record.
+- LFS and optional SSH «extend» UC-10; optional search «extend»s UC-12.
 
 #### 3.3.5 Functionality-Specific Use Case Diagram: Merge Requests and Code Review
 
@@ -624,33 +605,30 @@ flowchart LR
     Lead["UT-02 Team lead"]
 
     subgraph System["git2: dash-api, git-svc, dash-web"]
-        UC16(["UC-16: Open MR"])
-        UC17(["UC-17: Review MR"])
+        UC16(["UC-16: Open and review MR"])
         UC18(["UC-18: Merge MR"])
         Diff(["Show diff and commits (FR-39)"])
         Status(["Show pipeline status (FR-59)"])
         Rules(["Check branch rules (FR-36)"])
         Mention(["Notify mentioned users (FR-48)"])
-        UC21(["UC-21: Run pipeline on push"])
+        UC21(["UC-21: Run and follow pipeline"])
     end
 
     Dev --> UC16
-    Lead --> UC17 & UC18
+    Lead --> UC16 & UC18
     UC16 -.->|«include»| Diff
-    UC17 -.->|«include»| Diff
-    UC17 -.->|«include»| Status
+    UC16 -.->|«include»| Status
     UC18 -.->|«include»| Status
     UC18 -.->|«include»| Rules
     UC18 -.->|«include»| UC21
     Mention -.->|«extend»| UC16
-    Mention -.->|«extend»| UC17
 ```
 
-**Functionality covered:** T-08 (and FR-36 of T-07, FR-59 of T-10) / FR-36, FR-38–FR-44, FR-59 / UC-16–UC-18  
+**Functionality covered:** T-08 (and FR-36 of T-07, FR-59 of T-10) / FR-36, FR-38–FR-44, FR-59 / UC-16, UC-18  
 **Diagram notes:**
 
 - A merge updates the target branch, so it includes UC-21.
-- A Write-role developer may also do UC-17 and UC-18 if branch rules allow.
+- A Write-role developer may also review and merge if branch rules allow.
 
 #### 3.3.6 Functionality-Specific Use Case Diagram: Issue Tracking and Notifications
 
@@ -660,22 +638,21 @@ flowchart LR
     Lead["UT-02 Team lead"]
 
     subgraph System["git2: dash-api, dash-web"]
-        UC19(["UC-19: Track issues"])
-        UC20(["UC-20: Read notifications (live, FR-49)"])
+        UC19(["UC-19: Issues and notifications"])
         Labels(["Labels and milestones (FR-46)"])
-        Mention(["Create mention notification (FR-48)"])
+        Mention(["Notify mentioned users live (FR-48, FR-49)"])
     end
 
-    Lead --> UC19 & UC20
-    Dev --> UC19 & UC20
+    Lead --> UC19
+    Dev --> UC19
     Labels -.->|«extend»| UC19
     UC19 -.->|«include»| Mention
 ```
 
-**Functionality covered:** T-09 / FR-45–FR-49 / UC-19, UC-20  
+**Functionality covered:** T-09 / FR-45–FR-49 / UC-19  
 **Diagram notes:**
 
-- Labels and milestones need the Write role. UC-20 reads notifications from UC-16, UC-17, UC-19.
+- Labels and milestones need the Write role. Mentions in UC-16 and UC-19 notify users live.
 
 #### 3.3.7 Functionality-Specific Use Case Diagram: CI/CD Pipelines
 
@@ -688,8 +665,7 @@ flowchart LR
     Store["UT-08 Object storage"]
 
     subgraph System["git2: ci-svc, git2-runner, dash-web"]
-        UC21(["UC-21: Run pipeline on push"])
-        UC22(["UC-22: Follow pipeline"])
+        UC21(["UC-21: Run and follow pipeline"])
         UC23(["UC-23: Manage runners"])
         Validate(["Validate .git2-ci.yml (FR-50, FR-52)"])
         RunJob(["Run job in own container (FR-55)"])
@@ -699,21 +675,21 @@ flowchart LR
         Retry(["Cancel or retry (FR-60)"])
     end
 
-    Dev --> UC21 & UC22
+    Dev --> UC21
     Admin --> UC23 & Secrets
     Lead --> Secrets
     UC21 -.->|«include»| Validate
     UC21 -.->|«include»| RunJob
+    UC21 -.->|«include»| Live
     Cache -.->|«extend»| RunJob
     Secrets -.->|«extend»| UC21
-    UC22 -.->|«include»| Live
-    Retry -.->|«extend»| UC22
+    Retry -.->|«extend»| UC21
     RunJob --- Runner
     UC23 --- Runner
-    UC22 --- Store
+    UC21 --- Store
 ```
 
-**Functionality covered:** T-10, parts of T-01 and T-11 / FR-04, FR-50–FR-63, FR-66, FR-67 / UC-21–UC-23  
+**Functionality covered:** T-10, parts of T-01 and T-11 / FR-04, FR-50–FR-63, FR-66, FR-67 / UC-21, UC-23  
 **Diagram notes:**
 
 - Secrets and cache extend UC-21 only when defined. Artifacts go to object storage (FR-57).
@@ -727,26 +703,25 @@ flowchart LR
     Runner["UT-07 CI runner"]
 
     subgraph System["git2: admin-api, admin-web"]
-        UC03(["UC-03: Set up instance, change settings"])
+        UC03(["UC-03: Set up and administer instance"])
         UC23(["UC-23: Manage runners"])
-        UC24(["UC-24: Audit log and health"])
         Wizard(["Create first admin (FR-64)"])
         Audit(["Write audit entry (FR-68)"])
-        Health(["Read health checks (FR-07, FR-69)"])
+        Health(["Audit log and health (FR-07, FR-69)"])
     end
 
-    Admin --> UC03 & UC23 & UC24
+    Admin --> UC03 & UC23
     UC03 -.->|«include»| Wizard
     UC03 -.->|«include»| Audit
     UC23 -.->|«include»| Audit
-    UC24 -.->|«include»| Health
+    Health -.->|«extend»| UC03
     UC23 --- Runner
 ```
 
-**Functionality covered:** T-11 / FR-07, FR-64–FR-69 / UC-03, UC-23, UC-24  
+**Functionality covered:** T-11 / FR-07, FR-64–FR-69 / UC-03, UC-23  
 **Diagram notes:**
 
-- First-admin creation runs only on a fresh instance; later visits change settings (FR-65). UC-05, UC-07 are in 3.3.2.
+- First-admin creation runs only on a fresh instance; later visits change settings (FR-65) or read the audit log and health. UC-07 is in 3.3.2.
 
 #### 3.3.9 Functionality-Specific Use Case Diagram: Backup and Restore
 
@@ -788,28 +763,26 @@ flowchart LR
     Ops["UT-04 Operator"]
 
     subgraph System["git2: git2ctl, Compose, Helm, images"]
-        UC01(["UC-01: Install git2"])
-        UC02(["UC-02: Upgrade git2"])
+        UC01(["UC-01: Install and upgrade git2"])
         Pull(["Pull multi-arch images from GHCR (FR-80)"])
         Health(["Wait for health checks (FR-07)"])
+        Upgrade(["Upgrade to a newer release (FR-78)"])
         Helm(["Helm path (FR-79)"])
         AIO(["All-in-one image (FR-81)"])
     end
 
-    Ops --> UC01 & UC02
+    Ops --> UC01
     UC01 -.->|«include»| Pull
-    UC02 -.->|«include»| Pull
     UC01 -.->|«include»| Health
-    UC02 -.->|«include»| Health
+    Upgrade -.->|«extend»| UC01
     Helm -.->|«extend»| UC01
-    Helm -.->|«extend»| UC02
     AIO -.->|«extend»| UC01
 ```
 
-**Functionality covered:** T-13 / FR-77–FR-82 / UC-01, UC-02  
+**Functionality covered:** T-13 / FR-77–FR-82 / UC-01  
 **Diagram notes:**
 
-- Helm extends both; all-in-one extends install only. The reference instance (FR-82) uses the same flows.
+- Upgrades, Helm and the all-in-one image extend UC-01. The reference instance (FR-82) uses the same flows.
 
 #### 3.3.11 Functionality-Specific Use Case Diagram: git2 CLI
 
@@ -820,24 +793,22 @@ flowchart LR
     subgraph System["git2: CLI (Typer + Textual) and server"]
         UC27(["UC-27: Use git2 CLI"])
         Login(["Sign in with a PAT"])
-        UC11(["UC-11: Push and clone"])
-        UC16(["UC-16: Open MR"])
-        UC17(["UC-17: Review MR"])
+        UC10(["UC-10: Create repository, use with Git"])
+        UC16(["UC-16: Open and review MR"])
         TUI(["Terminal UI (FR-86)"])
     end
 
     Dev --> UC27
     UC27 -.->|«include»| Login
-    UC27 -.->|«include»| UC11
+    UC27 -.->|«include»| UC10
     UC27 -.->|«include»| UC16
-    UC27 -.->|«include»| UC17
     TUI -.->|«extend»| UC27
 ```
 
 **Functionality covered:** T-14 / FR-83–FR-86 / UC-27  
 **Diagram notes:**
 
-- UT-01 starts UC-27, which «include»s PAT sign-in, push and clone (UC-11), and opening and reviewing MRs (UC-16, UC-17).
+- UT-01 starts UC-27, which «include»s PAT sign-in, push and clone (UC-10), and opening and reviewing MRs (UC-16).
 - The terminal UI «extend»s UC-27 when `git2` runs without arguments.
 
 #### 3.3.12 Functionality-Specific Use Case Diagram: AI Agent Integration (MCP)
@@ -850,7 +821,7 @@ flowchart LR
     subgraph System["git2: git2-mcp and REST API"]
         UC28(["UC-28: Use git2 via MCP"])
         UC08(["UC-08: Manage tokens and SSH keys"])
-        UC09(["UC-09: Call REST API via gateway"])
+        UC09(["UC-09: Use REST API and reference"])
         ReadOnly(["Refuse write tools (FR-89)"])
     end
 
@@ -865,567 +836,263 @@ flowchart LR
 
 - Each tool call uses the scoped PAT (UC-08) through UC-09, so normal permissions apply.
 
-#### 3.3.13 Functionality-Specific Use Case Diagram: End-to-End Integration Flows
-
-```mermaid
-flowchart LR
-    Dev["UT-01 Developer"]
-    Lead["UT-02 Team lead"]
-    Admin["UT-03 Admin"]
-    Ops["UT-04 Operator"]
-    Runner["UT-07 CI runner"]
-    IdP["UT-06 Identity provider"]
-
-    subgraph System["git2: integrated system"]
-        UC30(["UC-30: Push to merge"])
-        UC31(["UC-31: New instance into service"])
-        UC04(["UC-04: Sign in/out"])
-        UC11(["UC-11: Push and clone"])
-        UC16(["UC-16: Open MR"])
-        UC17(["UC-17: Review MR"])
-        UC21(["UC-21: Run pipeline on push"])
-        UC18(["UC-18: Merge MR"])
-        UC01(["UC-01: Install git2"])
-        UC03(["UC-03: Set up instance"])
-        UC07(["UC-07: Manage users, orgs, teams"])
-        UC05(["UC-05: Configure SSO/LDAP"])
-        UC23(["UC-23: Manage runners"])
-        UC24(["UC-24: Audit log and health"])
-    end
-
-    Dev --> UC30
-    Lead --> UC30
-    Ops --> UC31
-    Admin --> UC31
-    UC30 -.->|«include»| UC04 & UC11 & UC21 & UC16 & UC17 & UC18
-    UC31 -.->|«include»| UC01 & UC03 & UC07 & UC05 & UC23 & UC24
-    UC21 --- Runner
-    UC05 --- IdP
-```
-
-**Functionality covered:** T-17 / FR-95, FR-96 / UC-30, UC-31  
-**Diagram notes:**
-
-- UC-30 is the D-02 developer flow; UC-31 is the D-03 administrator flow.
-- Both run in the Playwright E2E suite (WBS-17.2) and the Friday integration check (WBS-17.1).
-
 ### 3.4 Use Cases
 
 #### 3.4.1 Use Case Coverage Matrix
 
 | Project Plan task ID | Functional requirement ID(s) | Use case ID(s) | Scenario ID(s) |
 |---|---|---|---|
-| T-01 | FR-01–FR-07, FR-99 | UC-09, UC-11, UC-21, UC-24 | SC-13, SC-04, SC-01 |
+| T-01 | FR-01–FR-07, FR-99 | UC-09, UC-10, UC-21 | SC-13, SC-04, SC-01 |
 | T-02 | FR-03, FR-08–FR-13 | UC-04 | SC-03, SC-01 |
 | T-03 | FR-14–FR-20 | UC-07, UC-08 | SC-02, SC-03, SC-09 |
-| T-04 | FR-21–FR-24 | UC-05, UC-06 | SC-02, SC-03 |
-| T-05 | FR-25–FR-29 | UC-10, UC-11 | SC-03, SC-13 |
-| T-06 | FR-30–FR-33, FR-97, FR-98 | UC-12, UC-13 | SC-03, SC-09 |
-| T-07 | FR-34–FR-37 | UC-14, UC-15, UC-18 | SC-06, SC-05 |
-| T-08 | FR-36, FR-38–FR-44, FR-59 | UC-16, UC-17, UC-18 | SC-05 |
-| T-09 | FR-45–FR-49 | UC-19, UC-20 | SC-07 |
-| T-10 | FR-50–FR-63 | UC-21, UC-22, UC-23 | SC-04, SC-05, SC-09 |
-| T-11 | FR-07, FR-64–FR-69 | UC-03, UC-23, UC-24 | SC-01, SC-02, SC-11 |
+| T-04 | FR-21–FR-24 | UC-03, UC-04 | SC-02, SC-03 |
+| T-05 | FR-25–FR-29 | UC-10 | SC-03, SC-13 |
+| T-06 | FR-30–FR-33, FR-97, FR-98 | UC-12 | SC-03, SC-09 |
+| T-07 | FR-34–FR-37 | UC-10, UC-14, UC-18 | SC-06, SC-05 |
+| T-08 | FR-36, FR-38–FR-44, FR-59 | UC-16, UC-18 | SC-05 |
+| T-09 | FR-45–FR-49 | UC-19 | SC-07 |
+| T-10 | FR-50–FR-63 | UC-21, UC-23 | SC-04, SC-05, SC-09 |
+| T-11 | FR-07, FR-64–FR-69 | UC-03, UC-23 | SC-01, SC-02, SC-11 |
 | T-12 | FR-70–FR-76, FR-100 | UC-25, UC-26 | SC-10 |
-| T-13 | FR-77–FR-82 | UC-01, UC-02 | SC-01, SC-11, SC-12 |
+| T-13 | FR-77–FR-82 | UC-01 | SC-01, SC-11, SC-12 |
 | T-14 | FR-83–FR-86 | UC-27 | SC-08 |
 | T-15 | FR-87–FR-90 | UC-28 | SC-09 |
-| T-16 | FR-91–FR-94 | UC-29 | SC-01, SC-12, SC-13 |
-| T-17 | FR-82, FR-95, FR-96 | UC-30, UC-31 | SC-05, SC-02 |
+| T-16 | FR-91–FR-94 | UC-09, UC-01 | SC-01, SC-12, SC-13 |
+| T-17 | FR-82, FR-95, FR-96 | FR-95: UC-10, UC-16, UC-18, UC-21. FR-96: UC-01, UC-03, UC-07, UC-23 | SC-05, SC-02 |
 | T-18 | (project management and course reports; no system behavior) | (none) | (none) |
 
-Every development task of Project Plan §1.3 is covered. Optional items FR-29, FR-33 and FR-63 appear as alternative flows of UC-11 and UC-21, and as UC-13.
+- Every development task of Project Plan §1.3 is covered. The optional FR-29, FR-33 and FR-63 are alternative flows of UC-10, UC-12 and UC-21.
+- **Merged in version 2.0,** so that each use case is one user goal: UC-02 into UC-01; UC-05 and UC-24 into UC-03; UC-06 into UC-04; UC-11 and UC-15 into UC-10; UC-13 into UC-12; UC-17 into UC-16; UC-20 into UC-19; UC-22 into UC-21; UC-29 into UC-09. UC-30 and UC-31 are dropped: T-17 runs the use cases above end to end.
 
-#### 3.4.2 UC-01: Install git2
+#### 3.4.2 UC-01: Install and Upgrade git2
 
 | Field | Description |
 |---|---|
-| **Use case ID** | UC-01 |
-| **Use case name** | Install git2 |
-| **Goal / Purpose** | The operator brings up git2 on the organization's own server with one command. |
+| **Goal / Purpose** | git2 running on the organization's own server. |
 | **Actor(s)** | UT-04 (Platform operator) |
 | **Related Project Plan task(s)** | T-13, T-16 |
-| **Related functional requirement(s)** | FR-77, FR-79, FR-80, FR-81, FR-92 |
+| **Related functional requirement(s)** | FR-77–FR-82, FR-92 |
 
-**Pre-condition(s):**
-- Linux host (amd64/arm64) with Docker and Compose; DNS name and TLS certificate.
-- Registry reachable; release images published (FR-80).
+**Pre-condition(s):** A Linux host with Docker, a DNS name and a certificate.
 
 **Main success flow:**
 
-1. **Operator:** Runs `git2ctl install <host>` (FR-77), following the install guide (FR-92).
-2. **System:** Checks Docker, Compose, free ports 80/443, architecture.
-3. **System:** Writes `git2.yaml` with host name and new secrets.
-4. **System:** Pulls images for the architecture.
-5. **System:** Starts services, PostgreSQL, Redis on named volumes; runs migrations.
-6. **System:** Waits for health checks (FR-07); prints the HTTPS address.
-7. **Operator:** Opens the address; wizard opens (UC-03).
+1. **Operator:** Runs `git2ctl install`, following the install guide.
+2. **System:** Checks the host, starts every service and prints the HTTPS address once all are healthy.
+3. **Operator:** Opens the address; the setup wizard follows (UC-03).
 
 **Alternative flows:**
 
-- **A1: Kubernetes (from step 1):** Helm chart with a values file, one Deployment per service (FR-79); step 6 when pods are healthy.
-- **A2: All-in-one image (from step 5):** One container runs everything (FR-81); step 6.
-- **A3: Already installed (from step 2):** Refuses, suggests `git2ctl upgrade` (UC-02); no change.
+- **A1: Kubernetes (from step 1):** Installs with the Helm chart.
+- **A2: Upgrade (from step 1):** `git2ctl upgrade` moves to a newer release and keeps all data.
 
 **Exception / error flows (if applicable):**
 
-- **E1: Prerequisite missing (step 2):** Names it (e.g. "port 443 in use"); nothing written.
-- **E2: Image pull fails (step 4):** Registry error shown; nothing started.
-- **E3: Service unhealthy (step 6):** Names service and logs; containers stay up.
+- **E1: Prerequisite missing (step 2):** Named; nothing installed.
+- **E2: Upgrade fails (A2):** The new version does not start; data can be restored (UC-26).
 
-**Post-condition(s):**
-- HTTPS reachable, healthy, data on persistent volumes, `git2.yaml` on host.
-- No user yet; wizard waits.
-- Under 10 minutes on a clean host (NFR-15).
+**Post-condition(s):** git2 healthy within 10 minutes on a clean host; no user yet.
 
-#### 3.4.3 UC-02: Upgrade git2
+#### 3.4.3 UC-03: Set Up and Administer the Instance
 
 | Field | Description |
 |---|---|
-| **Use case ID** | UC-02 |
-| **Use case name** | Upgrade git2 |
-| **Goal / Purpose** | The operator moves a running instance to a newer release without data loss. |
-| **Actor(s)** | UT-04 (Platform operator) |
-| **Related Project Plan task(s)** | T-13 |
-| **Related functional requirement(s)** | FR-78, FR-80, FR-82 |
+| **Goal / Purpose** | Configure git2 without editing server files. |
+| **Actor(s)** | UT-03 (Instance administrator); UT-06 (Identity provider) |
+| **Related Project Plan task(s)** | T-11, T-04 |
+| **Related functional requirement(s)** | FR-07, FR-20, FR-21, FR-23, FR-24, FR-64, FR-65, FR-68, FR-69 |
 
-**Pre-condition(s):**
-- Instance installed with `git2ctl` (Helm for A2); newer release published.
-- Snapshot taken first (recommended, UC-25).
+**Pre-condition(s):** git2 installed (UC-01).
 
 **Main success flow:**
 
-1. **Operator:** Runs `git2ctl upgrade`, optionally with a target version.
-2. **System:** Shows both versions, asks to confirm.
-3. **Operator:** Confirms.
-4. **System:** Pulls images, stops services, migrates, restarts; keeps volumes and `git2.yaml`.
-5. **System:** Waits for health checks; reports the new version.
+1. **Administrator:** Creates the first administrator account and names the instance in the setup wizard.
+2. **System:** Closes the wizard for good and opens Admin.
+3. **Administrator:** Connects the OIDC provider and the LDAP directory, and maps directory groups to teams.
+4. **System:** Tests each connection, then saves and audits it.
 
 **Alternative flows:**
 
-- **A1: Already latest (from step 2):** "No upgrade available"; no change.
-- **A2: Kubernetes (from step 1):** `helm upgrade` replaces Deployments and migrates; step 5.
-- **A3: Live reference instance (whole flow):** Team upgrades the public reference instance after each release tag (FR-82).
+- **A1: Change settings (from step 3):** Saved and audited with the old and new value.
+- **A2: Audit log and health (from step 3):** Shows who changed what, and each component's status.
 
 **Exception / error flows (if applicable):**
 
-- **E1: Migration fails (step 4):** Stops, names it, new version not started; restore via UC-26.
-- **E2: Service unhealthy (step 5):** Names service and logs; data unchanged.
+- **E1: Wrong settings or provider unreachable (step 4):** Error shown; nothing saved.
 
-**Post-condition(s):**
-- Target release running; health checks pass.
-- Repositories, users, teams, settings, pipeline history unchanged.
+**Post-condition(s):** One administrator, no public sign-up, every change audited.
 
-#### 3.4.4 UC-03: Set Up the Instance and Change Settings
+#### 3.4.4 UC-04: Sign In and Out
 
 | Field | Description |
 |---|---|
-| **Use case ID** | UC-03 |
-| **Use case name** | Set up the instance and change settings |
-| **Goal / Purpose** | The administrator creates the first admin account and later changes settings without editing server files. |
-| **Actor(s)** | UT-03 (Instance administrator) |
-| **Related Project Plan task(s)** | T-11, T-03 |
-| **Related functional requirement(s)** | FR-64, FR-65, FR-20, FR-68 |
+| **Goal / Purpose** | One sign-in for Dash and Admin. |
+| **Actor(s)** | UT-01, UT-02, UT-03 (any user); UT-06 (Identity provider) |
+| **Related Project Plan task(s)** | T-02, T-04 |
+| **Related functional requirement(s)** | FR-08–FR-14, FR-22, FR-23 |
 
-**Pre-condition(s):**
-- Instance installed and healthy (UC-01).
-- Main flow: no administrator yet. A1: administrator signed in.
+**Pre-condition(s):** An active account, or one at the identity provider.
 
 **Main success flow:**
 
-1. **Administrator:** Opens the HTTPS address.
-2. **System:** No administrator: shows the setup wizard.
-3. **Administrator:** Enters email, username, password, instance name, external URL.
-4. **System:** Validates, creates account, stores settings, audits.
-5. **System:** Closes wizard permanently, signs in, opens Admin.
+1. **User:** Signs in with email and password on the shared page.
+2. **System:** Opens the app. The other plane needs no new sign-in, and the session renews itself.
+3. **User:** Signs out; the session ends everywhere.
 
 **Alternative flows:**
 
-- **A1: Change settings later (from step 1):** Edit in **Instance settings**; validated, applied, old and new value audited (FR-65, FR-68).
-- **A2: Wizard opened after setup (from step 2):** Sign-in page shown; wizard not reusable (FR-64).
+- **A1: SSO or LDAP (from step 1):** Signs in at the provider or with directory credentials. The first time links or creates the account; teams follow the directory groups.
 
 **Exception / error flows (if applicable):**
 
-- **E1: Invalid input (step 4):** Fields marked, nothing created; back to step 3.
-- **E2: Database unavailable (step 4):** 5xx "try again"; nothing created.
+- **E1: Wrong credentials, too many tries, or account disabled (step 1):** Refused with the reason.
+- **E2: Provider unreachable (A1):** Password sign-in still works.
 
-**Post-condition(s):**
-- Exactly one administrator; wizard closed; settings audited.
-- No public sign-up (FR-20); accounts only via UC-07 or UC-06.
+**Post-condition(s):** Signed in once for both planes, or signed out everywhere.
 
-#### 3.4.5 UC-04: Sign In and Sign Out
+#### 3.4.5 UC-07: Manage Users, Organizations and Teams
 
 | Field | Description |
 |---|---|
-| **Use case ID** | UC-04 |
-| **Use case name** | Sign in and sign out |
-| **Goal / Purpose** | A user signs in once and works in Dash and Admin with a secure, revocable session. |
-| **Actor(s)** | UT-01 (Software developer); UT-02 (Team lead / reviewer); UT-03 (Instance administrator) |
-| **Related Project Plan task(s)** | T-02, T-01 |
-| **Related functional requirement(s)** | FR-03, FR-08, FR-09, FR-10, FR-11, FR-12, FR-13 |
-
-**Pre-condition(s):**
-- Active account (SSO identity for A1); HTTPS reachable.
-
-**Main success flow:**
-
-1. **User:** Opens Dash or Admin.
-2. **System:** No session: shared sign-in page (FR-08).
-3. **User:** Enters email and password.
-4. **System:** Verifies, creates Redis session, returns access and refresh tokens in headers (FR-09).
-5. **System:** Opens the app; other plane needs no new sign-in; Admin only for administrators.
-6. **System:** Rotates the pair before expiry; old refresh token dies (FR-10).
-7. **User:** Selects **Sign out**.
-8. **System:** Revokes both tokens (FR-11).
-
-**Alternative flows:**
-
-- **A1: Single sign-on (from step 3):** Continues in UC-06 (extends this), returns at step 5.
-- **A2: Non-administrator opens Admin (from step 5):** 403 with a message; Dash stays available.
-- **A3: Reused refresh token (from step 6):** Whole session ended (FR-10); back to step 2.
-
-**Exception / error flows (if applicable):**
-
-- **E1: Wrong credentials (step 4):** 401 "invalid credentials", same for unknown email (FR-13).
-- **E2: Too many attempts (step 4):** 429 with `Retry-After` (FR-13).
-- **E3: Account disabled (step 4):** 403 "account is disabled" (FR-13, FR-14).
-- **E4: PostgreSQL or Redis down (step 4 or 6):** 503 "try again"; client keeps tokens (NFR-22).
-
-**Post-condition(s):**
-- Signed in: one Redis session; token pair valid in both planes.
-- Signed out: every service refuses both tokens (FR-12).
-
-#### 3.4.6 UC-05: Configure SSO and LDAP
-
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-05 |
-| **Use case name** | Configure SSO and LDAP |
-| **Goal / Purpose** | The administrator connects the OIDC provider and LDAP directory so staff use existing accounts and teams follow the directory. |
-| **Actor(s)** | UT-03 (Instance administrator, primary); UT-06 (Identity provider, supporting) |
-| **Related Project Plan task(s)** | T-04 |
-| **Related functional requirement(s)** | FR-21, FR-23, FR-24, FR-68 |
-
-**Pre-condition(s):**
-- Administrator signed in; teams exist (UC-07).
-- OIDC client registered with git2's redirect URL; LDAP reachable with bind account.
-
-**Main success flow:**
-
-1. **Administrator:** In **Authentication**, adds OIDC: name, issuer URL, client ID and secret.
-2. **System:** Reads discovery document, validates, stores secret as instance secret, audits (FR-21).
-3. **Administrator:** Adds LDAP: URL, bind account and password, user and group search bases.
-4. **System:** Tests bind and sample search (FR-23).
-5. **Administrator:** Maps LDAP groups to git2 teams and saves.
-6. **System:** Stores and audits; sign-in page offers both (FR-24).
-
-**Alternative flows:**
-
-- **A1: One method only (from step 1 or 3):** Other part skipped; step 6.
-- **A2: Disable a provider (from step 1):** Removed from sign-in, audited; its accounts remain but cannot use it.
-
-**Exception / error flows (if applicable):**
-
-- **E1: Wrong issuer or unreachable provider (step 2):** Error shown; nothing saved.
-- **E2: LDAP bind or search fails (step 4):** Directory error shown; nothing saved.
-
-**Post-condition(s):**
-- Providers on sign-in page; mapping stored; changes audited.
-
-#### 3.4.7 UC-06: Sign In with SSO or LDAP
-
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-06 |
-| **Use case name** | Sign in with SSO or LDAP |
-| **Goal / Purpose** | A user signs in with an organization account; git2 creates or links the account and syncs teams. |
-| **Actor(s)** | UT-01 (Software developer, any user, primary); UT-06 (Identity provider, supporting) |
-| **Related Project Plan task(s)** | T-04 |
-| **Related functional requirement(s)** | FR-22, FR-23, FR-24, FR-20 |
-
-**Pre-condition(s):**
-- Provider configured (UC-05); user exists there.
-
-**Main success flow:**
-
-1. **User:** Selects **Sign in with** the OIDC provider.
-2. **System:** Redirects to the provider.
-3. **User:** Authenticates at the provider.
-4. **Identity provider:** Redirects back with an authorization code.
-5. **System:** Exchanges code, validates ID token, finds linked account.
-6. **System:** Session and tokens as in UC-04 step 4; opens the app.
-
-**Alternative flows:**
-
-- **A1: First OIDC sign-in (from step 5):** Links to the account with the same verified email, else creates one from claims (FR-22, FR-20); step 6.
-- **A2: LDAP sign-in (from step 1):** (1) User enters LDAP credentials. (2) System binds, reads groups. (3) Creates account on first sign-in; syncs mapped teams every time (FR-23, FR-24). Step 6.
-
-**Exception / error flows (if applicable):**
-
-- **E1: Fails or cancelled at provider (step 3 or A2.2):** Back to sign-in with a message.
-- **E2: Provider or directory unreachable (step 5 or A2.2):** 503 "sign-in provider unavailable"; local sign-in (UC-04) still works.
-- **E3: git2 account disabled (step 5):** Refused with "account is disabled" (FR-14).
-
-**Post-condition(s):**
-- Signed in; account linked to the external identity.
-- After LDAP sign-in, teams match current groups.
-
-#### 3.4.8 UC-07: Manage Users, Organizations and Teams
-
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-07 |
-| **Use case name** | Manage users, organizations and teams |
-| **Goal / Purpose** | The administrator maintains accounts, organizations, teams and roles so each person reaches exactly the repositories they need. |
+| **Goal / Purpose** | Each person reaches exactly the repositories they need. |
 | **Actor(s)** | UT-03 (Instance administrator) |
 | **Related Project Plan task(s)** | T-03 |
 | **Related functional requirement(s)** | FR-14, FR-15, FR-16, FR-20, FR-68 |
 
-**Pre-condition(s):**
-- Administrator signed in to Admin.
+**Pre-condition(s):** Administrator signed in.
 
 **Main success flow:**
 
-1. **Administrator:** Opens **Users**.
-2. **System:** Lists users: status, sign-in method, admin flag.
-3. **Administrator:** **New user**: email, username, initial password.
-4. **System:** Checks uniqueness (case-insensitive), creates, audits.
-5. **Administrator:** Creates organization and team; adds users.
-6. **Administrator:** Grants the team Read, Write or Maintain on the organization or one repository.
-7. **System:** Stores, audits steps 5–6, enforces on every API call and Git operation (FR-16).
+1. **Administrator:** Creates a user.
+2. **Administrator:** Creates an organization and a team, and adds the user.
+3. **Administrator:** Grants the team Read, Write or Maintain.
+4. **System:** Audits each change and applies it to every request.
 
 **Alternative flows:**
 
-- **A1: Disable or re-enable (from step 2):** Disable blocks sign-in, refresh and PATs, audited (FR-14); re-enable does not restore tokens.
-- **A2: Edit a user (from step 2):** Email, username or admin flag; uniqueness checked; audited.
-- **A3: Change membership or roles (from step 5 or 6):** Applies on next request; audited.
+- **A1: Disable a user (from step 1):** Sign-in and tokens stop at once.
 
 **Exception / error flows (if applicable):**
 
-- **E1: Duplicate email or username (step 4):** 409 "email already registered" or "username already taken"; nothing created.
-- **E2: Caller not administrator (any step):** admin-api returns 403 (FR-16).
+- **E1: Email or username taken (step 1):** Refused; nothing created.
 
-**Post-condition(s):**
-- Stored; permissions apply at once; changes audited.
-- No public sign-up (FR-20).
+**Post-condition(s):** Permissions apply at once; no public sign-up.
 
-#### 3.4.9 UC-08: Manage Personal Access Tokens and SSH Keys
+#### 3.4.6 UC-08: Manage Personal Access Tokens and SSH Keys
 
 | Field | Description |
 |---|---|
-| **Use case ID** | UC-08 |
-| **Use case name** | Manage personal access tokens and SSH keys |
-| **Goal / Purpose** | A user gives Git clients, scripts, the git2 CLI and AI agents limited, revocable access. |
+| **Goal / Purpose** | Revocable access for Git, scripts, the CLI and agents. |
 | **Actor(s)** | UT-01 (Software developer, any user) |
 | **Related Project Plan task(s)** | T-03 |
 | **Related functional requirement(s)** | FR-17, FR-18, FR-19 |
 
-**Pre-condition(s):**
-- User signed in (UC-04 or UC-06).
+**Pre-condition(s):** Signed in (UC-04).
 
 **Main success flow:**
 
-1. **User:** **Access tokens** > **New token**.
-2. **User:** Names it, picks scopes (e.g. read-only).
-3. **System:** Stores only the hash; shows the value once (FR-17).
-4. **User:** Puts it in the Git credential helper, git2 CLI or git2-mcp config.
-5. **User:** Adds a public key with a title in **SSH keys**.
-6. **System:** Validates, stores, shows fingerprint (FR-19).
+1. **User:** Creates a token with a name and scopes.
+2. **System:** Shows its value once.
+3. **User:** Adds an SSH public key; the system shows its fingerprint.
 
 **Alternative flows:**
 
-- **A1: Revoke a token (from step 1):** Invalid at once; next use gets 401 (FR-18).
-- **A2: Remove an SSH key (from step 5):** Deleted; the optional SSH transport (FR-29) rejects it.
+- **A1: Revoke a token or remove a key (from step 1 or 3):** It stops working at once.
 
 **Exception / error flows (if applicable):**
 
-- **E1: Invalid or duplicate SSH key (step 6):** Rejected with reason.
-- **E2: Token used beyond scope (after step 4):** Write with a read-only token gets 403 (FR-16, FR-17).
+- **E1: Invalid or duplicate key (step 3):** Refused with the reason.
 
-**Post-condition(s):**
-- Token listed by name and scopes; value never shown again.
-- Key listed with fingerprint; revoked tokens and removed keys stop working.
+**Post-condition(s):** Tokens listed by name and scopes; values never shown again.
 
-#### 3.4.10 UC-09: Call the REST API Through the Gateway
+#### 3.4.7 UC-09: Use the REST API and Its Reference
 
 | Field | Description |
 |---|---|
-| **Use case ID** | UC-09 |
-| **Use case name** | Call the REST API through the gateway |
-| **Goal / Purpose** | A program acting for a user reads or changes git2 data through the documented REST API with predictable errors. |
-| **Actor(s)** | UT-01 (Software developer: script author, git2 CLI); UT-05 (AI coding agent, through git2-mcp) |
-| **Related Project Plan task(s)** | T-01 |
-| **Related functional requirement(s)** | FR-01, FR-02, FR-03, FR-05, FR-06, FR-07, FR-16, FR-99 |
+| **Goal / Purpose** | Programs read and change git2 data through a documented API. |
+| **Actor(s)** | UT-01 (Software developer: scripts, git2 CLI); UT-05 (AI coding agent) |
+| **Related Project Plan task(s)** | T-01, T-16 |
+| **Related functional requirement(s)** | FR-01–FR-07, FR-16, FR-91–FR-94, FR-99 |
 
-**Pre-condition(s):**
-- Client has a PAT or access token (UC-08, UC-04); endpoint from the OpenAPI spec (FR-01, FR-91).
+**Pre-condition(s):** A token (UC-08).
 
 **Main success flow:**
 
-1. **Client:** Sends HTTPS request with token to `/api/...`.
-2. **System (gateway):** Terminates TLS, checks rate budget (FR-05).
-3. **System (gateway):** Validates token, strips client identity headers, forwards with `Authorization` unchanged to the owning service (FR-02, FR-03, FR-99).
-4. **System (service):** Re-verifies token, checks role (FR-16).
-5. **System (service):** Acts; response matches OpenAPI (FR-01).
-6. **System (gateway):** Returns it.
+1. **Developer:** Looks up an endpoint in the API reference.
+2. **Client:** Sends an HTTPS request with the token.
+3. **System:** Checks the token, the rate limit and the caller's role, then answers as the reference describes.
 
 **Alternative flows:**
 
-- **A1: Cached read (from step 5):** Served from Redis, no PostgreSQL query (FR-06); step 6.
-- **A2: Health check (from step 1):** Service, PostgreSQL and Redis status, no token needed (FR-07).
+- **A1: Guides (from step 1):** Install, admin and user guides, and each repository's README.
+- **A2: Health check (from step 2):** Answered without a token.
 
 **Exception / error flows (if applicable):**
 
-- **E1: Missing or invalid token (step 3):** Gateway 401 with `{"error": "…"}`; no service reached (FR-03).
-- **E2: Rate limit exceeded (step 2):** 429 with `Retry-After` (FR-05).
-- **E3: Not permitted (step 4):** 403 (FR-16).
-- **E4: Invalid body (step 5):** 400 for unknown fields, trailing data or body over 64 KiB.
-- **E5: Database or Redis fault (step 4 or 5):** 5xx, never 401; client keeps its token (NFR-22).
-- **E6: Service unreachable or slow (step 3):** 503 if unreachable, 504 on timeout.
+- **E1: No valid token, over the limit, or not permitted (step 3):** Refused with a documented error.
 
-**Post-condition(s):**
-- Every request answered per OpenAPI or refused with a documented status.
-- No request reaches a service without a valid token, except FR-03 exemptions.
+**Post-condition(s):** Every request is answered or refused as documented.
 
-#### 3.4.11 UC-10: Create or Delete a Repository
+#### 3.4.8 UC-10: Create a Repository and Use It with Git
 
 | Field | Description |
 |---|---|
-| **Goal / Purpose** | Repositories without asking IT. |
-| **Actor(s)** | UT-01 (Software developer); UT-02 (Team lead / reviewer) |
-| **Related Project Plan task(s)** | T-05 |
-| **Related functional requirement(s)** | FR-25, FR-26, FR-16 |
+| **Goal / Purpose** | Repositories without asking IT; code moved with standard `git`. |
+| **Actor(s)** | UT-01 (Software developer); UT-02 (Team lead) |
+| **Related Project Plan task(s)** | T-05, T-07, T-01 |
+| **Related functional requirement(s)** | FR-04, FR-25–FR-29, FR-35, FR-37 |
 
-**Pre-condition(s):**
-- Signed in; Maintain to create in an organization or to delete.
+**Pre-condition(s):** Signed in, with a token (UC-08); Maintain to create in an organization.
 
 **Main success flow:**
 
-1. **Developer:** Submits the **New repository** form.
-2. **System:** Checks the name (FR-25), creates the repository, shows the clone URL.
+1. **Developer:** Creates a repository with a valid, unused name.
+2. **Developer:** Clones and pushes over HTTPS with `git`.
+3. **System:** Checks the role and the branch rules, updates the branches and records the push for CI.
 
 **Alternative flows:**
 
-- **A1: Delete (from step 1):** Name typed; unlisted, refused over Git, name free at once (FR-26).
+- **A1: Large files (from step 2):** Stored with Git LFS.
+- **A2: SSH, optional (from step 2):** With a registered key.
+- **A3: Delete (from step 1):** A maintainer types the name; the name is free at once.
 
 **Exception / error flows (if applicable):**
 
-- **E1: Name taken or invalid (step 2):** Rule shown; nothing created.
-- **E2: No permission (step 2 or A1):** 403 (FR-16).
+- **E1: Name taken or invalid (step 1):** Rule shown; nothing created.
+- **E2: Missing role or protected branch (step 3):** Refused; branches unchanged.
 
-**Post-condition(s):**
-- Clonable and pushable (UC-11); after A1, gone.
+**Post-condition(s):** The repository can be cloned; each accepted push is recorded once.
 
-#### 3.4.12 UC-11: Push and Clone with Git
-
-| Field | Description |
-|---|---|
-| **Goal / Purpose** | Move code with standard `git`. |
-| **Actor(s)** | UT-01 (Software developer) |
-| **Related Project Plan task(s)** | T-05, T-01, T-03, T-07 |
-| **Related functional requirement(s)** | FR-27, FR-28, FR-29, FR-04, FR-35, FR-19 |
-
-**Pre-condition(s):**
-- Repository (UC-10); PAT (UC-08); Read to clone, Write to push.
-
-**Main success flow:**
-
-1. **Developer:** Clones over HTTPS.
-2. **System:** Checks Read; serves it (FR-27, FR-28).
-3. **Developer:** Pushes.
-4. **System:** Checks Write and branch rules; updates refs; records `repo.pushed` (FR-35, FR-04).
-
-**Alternative flows:**
-
-- **A1: SSH, optional (from step 1):** Registered key (FR-19, FR-29).
-- **A2: LFS files (from step 3):** UC-15 first.
-
-**Exception / error flows (if applicable):**
-
-- **E1: Bad token or role (step 2 or 4):** Refused (FR-28).
-- **E2: Protected branch (step 4):** Refused; refs unchanged (FR-35).
-- **E3: Crash after the ref update (step 4):** No event or pipeline (FR-04).
-
-**Post-condition(s):**
-- Clone, or refs updated with one event (except E3).
-
-#### 3.4.13 UC-12: Browse Code and History
+#### 3.4.9 UC-12: Browse and Search Code
 
 | Field | Description |
 |---|---|
-| **Use case ID** | UC-12 |
-| **Use case name** | Browse code and history |
-| **Goal / Purpose** | A developer reads files and history of any branch or tag in the browser without cloning. |
+| **Goal / Purpose** | Read files and history without cloning. |
 | **Actor(s)** | UT-01 (Software developer; also UT-02) |
 | **Related Project Plan task(s)** | T-06 |
-| **Related functional requirement(s)** | FR-30, FR-31, FR-32, FR-97, FR-98 |
+| **Related functional requirement(s)** | FR-30–FR-33, FR-97, FR-98 |
 
-**Pre-condition(s):**
-- Signed in with Read role.
-
-**Main success flow:**
-
-1. **Developer:** Picks the repository in Dash (FR-97).
-2. **System:** Default branch tree and latest commit.
-3. **Developer:** Picks a branch or tag.
-4. **System:** Its tree (FR-32).
-5. **Developer:** Opens a file.
-6. **System:** Syntax highlighting and line numbers (FR-30).
-7. **Developer:** Opens history, picks a commit.
-8. **System:** Message, author, date, per-file diffs (FR-31).
-
-**Alternative flows:**
-
-- **A1: Empty repository (from step 2):** Clone URL and first-push instructions (FR-98).
-- **A2: Search (from step 3):** Via UC-13 (optional); step 6 at the line.
-- **A3: Binary, large or LFS file (from step 6):** Binary: size and download link. Over 1 MiB: first 1 MiB, a notice and a download link. LFS: the pointer, marked as LFS (FR-30).
-- **A4: Link to a line (from step 6):** Line number gives a shareable URL that highlights it (FR-30).
-- **A5: File or directory history (from step 7):** Only commits touching it (FR-31).
-
-**Exception / error flows (if applicable):**
-
-- **E1: Missing branch, tag or path (step 4 or 6):** "not found" with link to default branch.
-- **E2: No Read role (step 1):** Not listed; URL shows "not found" (FR-16, FR-97).
-- **E3: Large commit (step 8):** Over 300 files: first 300, marked truncated (FR-31).
-
-**Post-condition(s):**
-- Read-only; nothing changed.
-
-#### 3.4.14 UC-13: Search Code (Optional)
-
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-13 |
-| **Use case name** | Search code |
-| **Goal / Purpose** | A developer or AI agent finds text in a repository's default branch. |
-| **Actor(s)** | UT-01 (Software developer); UT-05 (AI coding agent, through `search_code`) |
-| **Related Project Plan task(s)** | T-06 (optional activity WBS-6.2) |
-| **Related functional requirement(s)** | FR-33, FR-88 |
-
-**Pre-condition(s):**
-- WBS-6.2 delivered.
-- Read role; default branch has commits.
+**Pre-condition(s):** Read role.
 
 **Main success flow:**
 
-1. **Developer:** Types a query.
-2. **System:** Searches the default branch.
-3. **System:** Lists matching files and lines, linked to the file view.
-4. **Developer:** Opens a result; UC-12 view at the line.
+1. **Developer:** Picks a repository from the list.
+2. **Developer:** Picks a branch or tag and opens a file, highlighted, with line links.
+3. **Developer:** Opens the history and a commit's diff.
 
 **Alternative flows:**
 
-- **A1: No matches (from step 3):** "no results"; back to step 1.
-- **A2: AI agent (from step 1):** `search_code` via git2-mcp, same endpoint (FR-88).
+- **A1: Empty repository (from step 1):** Clone URL and first-push steps.
+- **A2: Binary, large or LFS file (from step 2):** Shown as FR-30 describes, with a download link.
+- **A3: Search, optional (from step 2):** Matching lines on the default branch.
 
 **Exception / error flows (if applicable):**
 
-- **E1: Feature not delivered (step 1):** No search box; `search_code` returns "not available".
+- **E1: No Read role (step 1):** Not listed; its address shows "not found".
 
-**Post-condition(s):**
-- Nothing changed.
+**Post-condition(s):** Nothing changes.
 
-#### 3.4.15 UC-14: Protect a Branch
+#### 3.4.10 UC-14: Protect a Branch
 
 | Field | Description |
 |---|---|
@@ -1434,13 +1101,12 @@ Every development task of Project Plan §1.3 is covered. Optional items FR-29, F
 | **Related Project Plan task(s)** | T-07 |
 | **Related functional requirement(s)** | FR-34, FR-35, FR-36 |
 
-**Pre-condition(s):**
-- Maintain role; branch exists.
+**Pre-condition(s):** Maintain role.
 
 **Main success flow:**
 
-1. **Team lead:** Sets push, merge and approval rules in repository settings.
-2. **System:** Saves; enforces them on every push (UC-11) and merge (UC-18); never allows force-push or deletion (FR-34–FR-36).
+1. **Team lead:** Sets push, merge and approval rules for a branch in repository settings.
+2. **System:** Saves them and applies them to every push (UC-10) and merge (UC-18); force-pushes and deletion are always refused.
 
 **Alternative flows:**
 
@@ -1450,129 +1116,54 @@ Every development task of Project Plan §1.3 is covered. Optional items FR-29, F
 
 - **E1: Not a maintainer, or no such branch (step 2):** Nothing saved.
 
-**Post-condition(s):**
-- Rules enforced on every push and merge.
+**Post-condition(s):** The rules hold for every push and merge.
 
-#### 3.4.16 UC-15: Store Large Files with Git LFS
-
-| Field | Description |
-|---|---|
-| **Goal / Purpose** | Large files without bloating history. |
-| **Actor(s)** | UT-01 (Software developer) |
-| **Related Project Plan task(s)** | T-07 |
-| **Related functional requirement(s)** | FR-37, FR-28, FR-70 |
-
-**Pre-condition(s):**
-- `git-lfs`; PAT; Write to upload, Read to download.
-
-**Main success flow:**
-
-1. **Developer:** Tracks files with `git lfs track`; pushes.
-2. **System:** Checks Write; stores missing objects after size and hash checks; accepts the push (UC-11).
-3. **Developer:** A colleague clones; objects download after a Read check.
-
-**Alternative flows:**
-
-- **A1: Object already stored (from step 2):** Skipped.
-
-**Exception / error flows (if applicable):**
-
-- **E1: No Write role (step 2):** 403; push fails.
-- **E2: Hash or size mismatch (step 2):** Object refused.
-
-**Post-condition(s):**
-- In the next snapshot (FR-70); no locking.
-
-#### 3.4.17 UC-16: Open a Merge Request
+#### 3.4.11 UC-16: Open and Review a Merge Request
 
 | Field | Description |
 |---|---|
-| **Use case ID** | UC-16 |
-| **Use case name** | Open a merge request |
-| **Goal / Purpose** | Request review of a branch before merging. |
-| **Actor(s)** | UT-01: Software developer |
+| **Goal / Purpose** | A change reviewed line by line before it is merged. |
+| **Actor(s)** | UT-01 (Software developer); UT-02 (Team lead / reviewer) |
 | **Related Project Plan task(s)** | T-08 |
-| **Related functional requirement(s)** | FR-38, FR-39, FR-44, FR-48, FR-59 |
+| **Related functional requirement(s)** | FR-38–FR-41, FR-44, FR-48, FR-59 |
 
-**Pre-condition(s):**
-- Source branch pushed (UC-11); developer has Write.
-
-**Main success flow:**
-
-1. **Developer:** Selects **New merge request**.
-2. **Developer:** Picks source and target branches.
-3. **System:** Previews commits and diff (FR-39).
-4. **Developer:** Enters title, description, optional `@username` mentions; submits.
-5. **System:** Creates open merge request `!n`, notifies mentions (FR-48), shows source pipeline status (FR-59).
-
-**Alternative flows:**
-
-- **A1: New commits (from step 5):** Commits, diff, pipeline update (FR-39); inline comments on changed lines become outdated (FR-40).
-- **A2: Close and reopen (from step 5):** Closed merge requests move to the closed list (FR-44); author can reopen (FR-38).
-
-**Exception / error flows (if applicable):**
-
-- **E1: Nothing to merge (at step 3):** No diff; nothing created.
-- **E2: Same branch twice (at step 2):** Selection refused.
-- **E3: No Write role (at step 5):** 403 (FR-16).
-
-**Post-condition(s):**
-- Listed under **Open** (FR-44) with diff and pipeline status.
-
-#### 3.4.18 UC-17: Review a Merge Request
-
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-17 |
-| **Use case name** | Review a merge request |
-| **Goal / Purpose** | Check a change line by line, discuss and approve it. |
-| **Actor(s)** | UT-02: Team lead / reviewer (also UT-01 with Write) |
-| **Related Project Plan task(s)** | T-08, T-10 |
-| **Related functional requirement(s)** | FR-39, FR-40, FR-41, FR-48, FR-59 |
-
-**Pre-condition(s):**
-- Merge request open (UC-16); Read to comment, Write to approve.
+**Pre-condition(s):** Source branch pushed (UC-10); Write role.
 
 **Main success flow:**
 
-1. **Reviewer:** Opens the merge request.
-2. **System:** Shows description, commits, diff, approvals, pipeline (FR-39, FR-59).
-3. **Reviewer:** Comments on a diff line.
-4. **System:** Shows comment on the line; notifies mentions (FR-40, FR-48).
-5. **Author (UT-01):** Pushes a fix.
-6. **System:** Updates diff and pipeline.
-7. **Reviewer:** Selects **Approve**.
-8. **System:** Lists reviewer as approver (FR-41).
+1. **Developer:** Picks the source and target branches, previews the diff and opens merge request `!n`.
+2. **Reviewer:** Comments on diff lines; mentioned users are notified.
+3. **Developer:** Pushes a fix; the diff and pipeline status update.
+4. **Reviewer:** Approves.
 
 **Alternative flows:**
 
-- **A1: General comment or reply (from step 3):** Saved; continues at step 4.
-- **A2: Withdraw approval (from step 8):** Reviewer removed from approvers.
+- **A1: Close or reopen (from step 1):** It moves between the open and closed lists.
+- **A2: Withdraw approval (from step 4):** The reviewer leaves the approvers.
 
 **Exception / error flows (if applicable):**
 
-- **E1: Read role only (at step 8):** 403; commenting still allowed.
+- **E1: Nothing to merge (step 1):** Nothing created.
+- **E2: Read role only (step 4):** May comment, not approve.
 
-**Post-condition(s):**
-- Comments and approvals visible to all Read users.
+**Post-condition(s):** Comments and approvals visible to every Read user.
 
-#### 3.4.19 UC-18: Merge a Merge Request
+#### 3.4.12 UC-18: Merge a Merge Request
 
 | Field | Description |
 |---|---|
 | **Goal / Purpose** | Merge a reviewed change with the agreed strategy. |
-| **Actor(s)** | UT-02: Team lead / reviewer (or UT-01 where branch rules allow) |
-| **Related Project Plan task(s)** | T-08, T-07, T-10 |
-| **Related functional requirement(s)** | FR-42, FR-43, FR-36, FR-59, FR-51 |
+| **Actor(s)** | UT-02 (Team lead / reviewer; UT-01 where branch rules allow) |
+| **Related Project Plan task(s)** | T-08, T-07 |
+| **Related functional requirement(s)** | FR-36, FR-42, FR-43, FR-59 |
 
-**Pre-condition(s):**
-- Merge request open; Write, or the protected target's rules met.
+**Pre-condition(s):** Merge request open (UC-16).
 
 **Main success flow:**
 
-1. **System:** Shows mergeability or why not (FR-43), a failed-pipeline warning (FR-59), approvals.
-2. **Team lead:** Picks merge commit, squash or fast-forward (FR-42).
-3. **System:** Re-checks rules (FR-36), merges, records the update as a push; a pipeline starts (UC-21, FR-51).
+1. **System:** Shows whether it can merge, the approvals and any failed pipeline.
+2. **Team lead:** Picks merge commit, squash or fast-forward.
+3. **System:** Checks the branch rules, merges and starts the target's pipeline (UC-21).
 
 **Alternative flows:**
 
@@ -1580,460 +1171,211 @@ Every development task of Project Plan §1.3 is covered. Optional items FR-29, F
 
 **Exception / error flows (if applicable):**
 
-- **E1: Conflicts (step 1 or 3):** Files listed; target unchanged (FR-43); author fixes (UC-16 A1).
-- **E2: Rules not met (step 3):** Refused with reason (FR-36).
-- **E3: Target moved (step 3):** Merged again if clean, else E1.
-- **E4: Source moved since review (step 3):** Nothing merged; the new commits are shown.
+- **E1: Conflicts (step 1 or 3):** Files listed; target unchanged.
+- **E2: Rules not met (step 3):** Refused with the reason.
+- **E3: Source changed since the review (step 3):** Nothing merged; the new commits are shown.
 
-**Post-condition(s):**
-- Target has the change; merge request merged.
+**Post-condition(s):** The target has the change; the merge request is merged.
 
-#### 3.4.20 UC-19: Track Work with Issues
+#### 3.4.13 UC-19: Track Work with Issues and Notifications
 
 | Field | Description |
 |---|---|
-| **Use case ID** | UC-19 |
-| **Use case name** | Track work with issues |
-| **Goal / Purpose** | Plan work next to code with labels, milestones, assignees, mentions. |
-| **Actor(s)** | UT-02: Team lead / reviewer; UT-01: Software developer |
+| **Goal / Purpose** | Plan work next to the code and hear about mentions at once. |
+| **Actor(s)** | UT-02 (Team lead / reviewer); UT-01 (Software developer) |
 | **Related Project Plan task(s)** | T-09 |
-| **Related functional requirement(s)** | FR-45, FR-46, FR-47, FR-48 |
+| **Related functional requirement(s)** | FR-45–FR-49 |
 
-**Pre-condition(s):**
-- Signed in; Read to create and comment, Write for labels, milestones, assignees.
+**Pre-condition(s):** Read role to create and comment; Write for labels, milestones and assignees.
 
 **Main success flow:**
 
-1. **Team lead:** Opens **Issues**.
-2. **Team lead:** Creates labels `bug`, `feature`, milestone `Release 2.3` (FR-46).
-3. **Team lead:** Creates an issue with labels, milestone, assignee.
-4. **System:** Lists it as open (FR-45).
-5. **Team lead:** Comments mentioning `@deniz`.
-6. **System:** Notifies Deniz (FR-48, UC-20).
-7. **Developer:** Filters by milestone and **assignee: me** (FR-47).
-8. **Developer:** Closes the issue.
+1. **Team lead:** Creates an issue with labels, a milestone and an assignee.
+2. **Team lead:** Comments mentioning `@deniz`.
+3. **System:** Notifies Deniz at once, without a reload.
+4. **Developer:** Opens the notification, filters issues by milestone and assignee, and closes the issue.
 
 **Alternative flows:**
 
-- **A1: Reopen (from step 8):** Author or Write user reopens.
-- **A2: Unknown mention (from step 6):** Text kept; no notification.
+- **A1: Reopen (from step 4):** By the author or a Write user.
+- **A2: User offline (from step 3):** Shown on the next visit.
 
 **Exception / error flows (if applicable):**
 
-- **E1: No Write role (at step 2 or 3):** 403; issue can be created without them.
+- **E1: No Write role (step 1):** Issue created without labels, milestone or assignee.
 
-**Post-condition(s):**
-- Issues stored with state, labels, milestone, assignees, comments; mentions notified.
+**Post-condition(s):** Issue history kept; opened notifications marked read.
 
-#### 3.4.21 UC-20: Read Notifications
-
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-20 |
-| **Use case name** | Read notifications |
-| **Goal / Purpose** | Learn of a mention at once and jump to it. |
-| **Actor(s)** | UT-01: Software developer (any user) |
-| **Related Project Plan task(s)** | T-09 |
-| **Related functional requirement(s)** | FR-48, FR-49 |
-
-**Pre-condition(s):**
-- Signed in; mentioned in UC-16, UC-17 or UC-19.
-
-**Main success flow:**
-
-1. **System:** Pushes the notification live; unread counter rises without reload (FR-49).
-2. **User:** Opens the list.
-3. **System:** Lists newest first: who, where, when.
-4. **User:** Selects one.
-5. **System:** Marks it read; opens the mention.
-
-**Alternative flows:**
-
-- **A1: Mark all as read (from step 3):** Counter becomes zero.
-- **A2: User offline (from step 1):** Stored; shown next visit.
-
-**Exception / error flows (if applicable):**
-
-- **E1: Redis pub/sub down (at step 1):** Stored durably; appears on next page load (NFR-21).
-
-**Post-condition(s):**
-- Opened ones read; counter shows the rest.
-
-#### 3.4.22 UC-21: Run a Pipeline on Push
+#### 3.4.14 UC-21: Run and Follow a Pipeline
 
 | Field | Description |
 |---|---|
-| **Use case ID** | UC-21 |
-| **Use case name** | Run a pipeline on push |
-| **Goal / Purpose** | Build and test every pushed commit in clean containers. |
-| **Actor(s)** | UT-01: Software developer (primary); UT-07: CI runner |
+| **Goal / Purpose** | Every pushed commit built and tested in clean containers, with visible results. |
+| **Actor(s)** | UT-01 (Software developer, primary); UT-07 (CI runner); UT-08 (Object storage) |
 | **Related Project Plan task(s)** | T-10, T-01 |
-| **Related functional requirement(s)** | FR-04, FR-50–FR-57, FR-61–FR-63 |
+| **Related functional requirement(s)** | FR-04, FR-50–FR-63 |
 
-**Pre-condition(s):**
-- `.git2-ci.yml` in the commit; a matching runner (UC-23).
-
-**Main success flow:**
-
-1. **Developer:** Pushes (UC-11).
-2. **System:** Gets `repo.pushed` (FR-04); checks `.git2-ci.yml`; creates a pipeline per pushed ref (FR-50, FR-51).
-3. **Runner:** Runs each job of the next stage in a fresh container with the commit's files and secrets; streams logs; uploads artifacts (FR-53–FR-57, FR-62).
-4. **System:** Records results until the last stage succeeds.
-
-**Alternative flows:**
-
-- **A1: Event repeated, or no file (step 2):** No pipeline (FR-51).
-- **A2: Cache, optional (step 3):** Restored per branch (FR-63).
-
-**Exception / error flows (if applicable):**
-
-- **E1: Invalid file (step 2):** Pipeline failed with the error (FR-52).
-- **E2: A job fails (step 3):** Failed with its reason; later stages skipped (FR-53, FR-61).
-- **E3: Redis or ci-svc restart:** Nothing lost (NFR-21).
-
-**Post-condition(s):**
-- Results shown in Dash and merge requests (UC-22).
-
-#### 3.4.23 UC-22: Follow a Pipeline
-
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-22 |
-| **Use case name** | Follow a pipeline (live logs, artifacts, cancel and retry) |
-| **Goal / Purpose** | Watch a pipeline, find failures, cancel or retry. |
-| **Actor(s)** | UT-01: Software developer (primary); UT-08: Object storage |
-| **Related Project Plan task(s)** | T-10 |
-| **Related functional requirement(s)** | FR-56–FR-60 |
-
-**Pre-condition(s):**
-- Pipeline exists (UC-21); Write to cancel or retry.
+**Pre-condition(s):** `.git2-ci.yml` in the commit; a matching runner (UC-23).
 
 **Main success flow:**
 
-1. **Developer:** Opens a job, from **Pipelines** or a merge request (FR-58, FR-59).
-2. **System:** Shows stages, jobs and the live log (FR-56, NFR-14).
-3. **Developer:** Downloads an artifact (FR-57).
+1. **Developer:** Pushes (UC-10).
+2. **System:** Creates one pipeline per pushed branch or tag.
+3. **Runner:** Runs each stage's jobs in fresh containers with the commit's files and secrets.
+4. **Developer:** Follows the live log from **Pipelines** or the merge request, and downloads artifacts.
 
 **Alternative flows:**
 
-- **A1: Cancel or retry (step 2):** Jobs stop, or the pipeline or one job runs again (FR-60).
+- **A1: Cancel or retry (from step 4):** A Write user stops the jobs, or runs the pipeline or one job again.
+- **A2: Cache, optional (from step 3):** Restored per branch.
 
 **Exception / error flows (if applicable):**
 
-- **E1: No Write role (A1):** 403.
-- **E2: Storage down (step 3):** 503.
+- **E1: Invalid file (step 2):** Pipeline failed with the error.
+- **E2: A job fails (step 3):** Shown with its reason; later stages skipped.
 
-**Post-condition(s):**
-- Viewing changes nothing; A1 changes the pipeline.
+**Post-condition(s):** Results shown in Dash and in the merge request.
 
-#### 3.4.24 UC-23: Register and Manage Runners
+#### 3.4.15 UC-23: Register and Manage Runners
 
 | Field | Description |
 |---|---|
-| **Use case ID** | UC-23 |
-| **Use case name** | Register and manage runners |
 | **Goal / Purpose** | Connect build hosts and control which take jobs. |
-| **Actor(s)** | UT-03: Instance administrator (primary); UT-07: CI runner |
+| **Actor(s)** | UT-03 (Instance administrator, primary); UT-07 (CI runner) |
 | **Related Project Plan task(s)** | T-11, T-10 |
 | **Related functional requirement(s)** | FR-66–FR-68 |
 
-**Pre-condition(s):**
-- Signed in to Admin; a Linux host with Docker (NFR-07).
+**Pre-condition(s):** Signed in to Admin; a Linux host with Docker.
 
 **Main success flow:**
 
-1. **Administrator:** Creates a registration token, shown once (FR-66).
+1. **Administrator:** Creates a one-time registration token.
 2. **Administrator:** Registers git2-runner with it, a name and labels.
-3. **System:** Uses up the token; lists the runner online; audits (FR-67, FR-68).
+3. **System:** Lists the runner as online and audits it.
 
 **Alternative flows:**
 
-- **A1: Pause, resume or remove (step 3):** A paused runner gets no new jobs (FR-67).
+- **A1: Pause, resume or remove (from step 3):** A paused runner takes no new jobs.
 
 **Exception / error flows (if applicable):**
 
-- **E1: Token used or expired (step 3):** Refused.
-- **E2: Runner silent (after step 3):** Offline; its job fails as `runner_lost`.
+- **E1: Token used or expired (step 2):** Refused.
+- **E2: Runner silent (after step 3):** Shown offline; its running job fails.
 
-**Post-condition(s):**
-- Runner listed; actions audited.
+**Post-condition(s):** Runner listed; actions audited.
 
-#### 3.4.25 UC-24: Review Audit Log and System Health
-
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-24 |
-| **Use case name** | Review audit log and system health |
-| **Goal / Purpose** | See component health and who changed what. |
-| **Actor(s)** | UT-03: Instance administrator |
-| **Related Project Plan task(s)** | T-11, T-01 |
-| **Related functional requirement(s)** | FR-07, FR-68, FR-69 |
-
-**Pre-condition(s):**
-- Signed in to Admin.
-
-**Main success flow:**
-
-1. **Administrator:** Opens **Health**.
-2. **System:** Shows each service, PostgreSQL, Redis (FR-07, FR-69).
-3. **Administrator:** Opens **Audit log**.
-4. **System:** Lists time, actor, action, target, newest first (FR-68).
-5. **Administrator:** Filters by actor, action, time range.
-6. **System:** Shows matches.
-
-**Alternative flows:**
-
-- **A1: Component down (from step 2):** Unhealthy, with last check time and error.
-
-**Exception / error flows (if applicable):**
-
-- **E1: Database down (at step 4):** 503 "try again"; PostgreSQL unhealthy.
-
-**Post-condition(s):**
-- Nothing changes; audit entries are not editable or deletable, also via API.
-
-#### 3.4.26 UC-25: Configure and Run Backups
+#### 3.4.16 UC-25: Configure and Run Backups
 
 | Field | Description |
 |---|---|
-| **Use case ID** | UC-25 |
-| **Use case name** | Configure and run backups |
-| **Goal / Purpose** | Back up everything automatically to owned storage, readable only by the key holder. |
-| **Actor(s)** | UT-03: Instance administrator (configures, starts on demand); UT-09: Backup schedule (starts scheduled runs); UT-08: Object storage (supporting) |
+| **Goal / Purpose** | Everything backed up to owned storage, readable only by the key holder. |
+| **Actor(s)** | UT-03 (Instance administrator); UT-09 (Backup schedule); UT-08 (Object storage) |
 | **Related Project Plan task(s)** | T-12 |
-| **Related functional requirement(s)** | FR-70, FR-71, FR-72, FR-73, FR-74, FR-100, FR-65, FR-68 |
+| **Related functional requirement(s)** | FR-65, FR-68, FR-70–FR-74, FR-100 |
 
-**Pre-condition(s):**
-- Signed in to Admin.
-- `git2.yaml` sets destination (S3 bucket or local directory) and `age` public key; private key kept off instance and bucket (NFR-05).
+**Pre-condition(s):** Destination and public key set by the operator; private key kept off the instance.
 
 **Main success flow:**
 
-1. **Administrator:** Opens **Backups**.
-2. **Administrator:** Sees destination and key read-only; sets schedule (nightly default) and retention (FR-65, FR-100).
-3. **System:** Saves; audits (FR-68).
-4. **Backup schedule:** Starts a run (FR-73).
-5. **System:** Snapshots all schemas, repositories, LFS, `git2.yaml`, secrets; writes checksum manifest; encrypts (FR-70, FR-71).
-6. **System:** Uploads (FR-72).
-7. **System:** Records times, size, result (FR-74).
+1. **Administrator:** Sets the schedule and retention in **Backups**.
+2. **Backup schedule:** Starts a run.
+3. **System:** Writes one encrypted snapshot of all data, repositories and settings, with checksums, to the destination.
+4. **System:** Records the run's result.
 
 **Alternative flows:**
 
-- **A1: Back up now (from step 4):** Step 5; audited as administrator-started.
-- **A2: Local disk (from step 2):** Step 6 writes to the directory.
-- **A3: Delete a snapshot (from step 1):** Removed; audited (FR-100, FR-68).
+- **A1: Back up now (from step 2):** Started by the administrator; audited.
+- **A2: Delete a snapshot (from step 1):** Removed; audited.
 
 **Exception / error flows (if applicable):**
 
-- **E1: Destination fails (at step 6):** Run failed with error (FR-74); older snapshots untouched.
-- **E2: Snapshot fails (at step 5):** No partial archive marked complete; run failed.
+- **E1: Snapshot or upload fails (step 3):** Run failed with the error; older snapshots untouched.
 
-**Post-condition(s):**
-- Encrypted snapshot with manifest stored; unreadable without the private key.
+**Post-condition(s):** A snapshot nobody can read without the private key.
 
-#### 3.4.27 UC-26: Restore git2 on a New Server
+#### 3.4.17 UC-26: Restore git2 on a New Server
 
 | Field | Description |
 |---|---|
-| **Use case ID** | UC-26 |
-| **Use case name** | Restore git2 on a new server |
-| **Goal / Purpose** | Restore the whole instance on a new server with one command. |
-| **Actor(s)** | UT-04: Platform operator (primary); UT-08: Object storage (supporting) |
+| **Goal / Purpose** | The whole instance back on a new server with one command. |
+| **Actor(s)** | UT-04 (Platform operator, primary); UT-08 (Object storage) |
 | **Related Project Plan task(s)** | T-12 |
 | **Related functional requirement(s)** | FR-75, FR-76 |
 
-**Pre-condition(s):**
-- Fresh server with Docker and `git2ctl`; destination access and `age` private key; one complete snapshot.
+**Pre-condition(s):** A fresh server, the private key and one complete snapshot.
 
 **Main success flow:**
 
-1. **Operator:** Runs `git2ctl restore` (latest snapshot by default) with the private key.
-2. **System:** Downloads the snapshot.
-3. **System:** Decrypts; verifies all checksums before writing (FR-76).
-4. **System:** Sets up as UC-01 steps 4–5 with snapshot config and secrets.
-5. **System:** Restores database, repositories, LFS.
-6. **System:** Starts services; re-queues unfinished CI jobs; awaits health checks.
-7. **System:** Reports repository, user, team counts.
-8. **Operator:** Repoints DNS; users sign in again (sessions not backed up).
+1. **Operator:** Runs `git2ctl restore` with the private key.
+2. **System:** Downloads the latest snapshot and checks every checksum before writing anything.
+3. **System:** Restores data, repositories and settings, starts git2 and reports what it restored.
+4. **Operator:** Repoints DNS; users sign in again.
 
 **Alternative flows:**
 
-- **A1: Older snapshot (from step 1):** Named snapshot used from step 2.
+- **A1: Older snapshot (from step 1):** The named snapshot is used.
 
 **Exception / error flows (if applicable):**
 
-- **E1: Wrong key (at step 3):** Clear error; nothing written.
-- **E2: Checksum mismatch (at step 3):** File named; nothing written; try A1.
-- **E3: Host not fresh (at step 4):** Refused; no changes.
+- **E1: Wrong key or checksum mismatch (step 2):** Named; nothing written.
+- **E2: Server not fresh (step 3):** Refused.
 
-**Post-condition(s):**
-- All data matches the snapshot (NFR-23); health checks pass.
+**Post-condition(s):** All data matches the snapshot.
 
-#### 3.4.28 UC-27: Work from the Terminal with the git2 CLI
+#### 3.4.18 UC-27: Work from the Terminal with the git2 CLI
 
 | Field | Description |
 |---|---|
 | **Goal / Purpose** | Git work and merge requests from the terminal. |
-| **Actor(s)** | UT-01: Software developer |
+| **Actor(s)** | UT-01 (Software developer) |
 | **Related Project Plan task(s)** | T-14 |
-| **Related functional requirement(s)** | FR-83, FR-84, FR-85, FR-86 |
+| **Related functional requirement(s)** | FR-83–FR-86 |
 
-**Pre-condition(s):**
-- Python, pipx; PAT (UC-08).
+**Pre-condition(s):** Python and pipx; a token (UC-08).
 
 **Main success flow:**
 
-1. **Developer:** Installs with pipx; signs in with URL and PAT (FR-83).
-2. **Developer:** Clones; in the terminal UI (FR-86) stages, commits, switches branches, pushes, pulls (FR-84).
-3. **Developer:** Opens a merge request with one command (FR-85).
-4. **System:** Creates it (UC-16); prints its link.
+1. **Developer:** Installs with pipx and signs in with the URL and token.
+2. **Developer:** Clones, then stages, commits, switches branches, pushes and pulls in the terminal UI.
+3. **Developer:** Opens a merge request with one command and gets its link.
 
 **Alternative flows:**
 
-- **A1: Review (from step 3):** Diff, pipeline, comment, approve (UC-17).
+- **A1: Review (from step 3):** Diff, pipeline, comment, approve (UC-16).
 
 **Exception / error flows (if applicable):**
 
-- **E1: Token invalid (step 1 or later):** Sign in again.
-- **E2: Push refused (step 2):** Git's message shown (FR-35).
-- **E3: Unreachable (any step):** Local repository unchanged.
+- **E1: Token invalid (any step):** Asked to sign in again.
+- **E2: Push refused (step 2):** Git's message shown.
 
-**Post-condition(s):**
-- Same result as browser plus `git`.
+**Post-condition(s):** Same result as the browser and `git`.
 
-#### 3.4.29 UC-28: Use git2 from an AI Agent Through MCP
+#### 3.4.19 UC-28: Use git2 from an AI Agent Through MCP
 
 | Field | Description |
 |---|---|
-| **Use case ID** | UC-28 |
-| **Use case name** | Use git2 from an AI agent through MCP |
-| **Goal / Purpose** | Let an AI agent use git2 with only its token's access. |
-| **Actor(s)** | UT-05: AI coding agent (primary); UT-01: Software developer |
+| **Goal / Purpose** | An AI agent uses git2 with only its token's access. |
+| **Actor(s)** | UT-05 (AI coding agent, primary); UT-01 (Software developer) |
 | **Related Project Plan task(s)** | T-15 |
 | **Related functional requirement(s)** | FR-87–FR-90 |
 
-**Pre-condition(s):**
-- Scoped PAT (UC-08); an MCP client.
+**Pre-condition(s):** A scoped token (UC-08); an MCP client.
 
 **Main success flow:**
 
-1. **Developer:** Configures git2-mcp with the URL, token and read-only flag (FR-87).
-2. **Agent:** Calls a tool, for example `read_file` (FR-88).
-3. **System:** Calls the REST API as the token's owner (UC-09); returns the result.
+1. **Developer:** Configures git2-mcp with the URL, the token and optionally read-only mode.
+2. **Agent:** Calls a tool, for example `read_file`.
+3. **System:** Acts as the token's owner (UC-09) and returns the result.
 
 **Alternative flows:**
 
-- **A1: Read-only (step 2):** Write tools refused without an API call (FR-89).
+- **A1: Read-only (from step 2):** Write tools are refused.
 
 **Exception / error flows (if applicable):**
 
-- **E1: API refuses or is unreachable (step 3):** A tool error (FR-90).
+- **E1: Refused or unreachable (step 3):** The agent gets a tool error.
 
-**Post-condition(s):**
-- Changes are the token owner's.
-
-#### 3.4.30 UC-29: Look Up the API Reference and Guides
-
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-29 |
-| **Use case name** | Look up the API reference and guides |
-| **Goal / Purpose** | Find accurate docs for the running version. |
-| **Actor(s)** | UT-01: Software developer; UT-03: Instance administrator; UT-04: Platform operator |
-| **Related Project Plan task(s)** | T-16 |
-| **Related functional requirement(s)** | FR-91, FR-92, FR-93, FR-94 |
-
-**Pre-condition(s):**
-- A release is installed, or its docs are available.
-
-**Main success flow:**
-
-1. **Developer:** Opens `/api/docs`.
-2. **System:** Serves HTML reference from the running OpenAPI spec (FR-91).
-3. **Developer:** Uses the endpoint's schemas and errors (UC-09).
-4. **Operator:** Follows the admin guide: install, upgrade, SSO/LDAP, runners, backup/restore (FR-92).
-
-**Alternative flows:**
-
-- **A1: User guide (from step 1):** Dash guide with screenshots (FR-93).
-- **A2: Contributor docs (from step 1):** README and CLAUDE.md: commands, architecture, AI-agent rules (FR-94).
-
-**Exception / error flows (if applicable):**
-
-- **E1: Spec mismatch (before release):** CI contract tests (FR-01) block the release.
-
-**Post-condition(s):**
-- Nothing changes.
-
-#### 3.4.31 UC-30: Deliver a Change from Push to Merge
-
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-30 |
-| **Use case name** | Deliver a change from push to merge |
-| **Goal / Purpose** | Show a change flows through review and CI into the target branch. |
-| **Actor(s)** | UT-01: Software developer; UT-02: Team lead / reviewer; UT-07: CI runner (supporting) |
-| **Related Project Plan task(s)** | T-17 |
-| **Related functional requirement(s)** | FR-95 (through FR-08, FR-27, FR-38–FR-42, FR-51–FR-59) |
-
-**Pre-condition(s):**
-- Repo with `.git2-ci.yml`, protected target, online runner, Write developer, Maintain reviewer.
-
-**Main success flow:**
-
-1. **Developer:** Signs in (UC-04).
-2. **Developer:** Pushes a branch (UC-11).
-3. **System:** Runs a pipeline (UC-21).
-4. **Developer:** Opens a merge request (UC-16).
-5. **Reviewer:** Comments, approves (UC-17).
-6. **System:** Shows passed pipeline (FR-59).
-7. **Reviewer:** Merges (UC-18).
-8. **System:** Runs target pipeline (UC-21).
-
-**Alternative flows:**
-
-- **A1: Pipeline fails (from step 3):** Developer pushes a fix; step 3.
-
-**Exception / error flows (if applicable):**
-
-- **E1: Included use case fails (any step):** Its exception flow applies; Friday integration check red (WBS-17.1).
-
-**Post-condition(s):**
-- Change merged with approval and passed pipeline; Playwright E2E passes (D-02 acceptance).
-
-#### 3.4.32 UC-31: Bring a New Instance into Service
-
-| Field | Description |
-|---|---|
-| **Use case ID** | UC-31 |
-| **Use case name** | Bring a new instance into service |
-| **Goal / Purpose** | Show admin setup end to end, from empty server to team-ready instance. |
-| **Actor(s)** | UT-04: Platform operator; UT-03: Instance administrator; UT-06: Identity provider (supporting); UT-07: CI runner (supporting) |
-| **Related Project Plan task(s)** | T-17 |
-| **Related functional requirement(s)** | FR-96 (through FR-64, FR-15, FR-21–FR-24, FR-66, FR-68, FR-77) |
-
-**Pre-condition(s):**
-- Clean host (UC-01); Keycloak and OpenLDAP with seeded users; Docker runner host.
-
-**Main success flow:**
-
-1. **Operator:** Installs git2 (UC-01).
-2. **Administrator:** Runs the wizard; creates first administrator (UC-03).
-3. **Administrator:** Creates organization and team (UC-07).
-4. **Administrator:** Connects OIDC, LDAP; maps a group to the team (UC-05).
-5. **Administrator:** Registers a runner (UC-23).
-6. **Administrator:** Sees audit entries for steps 2–5 (UC-24).
-
-**Alternative flows:**
-
-- **A1: Backups (from step 6):** Configured (UC-25); first on-demand snapshot succeeds.
-
-**Exception / error flows (if applicable):**
-
-- **E1: Included use case fails (any step):** Its exception flow applies; admin E2E test fails.
-
-**Post-condition(s):**
-- Administrator, team, OIDC/LDAP sign-in, online runner, all audited; admin E2E passes (D-03 acceptance).
+**Post-condition(s):** Every change is the token owner's.
 
 ---
 
@@ -2057,14 +1399,14 @@ Some screens share a layout with a screen shown here, so they are not drawn sepa
 | Screen ID | Screen name | User story ID(s) | Project Plan component(s) | Related requirement or use case ID(s) |
 |---|---|---|---|---|
 | UI-01 | First-run setup wizard | US-26 | Admin plane: setup wizard (WBS-11.1); auth-svc (WBS-2.1) | FR-20, FR-64, FR-65; UC-03 |
-| UI-02 | Sign-in | US-05, US-06, US-09, US-10 | Web shells and shared sign-in (WBS-2.2); OIDC (WBS-4.1); LDAP (WBS-4.2) | FR-08, FR-09, FR-14, FR-20, FR-22, FR-23; UC-04, UC-06 |
+| UI-02 | Sign-in | US-05, US-06, US-09, US-10 | Web shells and shared sign-in (WBS-2.2); OIDC (WBS-4.1); LDAP (WBS-4.2) | FR-08, FR-09, FR-14, FR-20, FR-22, FR-23; UC-04 |
 | UI-03 | Admin: users and teams | US-07 | admin-api users, teams, roles (WBS-3.1) | FR-14, FR-15, FR-16; UC-07 |
-| UI-04 | Admin: SSO and LDAP | US-09, US-10 | OIDC SSO (WBS-4.1); LDAP sign-in and group sync (WBS-4.2) | FR-21, FR-23, FR-24; UC-05 |
+| UI-04 | Admin: SSO and LDAP | US-09, US-10 | OIDC SSO (WBS-4.1); LDAP sign-in and group sync (WBS-4.2) | FR-21, FR-23, FR-24; UC-03 |
 | UI-05 | Dash: access tokens and SSH keys | US-08, US-35, US-37 | PATs and SSH keys (WBS-3.2) | FR-17, FR-18, FR-19, FR-27; UC-08 |
-| UI-06 | Dash: repository and code browser | US-11, US-12, US-14 | Repository pages and code browser (WBS-6.1); repository API (WBS-5.1); LFS (WBS-7.1) | FR-25, FR-30, FR-31, FR-32, FR-37, FR-97, FR-98; UC-10, UC-11, UC-12 |
-| UI-07 | Dash: merge request review | US-17, US-18, US-24 | MR and code review UI (WBS-8.2); diff and merge engine (WBS-8.1); pipeline views (WBS-10.5) | FR-36, FR-38–FR-43, FR-59; UC-16, UC-17, UC-18 |
-| UI-08 | Dash: issues | US-19 | Issue tracking (WBS-9.1) | FR-45–FR-49; UC-19, UC-20 |
-| UI-09 | Dash: pipeline and live log | US-22, US-23 | ci-svc and job queue (WBS-10.3); live logs and artifacts (WBS-10.4); pipeline views (WBS-10.5) | FR-53, FR-56, FR-57, FR-58, FR-60; UC-21, UC-22 |
+| UI-06 | Dash: repository and code browser | US-11, US-12, US-14 | Repository pages and code browser (WBS-6.1); repository API (WBS-5.1); LFS (WBS-7.1) | FR-25, FR-30, FR-31, FR-32, FR-37, FR-97, FR-98; UC-10, UC-12 |
+| UI-07 | Dash: merge request review | US-17, US-18, US-24 | MR and code review UI (WBS-8.2); diff and merge engine (WBS-8.1); pipeline views (WBS-10.5) | FR-36, FR-38–FR-43, FR-59; UC-16, UC-18 |
+| UI-08 | Dash: issues | US-19 | Issue tracking (WBS-9.1) | FR-45–FR-49; UC-19 |
+| UI-09 | Dash: pipeline and live log | US-22, US-23 | ci-svc and job queue (WBS-10.3); live logs and artifacts (WBS-10.4); pipeline views (WBS-10.5) | FR-53, FR-56, FR-57, FR-58, FR-60; UC-21 |
 | UI-10 | Admin: backups | US-28, US-29, US-30 | Backup snapshot (WBS-12.1); bucket drivers (WBS-12.2); restore (WBS-12.3); settings (WBS-11.1) | FR-65, FR-72, FR-73, FR-74, FR-100; UC-25, UC-26 |
 
 ### 4.1 UI-01: First-Run Setup Wizard
@@ -2107,7 +1449,7 @@ Some screens share a layout with a screen shown here, so they are not drawn sepa
 
 ![UI-04 Admin SSO and LDAP](images/ui-04-admin-sso-ldap.svg)
 
-**Who and when.** Administrators connect the organization's identity providers (SC-02, UC-05).
+**Who and when.** Administrators connect the organization's identity providers (SC-02, UC-03).
 
 1. **OIDC providers.** The list shows slug, name, issuer and status, with Edit. **Add provider** opens a form with slug, display name, issuer URL, client ID and client secret. Before saving, git2 checks the issuer's discovery document. A wrong issuer or an unreachable one is refused with the reason (FR-21). The form shows the redirect URI to register at the provider. A disabled provider disappears from UI-02.
 2. **Write-only secrets.** The client secret and the LDAP bind password are never shown again. The field only says that a value is set, and typing replaces it.
@@ -2144,7 +1486,7 @@ Tokens and keys are managed only with a signed-in session. A token cannot create
 
 ![UI-07 Merge request review](images/ui-07-merge-request.svg)
 
-**Who and when.** Selin, the team lead (UT-02), reviews and merges Deniz's change (SC-05, UC-17, UC-18).
+**Who and when.** Selin, the team lead (UT-02), reviews and merges Deniz's change (SC-05, UC-16, UC-18).
 
 1. **Header.** The title, the number (`!12`), the state (open, merged, closed), and the source and target branches (FR-38). The tabs show the overview, the commits and the changed files. They update when the source branch gets new commits (FR-39).
 2. **Diff.** Removed and added lines, per file.
@@ -2157,7 +1499,7 @@ Tokens and keys are managed only with a signed-in session. A token cannot create
 
 ![UI-08 Issues](images/ui-08-issues.svg)
 
-**Who and when.** Team members plan work next to the code (SC-07, UC-19). Notifications (UC-20) are reached from the top bar.
+**Who and when.** Team members plan work next to the code (SC-07, UC-19). Notifications (UC-19) are reached from the top bar.
 
 1. **Filters.** State, label, milestone and assignee. The filters are kept in the URL, so a copied link shows the same list (FR-47).
 2. **New issue.** A title and a description. The issue gets the next number (`#n`) (FR-45).
@@ -2170,7 +1512,7 @@ Tokens and keys are managed only with a signed-in session. A token cannot create
 
 ![UI-09 Pipeline and live log](images/ui-09-pipeline.svg)
 
-**Who and when.** Developers follow the pipeline that their push started (SC-04, UC-21, UC-22). They arrive here from the Pipelines tab or from the status in UI-07.
+**Who and when.** Developers follow the pipeline that their push started (SC-04, UC-21). They arrive here from the Pipelines tab or from the status in UI-07.
 
 1. **Pipeline actions.** **Cancel** stops a running pipeline. **Retry** runs the pipeline again as a new pipeline; a failed job's own **Retry** runs only that job, as a new attempt (FR-60). Both need Write access. The header shows the ref, the commit, who pushed and when.
 2. **Stage graph.** Stages run in order, and the jobs of a stage run in parallel. When a job fails, the later stages are skipped (FR-53). Each job shows its status, and clicking a job opens its log (FR-58).
