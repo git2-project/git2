@@ -1,6 +1,6 @@
 // Command git2 is the single binary that runs git2's control-plane services.
-// Today that is auth-svc and admin-api; the other services mount on the same
-// router as they land.
+// Today that is auth-svc, admin-api and dash-api; the other services mount on
+// the same router as they land.
 package main
 
 import (
@@ -10,13 +10,16 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
+	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
 	adminapi "github.com/git2-project/git2/admin-api"
 	authsvc "github.com/git2-project/git2/auth-svc"
+	dashapi "github.com/git2-project/git2/dash-api"
 	"github.com/git2-project/git2/internal/cache"
 	"github.com/git2-project/git2/internal/config"
 	"github.com/git2-project/git2/internal/database"
@@ -26,6 +29,8 @@ import (
 	"github.com/git2-project/git2/internal/secretbox"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 )
 
 func main() {
@@ -83,7 +88,12 @@ func run(ctx context.Context, cfg *config.Config) error {
 		slog.Info("no admin yet: setup token taken from GIT2_SETUP_TOKEN", "expires_at", setup.ExpiresAt)
 	}
 
-	oidcSettings := authsvc.OIDCSettings{ExternalURL: cfg.ExternalURL}
+	// config.Load has already checked GIT2_EXTERNAL_URL, so this parse cannot fail.
+	externalURL, err := url.Parse(cfg.ExternalURL)
+	if err != nil {
+		return err
+	}
+	oidcSettings := authsvc.OIDCSettings{ExternalURL: externalURL}
 	if cfg.SecretKey != "" {
 		// A key that is set but unusable is a mistake to fix, not a reason
 		// to run with OIDC silently off.
@@ -92,7 +102,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 		}
 	}
 	if !oidcSettings.On() {
-		slog.Info("OIDC single sign-on is off: set GIT2_SECRET_KEY and GIT2_EXTERNAL_URL to turn it on")
+		slog.Info("OIDC single sign-on is off: set GIT2_SECRET_KEY to turn it on")
 	}
 	jwtMgr := authjwt.NewManager(cfg.JWTSecret, cfg.AccessTokenExpiry, cfg.RefreshTokenExpiry)
 	auth, err := authsvc.NewHandler(authsvc.Deps{
@@ -111,6 +121,28 @@ func run(ctx context.Context, cfg *config.Config) error {
 		JWT: jwtMgr, Redis: rdb,
 	})
 
+	// git-svc's gRPC port is reachable only on the instance's internal
+	// network, so plain gRPC, as in the gateway. NewClient dials on first use:
+	// git2 starts while git-svc is down, and Dash answers 503 until it is up.
+	gitConn, err := grpc.NewClient(cfg.GitSvcGRPCAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return fmt.Errorf("git-svc client: %w", err)
+	}
+	defer gitConn.Close()
+	dash, err := dashapi.NewHandler(dashapi.Deps{
+		Users:       store,
+		Teams:       store,
+		Repos:       gitv1.NewRepositoryServiceClient(gitConn),
+		Refs:        gitv1.NewRefServiceClient(gitConn),
+		Commits:     gitv1.NewCommitServiceClient(gitConn),
+		JWT:         jwtMgr,
+		Redis:       rdb,
+		ExternalURL: cfg.ExternalURL,
+	})
+	if err != nil {
+		return err
+	}
+
 	r := chi.NewRouter()
 	// realip first, so the logger and the rate limits see the client, not the gateway.
 	r.Use(realip.FromTrusted(cfg.TrustedProxies), middleware.RequestID, middleware.Logger, middleware.Recoverer, middleware.Timeout(30*time.Second))
@@ -120,6 +152,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 	r.Route("/api", func(r chi.Router) {
 		auth.Mount(r)
 		admin.Mount(r)
+		dash.Mount(r)
 	})
 
 	srv := &http.Server{

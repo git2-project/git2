@@ -1,42 +1,27 @@
 package config
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
 func TestExternalURL(t *testing.T) {
-	t.Setenv("POSTGRES_DSN", "postgres://localhost/test")
-	t.Setenv("JWT_SECRET", strings.Repeat("x", 32))
-
-	for _, tt := range []struct{ in, want, err string }{
-		{"", "", ""},
-		{"https://git.example.com", "https://git.example.com", ""},
-		{"https://git.example.com/", "https://git.example.com", ""},
-		{"http://localhost:5173", "http://localhost:5173", ""},
-		{"https://git.example.com/git2", "", "GIT2_EXTERNAL_URL"},
-		{"https://git.example.com?x=1", "", "GIT2_EXTERNAL_URL"},
-		{"ftp://git.example.com", "", "GIT2_EXTERNAL_URL"},
-		{"git.example.com", "", "GIT2_EXTERNAL_URL"},
-	} {
-		t.Setenv("GIT2_EXTERNAL_URL", tt.in)
-		cfg, err := Load()
-		if tt.err != "" {
-			if err == nil || !strings.Contains(err.Error(), tt.err) {
-				t.Errorf("%q: err %v, want one naming %s", tt.in, err, tt.err)
-			}
-			continue
-		}
-		if err != nil {
-			t.Errorf("%q: %v", tt.in, err)
-			continue
-		}
-		got := ""
-		if cfg.ExternalURL != nil {
-			got = cfg.ExternalURL.String()
-		}
-		if got != tt.want {
-			t.Errorf("%q: ExternalURL = %q, want %q", tt.in, got, tt.want)
+	cases := []struct {
+		raw, env, want string
+		wantErr        bool
+	}{
+		{raw: "", env: "dev", want: devExternalURL},
+		{raw: "", env: "prod", wantErr: true},
+		{raw: "https://git2.example.com", env: "prod", want: "https://git2.example.com"},
+		{raw: "https://git2.example.com/", env: "prod", want: "https://git2.example.com"},
+		{raw: "http://localhost:8000", env: "dev", want: "http://localhost:8000"},
+		{raw: "git2.example.com", env: "dev", wantErr: true},
+		{raw: "ftp://git2.example.com", env: "dev", wantErr: true},
+		{raw: "https://git2.example.com/git", env: "dev", wantErr: true},
+		{raw: "https://git2.example.com?x=1", env: "dev", wantErr: true},
+		{raw: "https://user:pw@git2.example.com", env: "dev", wantErr: true},
+	}
+	for _, c := range cases {
+		got, err := externalURL(c.raw, c.env)
+		if (err != nil) != c.wantErr || got != c.want {
+			t.Errorf("externalURL(%q, %q) = %q, %v; want %q, error %v", c.raw, c.env, got, err, c.want, c.wantErr)
 		}
 	}
 }
