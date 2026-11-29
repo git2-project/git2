@@ -21,9 +21,9 @@
 | 0.2 | 2026-11-04 | Bilge Bostanbaşı | 2.1, 3 | Added | Dash requirements: code browser, repository list, empty repositories, merge requests, issues, pipelines |
 | 0.3 | 2026-11-08 | Ceyda Akın, Abdullah Akcan, Bilge Bostanbaşı | 2.1, 2.2, 3 | Added / Updated | Platform and Backup requirements from the W1–W2 contracts; Git Core requirements corrected; review fixes for roles, personas, notes and diagrams; FR-03, FR-05 and NFR-04 aligned with the built gateway |
 | 1.1 | 2026-11-22 | Bilge Bostanbaşı | 1–3 | Updated | Shortened, reviewed text (PR #33, #55): requirements reworded as "The system shall … when …"; one pipeline per pushed branch or tag; paused runners take no new jobs; backup encryption and container scope restored |
-| 2.0 | 2026-11-29 | Zarif Beste Süner (editor) | Cover, Change Log, 1, 4, 5 | Added | Requirements Analysis (WBS-18.5): Change Log; Section 4 User Interface Model (UI-01 to UI-10); Section 5 Flow Diagrams: data model of every service schema, data exchange formats, data flow diagrams at Levels 0, 1 and 2 (processes 1 and 5). Sections 2 and 3 are unchanged from version 1.1 |
-| 2.0 | 2026-11-29 | Osman Yahya Akıncı | 2.1, 3.3, 3.4 (CI, MCP); 4.9, 5.1.3, 5.2, 5.3 (CI) | Updated | CI and MCP requirements and use cases shortened; jobs get the commit's files (FR-55); one job can be retried (FR-60). CI data model, formats and flows matched to the built ci-svc. |
-| 2.0 | 2026-11-29 | Bilge Bostanbaşı | 2.1, 3.4 (FR-30, UC-12); 4.6–4.8; 5.1.2; 5.3.2 (Dash) | Updated | FR-30 and UI-06 matched to the built code browser (files over 1 MiB show their first 1 MiB; LFS shows the pointer). UI-07: a failed pipeline warns, it does not block (FR-59). `dash_api` data model matched to repo-access v0 (`dash_api.repositories`, zero or one row per repository). Dash flows to process 1 added. |
+| 2.0 | 2026-11-29 | Zarif Beste Süner (editor) | Cover, Change Log, 1, 4, 5 | Added | Requirements Analysis (WBS-18.5): Change Log; Section 4 User Interface Model (UI-01 to UI-08); Section 5 Flow Diagrams: data model of every service schema, data exchange formats, data flow diagrams at Levels 0, 1 and 2 (process 5). Sections 2 and 3 are unchanged from version 1.1 |
+| 2.0 | 2026-11-29 | Osman Yahya Akıncı | 2.1, 3.3, 3.4 (CI, MCP); 4.7, 5.1.3, 5.2, 5.3 (CI) | Updated | CI and MCP requirements and use cases shortened; jobs get the commit's files (FR-55); one job can be retried (FR-60). CI data model, formats and flows matched to the built ci-svc. |
+| 2.0 | 2026-11-29 | Bilge Bostanbaşı | 2.1, 3.4 (FR-30, UC-12); 4.4–4.6; 5.1.2; 5.3.2 (Dash) | Updated | FR-30 and UI-04 matched to the built code browser (files over 1 MiB show their first 1 MiB; LFS shows the pointer). UI-05: a failed pipeline warns, it does not block (FR-59). `dash_api` data model matched to repo-access v0 (`dash_api.repositories`, zero or one row per repository). Dash flows to process 1 added. |
 | 2.0 | 2026-11-29 | Abdullah Akcan | 2.1, 3.3, 3.4 (Git core); 5.2, 5.3 (process 3) | Updated | Git core requirements and use cases shortened; FR-04 note corrected; UC-18: a source that moved since review is not merged. Process 3 flows completed: clones and fetches, repository and merge calls from process 4, backups as Git bundles through git-svc. |
 
 ---
@@ -35,7 +35,7 @@
 This document is the Requirements Analysis Report (WBS-18.5). It builds on the Requirements Specification (WBS-18.4, version 1.1) and is traced to the Project Charter (05.10.2026) and Project Plan v1.1 (19.10.2026).
 
 - **Sections 2 and 3** are the specification: FR-01–FR-100, NFR-01–NFR-35, UT-01–UT-09, P-01–P-05, SC-01–SC-13, US-01–US-42 and 18 use cases, UC-01–UC-28 (merged IDs are listed in 3.4.1).
-- **Section 4** is the user interface model: ten screens, UI-01–UI-10, mapped to user stories, Project Plan components and requirements.
+- **Section 4** is the user interface model: eight screens, UI-01–UI-08, mapped to user stories, Project Plan components and requirements.
 - **Section 5** gives the flow diagrams:
   - the data model of every service schema, with what is built, in review or planned;
   - the data formats and exchange mechanisms;
@@ -1381,155 +1381,118 @@ flowchart LR
 
 ## 4. User Interface Model
 
-The ten screens below cover the most important workflows of both planes. Each one is a wireframe made with a small script (`images/mockups.py`), using the colors and layout of the shared UI kit (`web/packages/ui`):
+Eight wireframes show the main workflows of both planes, in the layout and colors of the shared UI kit. The numbered markers on each screen match the list under it, and the sample data comes from the personas of Section 3.2.
 
-- the top bar shows "git2 Dash" or "git2 Admin", a link to the other plane, the user name, the theme switch and **Sign out**;
-- Admin screens have a left navigation;
-- Dash repository screens have repository tabs.
-
-Numbered orange markers on each screen point to the elements explained under it. The sample data comes from the personas in Section 3.2 (Murat, Selin, Deniz).
-
-Some screens share a layout with a screen shown here, so they are not drawn separately (one representative screen per layout):
-
-- **Runners** (FR-66, FR-67), **Audit log** (FR-68), **Teams** (FR-15) and the repository list (FR-97) use the list layout of UI-03: filters, a table, row actions and paging.
-- **Health** (FR-69) is a table of services with a status badge, like the provider list of UI-04.
-- **New repository** (FR-25) and **Repository settings** (FR-26, FR-34) are single forms like UI-01. **Settings → Access** (FR-16) lists people and teams with a level (read, write, maintain) and a visibility switch (private or internal).
-- The commit list and commit view (FR-31) reuse the tree and diff parts of UI-06 and UI-07.
+Screens with the same layout as one shown here are not drawn again. Teams, Runners, Audit log, Health, SSO and LDAP, access tokens and SSH keys, and the repository list use the list layout of UI-03. New repository and Repository settings are forms like UI-01. The commit views reuse the tree and diff of UI-04 and UI-05.
 
 | Screen ID | Screen name | User story ID(s) | Project Plan component(s) | Related requirement or use case ID(s) |
 |---|---|---|---|---|
-| UI-01 | First-run setup wizard | US-26 | Admin plane: setup wizard (WBS-11.1); auth-svc (WBS-2.1) | FR-20, FR-64, FR-65; UC-03 |
-| UI-02 | Sign-in | US-05, US-06, US-09, US-10 | Web shells and shared sign-in (WBS-2.2); OIDC (WBS-4.1); LDAP (WBS-4.2) | FR-08, FR-09, FR-14, FR-20, FR-22, FR-23; UC-04 |
-| UI-03 | Admin: users and teams | US-07 | admin-api users, teams, roles (WBS-3.1) | FR-14, FR-15, FR-16; UC-07 |
-| UI-04 | Admin: SSO and LDAP | US-09, US-10 | OIDC SSO (WBS-4.1); LDAP sign-in and group sync (WBS-4.2) | FR-21, FR-23, FR-24; UC-03 |
-| UI-05 | Dash: access tokens and SSH keys | US-08, US-35, US-37 | PATs and SSH keys (WBS-3.2) | FR-17, FR-18, FR-19, FR-27; UC-08 |
-| UI-06 | Dash: repository and code browser | US-11, US-12, US-14 | Repository pages and code browser (WBS-6.1); repository API (WBS-5.1); LFS (WBS-7.1) | FR-25, FR-30, FR-31, FR-32, FR-37, FR-97, FR-98; UC-10, UC-12 |
-| UI-07 | Dash: merge request review | US-17, US-18, US-24 | MR and code review UI (WBS-8.2); diff and merge engine (WBS-8.1); pipeline views (WBS-10.5) | FR-36, FR-38–FR-43, FR-59; UC-16, UC-18 |
-| UI-08 | Dash: issues | US-19 | Issue tracking (WBS-9.1) | FR-45–FR-49; UC-19 |
-| UI-09 | Dash: pipeline and live log | US-22, US-23 | ci-svc and job queue (WBS-10.3); live logs and artifacts (WBS-10.4); pipeline views (WBS-10.5) | FR-53, FR-56, FR-57, FR-58, FR-60; UC-21 |
-| UI-10 | Admin: backups | US-28, US-29, US-30 | Backup snapshot (WBS-12.1); bucket drivers (WBS-12.2); restore (WBS-12.3); settings (WBS-11.1) | FR-65, FR-72, FR-73, FR-74, FR-100; UC-25, UC-26 |
+| UI-01 | First-run setup wizard | US-26 | Setup wizard (WBS-11.1) | FR-20, FR-64, FR-65; UC-03 |
+| UI-02 | Sign-in | US-05, US-06, US-09, US-10 | Shared sign-in (WBS-2.2); OIDC and LDAP (WBS-4.1, 4.2) | FR-08, FR-14, FR-20, FR-22, FR-23; UC-04 |
+| UI-03 | Admin: users and teams | US-07 | Users, teams and roles (WBS-3.1) | FR-14–FR-16; UC-07 |
+| UI-04 | Dash: repository and code browser | US-11, US-12, US-14 | Code browser (WBS-6.1); repository API (WBS-5.1) | FR-25, FR-27, FR-30–FR-32, FR-37, FR-97, FR-98; UC-10, UC-12 |
+| UI-05 | Dash: merge request review | US-17, US-18, US-24 | Review UI (WBS-8.2); merge engine (WBS-8.1) | FR-36, FR-38–FR-43, FR-59; UC-16, UC-18 |
+| UI-06 | Dash: issues | US-19 | Issue tracking (WBS-9.1) | FR-45–FR-49; UC-19 |
+| UI-07 | Dash: pipeline and live log | US-22, US-23 | Job queue and live logs (WBS-10.3, 10.4); pipeline views (WBS-10.5) | FR-53, FR-56–FR-58, FR-60; UC-21 |
+| UI-08 | Admin: backups | US-28, US-29, US-30 | Backup and restore (WBS-12.1–12.3) | FR-65, FR-72–FR-75, FR-100; UC-25, UC-26 |
 
 ### 4.1 UI-01: First-Run Setup Wizard
 
 ![UI-01 First-run setup wizard](images/ui-01-setup-wizard.svg)
 
-**Who and when.** Murat, the instance administrator (UT-03), sees this screen the first time he opens a freshly installed instance (SC-01). While no active administrator exists, every address of both planes leads here. Once the first administrator exists, the wizard address shows the sign-in page (FR-64), and there is no other way to create an account without an administrator (FR-20).
+**Who and when.** Murat (UT-03), on a freshly installed instance (SC-01). Once an administrator exists, the wizard is closed for good (FR-64).
 
-1. **Steps.** Step 1 creates the administrator. Step 2 takes the instance name and external URL (FR-65). Step 3 confirms and opens the Admin plane.
-2. **Setup token.** A one-time token, printed once in the server log at start-up (or set by the operator with `GIT2_SETUP_TOKEN`), valid for one hour. It proves the person at the browser controls the server, so someone who finds the address first cannot take the instance.
-3. **Administrator account.** Email, username and password, with the same rules as everywhere else (lowercase username, 8 to 72 characters of password).
-4. **Error feedback.** A wrong or expired token is shown here and nothing is created. A request after setup is finished is refused, and the screen moves to sign-in.
-5. **Continue.** It moves to step 2 only when the account is created. After step 3 the administrator lands in the Admin plane, already signed in.
+1. **Steps.** The administrator account, then the instance name and URL (FR-65), then a confirmation.
+2. **Setup token.** Proves that the person at the browser controls the server.
+3. **Administrator account.** Email, username and password.
+4. **Error feedback.** A wrong token creates nothing.
+5. **Continue.** Ends signed in, in the Admin plane.
 
 ### 4.2 UI-02: Sign-In
 
 ![UI-02 Sign-in](images/ui-02-sign-in.svg)
 
-**Who and when.** Every user, of both planes, when not signed in (US-06). Dash and Admin share this one screen and one session (FR-08). An Admin address used by a non-administrator signs them in and then answers that the Admin plane is for administrators only.
+**Who and when.** Every user who is not signed in. One sign-in covers both planes (FR-08, US-06).
 
-1. **Error banner.** It shows the reason for a failed sign-in in plain words. Single sign-on failures come back with a short reason: cancelled, provider unavailable, account disabled, email already used by another account, or failed. The provider's raw message is never shown. A disabled account is refused here with its own message (FR-14).
-2. **Account type.** "git2 account" takes an email and password. "Company directory (LDAP)" takes the LDAP username and password (FR-23). This tab appears only when an LDAP directory is configured.
-3. **Credentials.** After a successful sign-in, the tokens travel only in response headers, never in the page or the URL (FR-09).
-4. **Single sign-on buttons.** There is one button per enabled OIDC provider, with the name the administrator gave it (FR-22). The button goes to the provider and comes back to the page the user first asked for.
-5. **No self-registration.** There is no sign-up link (FR-20). Accounts come from an administrator, the wizard, or a first OIDC or LDAP sign-in.
+1. **Error banner.** Why a sign-in failed, in plain words, including a disabled account (FR-14).
+2. **Account type.** A git2 account, or the company directory when LDAP is configured (FR-23).
+3. **Credentials.** Email or username, and password.
+4. **Single sign-on.** One button per OIDC provider (FR-22).
+5. **No sign-up link.** Accounts come from administrators or the directory (FR-20).
 
 ### 4.3 UI-03: Admin: Users and Teams
 
 ![UI-03 Admin users and teams](images/ui-03-admin-users.svg)
 
-**Who and when.** Administrators (UT-03) manage accounts here (SC-02, US-07). It is the template for the other Admin list screens: Teams, Runners and Audit log.
+**Who and when.** Administrators manage accounts here (SC-02, US-07). The other Admin lists share this layout.
 
-1. **Admin navigation.** Users, Teams, SSO & LDAP, Runners, Settings, Backups, Audit log, Health. Every Admin screen is behind the administrator role, and the server checks the role again on every call (FR-16).
-2. **Search and filters.** A prefix search on username or email, plus filters for role and status. The list is paged.
-3. **New user.** Creates an account with an email, username, password and role (FR-14).
-4. **Row actions.** Edit, and Disable or Enable. A disabled account is shown with a grey badge.
-5. **Edit panel.** Change the email or the instance role, and add the user to teams or remove them, with the team role `maintainer` or `member` (FR-15). The warning tells the administrator what disabling does: it ends every session and stops the user's tokens at once (FR-14). The server refuses to demote or disable the last active administrator, and administrators cannot demote or disable their own account. The reason is shown in the panel.
+1. **Admin navigation.** Every Admin screen, for administrators only (FR-16).
+2. **Search and filters.** By name, email, role and status.
+3. **New user.** Email, username, password and role (FR-14).
+4. **Row actions.** Edit, disable or enable.
+5. **Edit panel.** Email, role and teams (FR-15). Disabling stops the user's sessions and tokens at once, and the last administrator cannot be disabled.
 
-### 4.4 UI-04: Admin: SSO and LDAP
+### 4.4 UI-04: Dash: Repository and Code Browser
 
-![UI-04 Admin SSO and LDAP](images/ui-04-admin-sso-ldap.svg)
+![UI-04 Repository and code browser](images/ui-06-code-browser.svg)
 
-**Who and when.** Administrators connect the organization's identity providers (SC-02, UC-03).
+**Who and when.** Developers and reviewers read code without cloning (SC-03, US-14), coming from the repository list (FR-97).
 
-1. **OIDC providers.** The list shows slug, name, issuer and status, with Edit. **Add provider** opens a form with slug, display name, issuer URL, client ID and client secret. Before saving, git2 checks the issuer's discovery document. A wrong issuer or an unreachable one is refused with the reason (FR-21). The form shows the redirect URI to register at the provider. A disabled provider disappears from UI-02.
-2. **Write-only secrets.** The client secret and the LDAP bind password are never shown again. The field only says that a value is set, and typing replaces it.
-3. **Test connection.** This binds with the bind account and counts the users under the user search base, then shows the result next to the button (FR-23). A failure names the step that failed: connect, TLS, bind or search.
-4. **Group → team mapping.** Each row maps an LDAP group to a git2 team. At each LDAP sign-in, the user's team memberships are made to match their current groups (FR-24).
+1. **Repository tabs.** Code, Commits, Merge requests, Issues, Pipelines and Settings. The badge shows the visibility.
+2. **Branch and tag picker.** Switches the whole view (FR-32).
+3. **Breadcrumb.** The path; each part links to its directory.
+4. **Clone URL.** For `git clone` (FR-27). An empty repository shows the first-push steps instead (FR-98).
+5. **File tree.** Directories, then files, with the latest commit.
+6. **File view.** Highlighted lines with links, binary, large and LFS files as FR-30 says, and the history (FR-31).
 
-### 4.5 UI-05: Dash: Access Tokens and SSH Keys
+### 4.5 UI-05: Dash: Merge Request Review
 
-![UI-05 Access tokens and SSH keys](images/ui-05-tokens-ssh-keys.svg)
+![UI-05 Merge request review](images/ui-07-merge-request.svg)
 
-**Who and when.** Developers (UT-01) create the credentials that their tools use: Git over HTTPS (FR-27), the git2 CLI (US-35) and git2-mcp (US-37) (SC-09, UC-08).
+**Who and when.** Selin (UT-02) reviews and merges Deniz's change (SC-05, UC-16, UC-18).
 
-1. **New token.** A name, a scope (read only, or read and write, which allows push), and an expiry (FR-17).
-2. **One-time value.** The token is shown once, with **Copy**, and only its hash is stored. Leaving the page loses it, and the user makes a new one.
-3. **Token list.** Name, scope, the first characters of the token, last use and expiry. **Revoke** stops the token from the next request on (FR-18).
-4. **SSH keys.** Title, fingerprint (SHA256) and date added, with **Delete** (FR-19). A malformed key or a key already on an account is refused with the message shown.
-
-Tokens and keys are managed only with a signed-in session. A token cannot create other tokens.
-
-### 4.6 UI-06: Dash: Repository and Code Browser
-
-![UI-06 Repository and code browser](images/ui-06-code-browser.svg)
-
-**Who and when.** Developers and reviewers read code without cloning (SC-03, US-14). The screen is reached from the repository list (FR-97) or from a link.
-
-1. **Repository tabs.** Code, Commits and Settings are built; Merge requests, Issues and Pipelines come with WBS-8.2, 9.1 and 10.5. Settings will show only to Maintain users once the API returns the caller's level; until then dash-api refuses what the caller may not do. The badge shows the visibility, private or internal.
-2. **Branch and tag picker.** Lists branches and tags with their latest commit, and switches the whole view (FR-32).
-3. **Breadcrumb.** The path inside the repository. Each part links to its directory.
-4. **Clone URL.** The HTTPS address for `git clone` (FR-27). An empty repository shows this URL and the first-push commands instead of a tree (FR-98).
-5. **File tree.** Directories first, then files, with the directory's latest commit above the list. A directory over 10 000 entries is cut and marked.
-6. **File view.** Syntax highlighting with line numbers. A line number is a link, and the linked line is highlighted. **Raw** downloads the file. A binary file gets a download link instead of a preview. A file over 1 MiB shows its first 1 MiB with a notice and a download link. A Git LFS file (FR-37) shows its pointer, marked as LFS (FR-30). The history of a branch, directory or file opens from here (FR-31).
-
-### 4.7 UI-07: Dash: Merge Request Review
-
-![UI-07 Merge request review](images/ui-07-merge-request.svg)
-
-**Who and when.** Selin, the team lead (UT-02), reviews and merges Deniz's change (SC-05, UC-16, UC-18).
-
-1. **Header.** The title, the number (`!12`), the state (open, merged, closed), and the source and target branches (FR-38). The tabs show the overview, the commits and the changed files. They update when the source branch gets new commits (FR-39).
+1. **Header.** Title, `!n`, state and branches; tabs for the overview, commits and files (FR-38, FR-39).
 2. **Diff.** Removed and added lines, per file.
-3. **Comments.** Comments on a diff line, general comments, and replies. A line comment is marked outdated when its lines change in a later push (FR-40).
-4. **Pipeline status.** The latest pipeline of the source branch, linked to UI-09 (FR-59).
-5. **Approvals.** The approvers, and how many approvals are needed. A Write user can approve and later withdraw the approval (FR-41).
-6. **Merge.** Choose a merge strategy: merge commit, squash or fast-forward (FR-42). The checks are listed: conflicts, branch rules, and the approvals a protected branch needs (FR-36, FR-43). When a check fails, the button is off and shows why: conflicting files, a fast-forward that is not possible, branch rules, or missing approvals. A failed pipeline does not block the merge; it shows a warning next to the button (FR-59). **Close merge request** closes it without merging; it can be reopened later.
+3. **Comments.** Line comments, general comments and replies; outdated ones are marked (FR-40).
+4. **Pipeline status.** The source branch's latest pipeline, linked to UI-07 (FR-59).
+5. **Approvals.** Who approved, and how many approvals are needed (FR-41).
+6. **Merge.** The strategy and the checks; when a check fails, the button says why. A failed pipeline only warns (FR-36, FR-42, FR-43, FR-59).
 
-### 4.8 UI-08: Dash: Issues
+### 4.6 UI-06: Dash: Issues
 
-![UI-08 Issues](images/ui-08-issues.svg)
+![UI-06 Issues](images/ui-08-issues.svg)
 
-**Who and when.** Team members plan work next to the code (SC-07, UC-19). Notifications (UC-19) are reached from the top bar.
+**Who and when.** Team members plan work next to the code (SC-07, UC-19).
 
-1. **Filters.** State, label, milestone and assignee. The filters are kept in the URL, so a copied link shows the same list (FR-47).
-2. **New issue.** A title and a description. The issue gets the next number (`#n`) (FR-45).
-3. **Issue rows.** The title, the labels, who opened it and when, the milestone, the assignee, and the number of comments.
-4. **Mentions.** `@selin` in a description or comment notifies that user once (FR-48).
-5. **History.** Every change of labels, milestone and assignees is listed with who made it (FR-46). On the right, Write users change labels, the milestone and assignees. The author or a Write user can close and reopen the issue.
-6. **Notifications.** The bell shows the unread count, which updates without a reload. It opens the list, where items can be marked read (FR-49).
+1. **Filters.** State, label, milestone and assignee (FR-47).
+2. **New issue.** A title and a description; it gets the next `#n` (FR-45).
+3. **Issue rows.** Title, labels, author, milestone, assignee and comment count.
+4. **Mentions.** `@selin` notifies that user once (FR-48).
+5. **History.** Who changed the labels, milestone or assignees (FR-46).
+6. **Notifications.** The unread count, updated without a reload (FR-49).
 
-### 4.9 UI-09: Dash: Pipeline and Live Log
+### 4.7 UI-07: Dash: Pipeline and Live Log
 
-![UI-09 Pipeline and live log](images/ui-09-pipeline.svg)
+![UI-07 Pipeline and live log](images/ui-09-pipeline.svg)
 
-**Who and when.** Developers follow the pipeline that their push started (SC-04, UC-21). They arrive here from the Pipelines tab or from the status in UI-07.
+**Who and when.** Developers follow the pipeline their push started (SC-04, UC-21), from the Pipelines tab or from UI-05.
 
-1. **Pipeline actions.** **Cancel** stops a running pipeline. **Retry** runs the pipeline again as a new pipeline; a failed job's own **Retry** runs only that job, as a new attempt (FR-60). Both need Write access. The header shows the ref, the commit, who pushed and when.
-2. **Stage graph.** Stages run in order, and the jobs of a stage run in parallel. When a job fails, the later stages are skipped (FR-53). Each job shows its status, and clicking a job opens its log (FR-58).
-3. **Live log.** Lines appear as the runner prints them, within 2 s (FR-56, NFR-14). The header names the runner and the attempt. After a reconnect the log goes on where it stopped.
-4. **Artifacts.** The files a job kept, with their sizes. Anyone with Read access can download them (FR-57).
+1. **Pipeline actions.** Cancel, or retry the pipeline or one failed job, with the Write role (FR-60).
+2. **Stage graph.** Stages in order and their jobs in parallel; a failure skips the later stages (FR-53, FR-58).
+3. **Live log.** Lines appear within 2 s and continue after a reconnect (FR-56, NFR-14).
+4. **Artifacts.** The files a job kept, for any Read user (FR-57).
 
-### 4.10 UI-10: Admin: Backups
+### 4.8 UI-08: Admin: Backups
 
-![UI-10 Admin backups](images/ui-10-admin-backups.svg)
+![UI-08 Admin backups](images/ui-10-admin-backups.svg)
 
-**Who and when.** Administrators check that backups run (SC-10, UC-25). The operator restores from the command line, not from this screen (UC-26).
+**Who and when.** Administrators check that backups run (SC-10, UC-25). Restore runs from the command line (UC-26).
 
-1. **Back up now.** Starts a snapshot at once, next to the schedule (FR-73).
-2. **Settings from `git2.yaml`.** The destination and the `age` public key are set by the operator and shown read-only. The bucket credentials are never shown (FR-65, FR-72).
-3. **Schedule and retention.** The administrator changes when backups run and how many of the newest snapshots are kept, 1 to 365 (FR-100). Older ones are deleted only after the next successful snapshot. Each change is audited.
-4. **Backup runs.** Start time, trigger (the schedule or an administrator), status, size and duration. A failed run shows its error (FR-74).
-5. **Restore hint.** The `git2ctl restore` command for a new server (FR-75). It checks every file and the key before writing anything (FR-76).
+1. **Back up now.** Starts a snapshot at once (FR-73).
+2. **Destination and key.** Set by the operator; read-only here (FR-65, FR-72).
+3. **Schedule and retention.** When backups run and how many are kept (FR-100).
+4. **Backup runs.** Time, trigger, status and size; a failed run shows its error (FR-74).
+5. **Restore hint.** The `git2ctl restore` command (FR-75).
 
 ---
 
@@ -1537,21 +1500,9 @@ Tokens and keys are managed only with a signed-in session. A token cannot create
 
 ### 5.1 General Data Model
 
-git2 keeps its data in one PostgreSQL database, with **one schema per service**: `auth_svc`, `git_svc`, `dash_api`, `ci_svc`, and later `backup_svc`. Only the owning service reads or writes its schema. Other services use its API.
+git2 keeps its data in one PostgreSQL database, with **one schema per service**: `auth_svc`, `git_svc`, `dash_api`, `ci_svc` and later `backup_svc`. Only the owning service reads or writes its schema, so a link to another schema is a **logical foreign key**, checked by the service that owns it. Repositories are on disk, owned by git-svc. LFS objects, artifacts and snapshots are in the configured bucket (FR-72).
 
-A reference to another schema is therefore a **logical foreign key**: it is stored as a UUID with no database constraint, and the owning service checks it. One example is `ci_svc.pipelines.repository_id`, which is `git_svc.repositories.id`. In the diagrams, such links are drawn like the others and named in the notes.
-
-Git objects are not in the database. They are bare repositories on disk, owned by git-svc. Large files are kept by Git LFS, and artifacts and snapshots go to the configured bucket (FR-72, NFR-26).
-
-The diagrams use crow's-foot notation:
-- `||` means exactly one, `o|` zero or one, `}o` zero or more, and `}|` one or more.
-- **PK** marks a primary key, **FK** a foreign key (database or logical), and **UK** a unique column.
-- Columns are limited to the significant ones.
-
-Each entity is marked with its status:
-- **built**: the table exists in a merged migration;
-- **in review**: in an open pull request;
-- **planned**: designed for a later sprint, in the WBS activity named.
+The diagrams use crow's-foot notation (`||` one, `o|` zero or one, `}o` zero or more) and show only significant columns. An entity is **built** (merged migration), **in review** (open pull request) or **planned** (in the WBS activity named).
 
 #### 5.1.1 Identity and Access (`auth_svc`)
 
@@ -1643,18 +1594,17 @@ erDiagram
 
 | Entity | Status | Purpose and rules |
 |---|---|---|
-| `USERS` | built (001, 004) | One row per account. `email` and `username` are unique and lowercase; the username is part of repository URLs. `role` is the instance role, `admin` or `user`, and new accounts get `user`. Accounts are disabled, never deleted (`is_active`). `tokens_valid_after` records when the account was last disabled: sessions and PATs from before it stay refused even after the account is enabled again (FR-14). An account created by OIDC has an empty `password_hash`. |
-| `ROLES` | built (004) | A fixed list of roles with their scope: `admin` and `user` for the instance, `maintainer` and `member` for teams. What each role may do is defined in code, in one place. |
-| `TEAMS`, `TEAM_MEMBERS` | built (004) | M:N between users and teams, with the team role. Deleting a team deletes its memberships. A user with memberships cannot be deleted (`RESTRICT`). |
-| `SETUP_TOKEN` | built (005) | A single row: the hash of the one-time first-admin token (UI-01). |
-| `OIDC_PROVIDERS` | in review (007) | One row per configured provider. The client secret is encrypted with a key that is never in the database (`GIT2_SECRET_KEY`), and the row id is part of the encryption, so a copied value does not open in another row. |
-| `USER_IDENTITIES` | in review (007) | A provider's subject linked to one user. Each user has at most one identity per provider. Deleting a provider deletes its links, never the users. |
-| `PERSONAL_ACCESS_TOKENS` | in review (009) | Only the SHA-256 of each token is kept (FR-17, NFR-03). `scopes` is a non-empty subset of `{read, write}`. Revoking deletes the row (FR-18). |
-| `SSH_KEYS` | planned (WBS-3.2) | Public keys with a unique fingerprint, so a key belongs to one account (FR-19). |
-| `LDAP_GROUP_MAPPINGS` | planned (WBS-4.2) | Maps an LDAP group to a team (FR-24). The LDAP server settings are kept with the instance settings, with the bind password encrypted like the OIDC secret. |
-| `AUDIT_LOG` | planned (WBS-11.2) | Append-only: there is no update or delete path (FR-68). `object_type` and `object_id` point to any audited object, in any schema. |
+| `USERS` | built | An account, with a unique email and username. Accounts are disabled, never deleted (FR-14). |
+| `ROLES` | built | Instance roles (`admin`, `user`) and team roles (`maintainer`, `member`). |
+| `TEAMS`, `TEAM_MEMBERS` | built | Teams and their members, each with a team role (FR-15). |
+| `SETUP_TOKEN` | built | The one-time token of the setup wizard (FR-64). |
+| `OIDC_PROVIDERS`, `USER_IDENTITIES` | in review | Configured providers, and the provider accounts linked to users (FR-21, FR-22). |
+| `PERSONAL_ACCESS_TOKENS` | in review | A user's tokens and their scopes (FR-17). |
+| `SSH_KEYS` | planned (WBS-3.2) | Public keys; each belongs to one account (FR-19). |
+| `LDAP_GROUP_MAPPINGS` | planned (WBS-4.2) | The team that an LDAP group fills (FR-24). |
+| `AUDIT_LOG` | planned (WBS-11.2) | Who did what; entries are never changed (FR-68). |
 
-**Cardinalities.** A user has zero or more team memberships, identities, tokens, keys and audit entries. Each of these belongs to exactly one user. A team has zero or more members. An LDAP group maps to exactly one team, and a team can be the target of several groups.
+**Cardinalities.** A user has zero or more memberships, identities, tokens, keys and audit entries, and each belongs to one user. An LDAP group fills one team.
 
 #### 5.1.2 Repositories and Collaboration (`git_svc`, `dash_api`)
 
@@ -1777,18 +1727,16 @@ erDiagram
 
 | Entity | Status | Purpose and rules |
 |---|---|---|
-| `REPOSITORIES` | built (002, `git_svc`) | git-svc's record of a bare repository. The name is unique per owner, ignoring case, among repositories that are not deleted. A deleted repository keeps its row with `deleted_at`, so the name can be used again at once (FR-25, FR-26). `owner_id` is a logical FK to `auth_svc.users`. |
-| `DASH_REPOSITORIES` (`dash_api.repositories`), `REPOSITORY_GRANTS` | designed (repo-access v0, merged); migration 009 planned (WBS-6.1) | dash-api's visibility (`private` by default, or `internal`) and the access grants. dash-api writes the row right after git-svc creates the repository; a repository with no row counts as `private`, so a crash in between can only take access away. A grant goes to one user or one team, never both, with the level `read`, `write` or `maintain`; deleting the row deletes its grants. A user's level is the highest of: owner (`maintain`), their grants, their teams' grants, and `internal` (`read`). The repository list (FR-97) is read from these tables with dash-api's own page cursor (FR-16). |
-| `PROTECTED_BRANCHES` | planned (WBS-7.1) | Push, merge and approval rules per branch pattern (FR-34–FR-36). |
-| `MERGE_REQUESTS`, `MR_APPROVALS` | planned (WBS-8.1, 8.2) | `number` is the `!n` shown to users, unique per repository. An approval is a (merge request, user) pair. Withdrawing deletes it (FR-41). |
-| `COMMENTS` | planned (WBS-8.2, 9.1) | Comments of merge requests and issues. `position` is null for a general comment. `reply_to` makes threads (FR-40, FR-45). |
-| `ISSUES`, `ISSUE_EVENTS`, `ISSUE_ASSIGNEES` | planned (WBS-9.1) | `number` is the `#n`. Every change of labels, milestone, assignees or state adds an event (FR-46). Assignees are an M:N to users. |
-| `LABELS`, `MILESTONES` | planned (WBS-9.1) | Per repository. Labels and issues are M:N. An issue has zero or one milestone. |
-| `NOTIFICATIONS` | planned (WBS-9.1) | One row per user and event (a mention, an assignment, a review request) on an issue or merge request, marked read by the user (FR-48, FR-49). `source_key` (the comment or event ID) is unique per user, so a mention notifies once. |
+| `REPOSITORIES` | built | git-svc's record of a repository. The name is unique per owner among live repositories, and deleting frees it (FR-25, FR-26). |
+| `DASH_REPOSITORIES`, `REPOSITORY_GRANTS` | planned (WBS-6.1) | Visibility (private or internal), and the users and teams granted Read, Write or Maintain (FR-16). |
+| `PROTECTED_BRANCHES` | planned (WBS-7.1) | Push, merge and approval rules per branch (FR-34–FR-36). |
+| `MERGE_REQUESTS`, `MR_APPROVALS` | planned (WBS-8.1, 8.2) | Merge requests, numbered `!n` per repository, and their approvals (FR-38, FR-41). |
+| `COMMENTS` | planned (WBS-8.2, 9.1) | Comments and replies on merge requests and issues, optionally on a diff line (FR-40). |
+| `ISSUES`, `ISSUE_EVENTS`, `ISSUE_ASSIGNEES` | planned (WBS-9.1) | Issues (`#n`), their change history and their assignees (FR-45, FR-46). |
+| `LABELS`, `MILESTONES` | planned (WBS-9.1) | Per repository. An issue has any number of labels and at most one milestone. |
+| `NOTIFICATIONS` | planned (WBS-9.1) | One per user and mention, assignment or review request, until read (FR-48, FR-49). |
 
-All other entities are in `dash_api`, except `REPOSITORIES` (`git_svc`) and `PROTECTED_BRANCHES`, whose schema is decided with WBS-7.1 (git-svc's pre-receive hook enforces it). Links to users, teams and repositories of other schemas are logical FKs.
-
-**Cardinalities.** A repository has zero or one `dash_api.repositories` row, and zero or more grants, protected branches, merge requests, issues, labels and milestones. Each of these belongs to exactly one repository. A comment belongs to exactly one merge request or one issue, and to zero or one parent comment.
+**Cardinalities.** A repository has zero or one `dash_api` row and zero or more grants, protected branches, merge requests, issues, labels and milestones; each belongs to one repository. A comment belongs to one merge request or one issue. All entities except `REPOSITORIES` (`git_svc`) are in `dash_api`.
 
 #### 5.1.3 Pipelines, Events and Backups (`ci_svc`, outboxes, `backup_svc`)
 
@@ -1887,50 +1835,36 @@ erDiagram
 
 | Entity | Status | Purpose and rules |
 |---|---|---|
-| `PIPELINES` | built (003) | One per pushed branch or tag with `.git2-ci.yml` (FR-51). `idempotency_key` is built from the push event and the ref, so a redelivered event creates nothing new. |
-| `JOBS` | built (003, 006); monitoring in review (git2 #53) | One row per attempt of a job. `retry_of` links a retry to the attempt it replaces (FR-60). Heartbeats extend the runner's lease (`lease_expires_at`); if they stop, the job fails as `runner_lost` and never runs twice (FR-54, FR-61). |
-| `JOB_LOG_CHUNKS` | built (003) | The log, kept as ordered chunks keyed by byte offset. This lets a reader resume at an offset, which the live log in UI-09 needs (FR-56). |
-| `ARTIFACTS` | planned (WBS-10.4) | The metadata of a stored file. The content is in the bucket, under `object_key` (FR-57). |
-| `RUNNERS`, `REGISTRATION_TOKENS` | built (003) | Runner tokens and one-time registration tokens are stored only as SHA-256 (FR-66, NFR-03). A registration token is used once, by at most one runner. |
-| `SECRETS` | built (003) | CI secrets for the instance or for one repository, encrypted, and write-only in every API. |
-| `OUTBOX`, `INBOX` | built (002, 003, 006) | The transactional outbox of each producer (`git_svc.outbox`, `ci_svc.outbox`). The consumer's inbox (`ci_svc.inbox`) drops repeated `event_id`s, so each event is processed once even though it is delivered at least once (FR-04). They are drawn without links because they carry events about any entity. |
-| `BACKUP_RUNS`, `SNAPSHOTS` | planned (WBS-12.1, 12.2) | Each run, with its status and error (FR-74), is in the database. Each snapshot is one `age` archive in the bucket, with a manifest and a checksum (FR-70). Because a restore starts from the bucket, the snapshot list is read from the bucket, not from the database. |
+| `PIPELINES` | built | One per pushed branch or tag with `.git2-ci.yml`; a repeated event creates none (FR-51). |
+| `JOBS` | built | One row per attempt; a retry links to the attempt it replaces (FR-60). |
+| `JOB_LOG_CHUNKS` | built | A job's log in order, so a reader can resume (FR-56). |
+| `ARTIFACTS` | planned (WBS-10.4) | A kept file; its content is in the bucket (FR-57). |
+| `RUNNERS`, `REGISTRATION_TOKENS` | built | Runners and their one-time registration tokens (FR-66). |
+| `SECRETS` | built | CI secrets of the instance or a repository, encrypted and write-only (FR-62). |
+| `OUTBOX`, `INBOX` | built | Each producer's outbox, and the consumer's inbox, which drops repeated events (FR-04). Drawn without links, since they carry events about any entity. |
+| `BACKUP_RUNS`, `SNAPSHOTS` | planned (WBS-12.1, 12.2) | Each run and its result; each snapshot is an encrypted archive in the bucket (FR-70, FR-74). |
 
-**Cardinalities.** A pipeline has zero or more jobs (none when its `.git2-ci.yml` is invalid, FR-52). A job has zero or more log chunks and artifacts, belongs to exactly one pipeline, and runs on zero or one runner (none while queued). A backup run produces zero or one snapshot (none when it fails).
+**Cardinalities.** A pipeline has zero or more jobs. A job has zero or more log chunks and artifacts, and runs on zero or one runner. A backup run produces zero or one snapshot.
 
 ### 5.2 Important Data Considerations
 
 | Interface or data exchange | Format or mechanism | Reason for choice | Validation or compatibility constraints |
 |---|---|---|---|
-| Browser, CLI, git2-mcp and scripts → public API (`/api`) | JSON over HTTPS (REST), described by OpenAPI 3.1 in `contracts/` | Every client can use it, and clients and mock servers are generated from the spec (FR-01) | One JSON object of at most 64 KiB per body; unknown fields and trailing data are refused with 400; every error is `{"error": "…"}`; times are RFC 3339 in UTC; lists are paged with an opaque `page_token` |
-| Tokens (sign-in, refresh, PAT creation) | Response headers `X-Access-Token`, `X-Refresh-Token`, `X-Personal-Access-Token`; requests use `Authorization: Bearer` | Tokens never end up in bodies, logs of bodies, browser history or caches (FR-09, NFR-03) | Access tokens are HS256 JWTs and always expire. PATs are `git2_pat_` + 40 base62 characters. A token is never in a URL; OIDC sign-in hands over a one-time code instead |
-| Service → service (dash-api and admin-api → git-svc, ci-svc and backup-svc; ci-svc and backup-svc → git-svc) | gRPC with Protocol Buffers (`git.v1`, `ci.v1`, `backup.v1`), on the internal network only | Typed contracts shared across the four repositories; streaming for logs, files, archives and bundles; efficient for binary data | Each contract is pinned to a released version. Fields are only added, never renumbered. Each call has a deadline (for example 25 s from dash-api) |
-| Events (`repo.pushed`, `PipelineFinished`, …) | Transactional outbox rows, delivered by a relay with `EventSink.Deliver` (gRPC); payload in protobuf JSON | Delivery at least once, with no message broker to run (no Kafka or NATS) | Each event has an `event_id`, and consumers drop repeats with an inbox table. Order is not guaranteed, so consumers must not rely on it |
-| CI runners ↔ ci-svc | gRPC `ci.v1.RunnerService` over TLS with the runner's token: long poll for jobs, log chunks at byte offsets, the commit's files as a stream | Build hosts only call out and never reach the user API (UT-07) | A registration token works once (FR-66); a re-sent log chunk changes nothing |
-| Live job logs | Server-sent events (`text/event-stream`) from dash-api, read with `fetch`, not `EventSource` | Simple one-way streaming over HTTP through the gateway; meets the 2 s target (NFR-14) | `EventSource` cannot send the bearer header, hence `fetch`. An `offset` parameter resumes after a reconnect. The stream ends with `event: end` |
-| Git clone, fetch, push | Git Smart HTTP (pkt-line), streamed through the gateway; Git LFS batch API (JSON) | Works with the standard `git` and `git-lfs` clients (NFR-27) | HTTP Basic sign-in with username and PAT. No dumb HTTP. No per-request time limit at the gateway: git-svc drops a client idle for 5 minutes, limits a push to 2 GiB and runs at most 32 Git operations at once (then 503) |
-| Pipeline definition | `.git2-ci.yml` (YAML), checked against a published JSON Schema | Developers edit it by hand, and editors validate it with the schema (FR-50) | An invalid file fails the pipeline and shows the error (FR-52) |
-| Instance configuration | `git2.yaml`, written by the operator | One readable file, kept in the backup | Read at start-up. Backup destination, credentials and `age` key are read-only in the UI (FR-65) |
-| Backups | One `age`-encrypted archive per snapshot, with a JSON manifest of SHA-256 sums per file and an archive checksum; each repository is a Git bundle made by git-svc | One file restores the whole instance. Without the private key nobody can read it (FR-70, NFR-05) | `git2ctl restore` checks the key and every checksum before writing anything (FR-76) |
-| AI agents | MCP (JSON-RPC 2.0) over stdio between the agent and git2-mcp; git2-mcp calls the REST API with the user's PAT | The agent runs on the developer's machine, with the developer's permissions (FR-87) | `GIT2_READ_ONLY` blocks write tools before any request is made (FR-89) |
+| Browser, CLI, git2-mcp and scripts → public API | JSON over HTTPS (REST), described by OpenAPI 3.1 | Any client can use it; clients are generated from the spec (FR-01) | Requests and errors as the spec says |
+| Service → service | gRPC with Protocol Buffers, on the internal network | Typed contracts shared by four repositories; streaming | Pinned to released versions; fields only added (NFR-28) |
+| Events (`repo.pushed`, pipeline events) | Outbox rows, delivered with `EventSink` | At least once, without a message broker (NFR-20) | Consumers drop repeats; order not guaranteed |
+| Git clone, fetch, push | Git Smart HTTP and the Git LFS batch API | Standard `git` and `git-lfs` work (NFR-27) | Username and PAT |
+| CI runners ↔ ci-svc | gRPC over TLS with the runner's token | Build hosts only call out (UT-07) | One-time registration (FR-66) |
+| Live job logs | Server-sent events | One-way streaming through the gateway (NFR-14) | Resumes after a reconnect |
+| Pipeline definition | `.git2-ci.yml` (YAML) with a published JSON Schema | Written by hand, checked by editors (FR-50) | An invalid file fails the pipeline (FR-52) |
+| Backups | One encrypted archive per snapshot, with a checksum manifest | One file restores everything; unreadable without the key (FR-70, NFR-05) | Checked before restore writes anything (FR-76) |
+| AI agents | MCP over stdio; git2-mcp calls the REST API | Works with the developer's own token (FR-87) | Read-only mode blocks write tools (FR-89) |
 
-**Effect on the components.** JSON and OpenAPI are the boundary between the web apps, the CLI, git2-mcp and the services. The `web` CI check fails when the generated TypeScript types do not match the spec. gRPC stays behind the gateway, so a browser never speaks it.
-
-Because events are delivered at least once and in any order, every consumer is idempotent:
-- ci-svc keys pipelines on the push event and the ref;
-- dash-api will key its notifications on the event ID.
-
-Keeping tokens out of bodies and URLs is the reason the OIDC sign-in uses a one-time code, and the reason the PAT value comes back in a header.
+**Effect on the components.** Browsers and clients only speak JSON; gRPC stays behind the gateway. Events arrive at least once and in any order, so every consumer is idempotent.
 
 ### 5.3 Data Flow Diagrams
 
-The diagrams use Gane–Sarson notation:
-- **external entities** are rectangles;
-- **processes** are rounded and numbered;
-- **data stores** are cylinders, numbered D1 to D6;
-- **data flows** are labelled arrows.
-
-The external entities are the user types of Section 3.1. The data stores match Section 5.1.
+The diagrams use Gane–Sarson notation: external entities are rectangles, processes are numbered circles, data stores (D1–D6) are cylinders and data flows are labelled arrows. The external entities are the user types of Section 3.1, and the stores match Section 5.1.
 
 #### 5.3.1 Level 0
 
@@ -1963,15 +1897,15 @@ flowchart LR
     SCH -- "backup tick" --> G
 ```
 
-The context diagram shows git2 as one process (0) and every external entity that exchanges data with it:
-- **Developers and reviewers** send credentials, Git pushes, the content of merge requests, issues and comments, and token requests. They receive their tokens, the commits they clone or fetch, and every Dash view, including live logs and notifications.
-- **Administrators** send the setup data and every Admin change. They receive the Admin views, the audit log, health and backup runs.
-- **Operators** work from the host. They install, restore, write `git2.yaml` and give the `age` private key, which never enters git2 otherwise.
-- **AI agents and the CLI** call the same API with a PAT.
-- **Identity providers** receive sign-in requests and LDAP queries, and answer with ID tokens, bind results and groups.
-- **CI runners** register and get their token, take job specs, secrets and the commit's files, and return logs, results and artifacts.
-- **Object storage** keeps encrypted snapshots and artifacts.
-- **The backup schedule** is time, as an actor (UT-09).
+The context diagram shows git2 as one process (0) and what each external entity exchanges with it:
+- **Developers and reviewers:** credentials, pushes and review input in; tokens, clones and Dash views out.
+- **Administrators:** settings and account changes in; Admin views, the audit log and backup runs out.
+- **Operators:** install and restore commands and the backup key in; their results out.
+- **AI agents and the CLI:** API calls with a PAT, and their answers.
+- **Identity providers:** sign-in requests out; ID tokens and groups in.
+- **CI runners:** registration, job requests, logs and results in; jobs, secrets and the commit's files out.
+- **Object storage:** snapshots and artifacts, both ways.
+- **Backup schedule:** the tick that starts a backup.
 
 #### 5.3.2 Level 1
 
@@ -2060,100 +1994,19 @@ flowchart LR
 
 | Process | Service(s) | What it does with the data |
 |---|---|---|
-| 1 Authenticate and manage identity | auth-svc | Checks passwords, OIDC and LDAP sign-ins. Issues and rotates sessions (D5). Checks access tokens and PATs for process 2. Keeps accounts, teams, identities, tokens and keys (D1). Takes account changes from process 6. |
-| 2 Route and check requests | gateway | The only entry point. It gets the caller's identity from process 1, applies rate limits (D5), removes client identity headers, and sends each request on: Git to 3, Dash API to 4, Admin API to 6. |
-| 3 Host repositories and Git | git-svc | Stores bare repositories and their records (D2). Serves clones, fetches and pushes from process 2 and refuses pushes that break branch rules (FR-35). Creates and deletes repositories, answers code reads and merges for process 4; reads files and archives for process 5; makes and restores Git bundles for process 7. Every create, delete, ref-changing push and merge writes an event to its outbox (D6). |
-| 4 Collaborate | dash-api | Repository pages, merge requests, issues and notifications (D3). Decides each caller's level on a repository from D3 and the user's teams from process 1, before any call to process 3 or 5 (FR-16); the gateway will use the same rule for Git. Reads code from process 3 and pipelines from process 5. Takes pipeline events from D6 and streams live logs to the developer. |
-| 5 Run pipelines | ci-svc, git2-runner | Creates pipelines from `repo.pushed` (D6) and `.git2-ci.yml` from process 3, and queues jobs (D4). Gives runners jobs, secrets and the commit's files, stores logs, and keeps artifacts in object storage. Serves processes 4 and 6. Writes pipeline events (D6). |
-| 6 Administer instance | admin-api | Admin plane: changes accounts through process 1, manages runners and instance CI secrets through process 5 and backup settings through process 7, and shows the audit log and health. |
-| 7 Back up and restore | backup-svc, `git2ctl` | On the tick or on demand, it copies the database (D1–D4) and, through process 3, the repositories as Git bundles, in one consistency window. It writes an encrypted snapshot to object storage. On a new server, restore reads the snapshot back with the operator's key and gives the bundles back to process 3. |
+| 1 Authenticate and manage identity | auth-svc | Signs users in, keeps sessions (D5) and checks tokens for process 2. Keeps accounts and teams (D1). |
+| 2 Route and check requests | gateway | The only entry point. It checks the caller with process 1, applies rate limits and sends Git to 3, Dash to 4 and Admin to 6. |
+| 3 Host repositories and Git | git-svc | Stores repositories (D2) and serves Git, refusing pushes that break branch rules. Serves repositories, code and merges to 4, files to 5 and bundles to 7; writes events (D6). |
+| 4 Collaborate | dash-api | Repository pages, merge requests, issues and notifications (D3). Decides each caller's access before calling 3 or 5 (FR-16). |
+| 5 Run pipelines | ci-svc, git2-runner | Turns push events into pipelines (D4), gives runners jobs, keeps logs and artifacts, and serves 4 and 6. |
+| 6 Administer instance | admin-api | Changes accounts through 1, runners and instance secrets through 5, and backup settings through 7. Shows the audit log and health. |
+| 7 Back up and restore | backup-svc, `git2ctl` | Copies the database and, through 3, the repositories into one encrypted snapshot, and restores it on a new server. |
 
-**Data stores.**
-- **D1 to D4** are the PostgreSQL schemas of Section 5.1. D2 also covers the repositories on disk.
-- **D5** is Redis: refresh sessions, revoked access tokens, disabled-user markers and rate-limit counters. Losing D5 signs users out, but loses no durable data (NFR-21).
-- **D6** is the outbox of each producer and the inbox of each consumer.
+**Data stores.** D1–D4 are the schemas of Section 5.1; D2 also holds the repositories on disk. D5 is Redis, with sessions and rate limits only (NFR-21). D6 are the outboxes and inboxes.
 
-**Balancing with Level 0.** Every flow of Level 0 appears at Level 1 on the process that handles it:
-- the developer's credentials go to 1, and requests and pushes go to 2; clones and fetches come back from 3;
-- the AI agent goes to 2;
-- the identity provider talks to 1;
-- the runner talks to 5;
-- the administrator talks to 6;
-- the operator and the schedule talk to 7;
-- object storage talks to 5 and 7.
+**Balancing.** Every Level 0 flow appears on the process that handles it; the flows between processes and the stores are new at this level. Process 7's copy of the database is drawn to D1 only, but covers D1–D4.
 
-The flows between processes, and the stores, are new at this level.
-
-For readability, process 7's copy of the database is drawn to D1 only, but it covers D1 to D4. Restore writes all of them back.
-
-#### 5.3.3 Level 2: Process 1, Authenticate and Manage Identity
-
-```mermaid
-flowchart LR
-    DEV["Developer, reviewer"]
-    IDP["Identity provider"]
-    P2(("2 Route and<br/>check requests"))
-    P6(("6 Administer<br/>instance"))
-
-    P11(("1.1<br/>Check password"))
-    P12(("1.2<br/>OIDC sign-in"))
-    P13(("1.3<br/>LDAP sign-in<br/>and group sync"))
-    P14(("1.4<br/>Issue and rotate<br/>session"))
-    P15(("1.5<br/>Check token<br/>or PAT"))
-    P16(("1.6<br/>Manage PATs<br/>and SSH keys"))
-    P17(("1.7<br/>Change accounts<br/>and teams"))
-
-    D1a[("D1 users, teams,<br/>identities")]
-    D1b[("D1 tokens<br/>and keys")]
-    D5[("D5 sessions,<br/>revocations")]
-
-    DEV -- "email and password" --> P11
-    DEV -- "provider choice" --> P12
-    DEV -- "LDAP username and password" --> P13
-    P12 <-->|"authorization request /<br/>ID token"| IDP
-    P13 <-->|"bind and search /<br/>result and groups"| IDP
-    P11 -- "password hash lookup" --> D1a
-    P12 -- "find, link or create account" --> D1a
-    P13 -- "find or create account,<br/>team memberships" --> D1a
-    P11 -- "signed-in user" --> P14
-    P12 -- "signed-in user" --> P14
-    P13 -- "signed-in user" --> P14
-    DEV -- "refresh token, sign-out" --> P14
-    P14 <-->|"session ID and current JTI"| D5
-    P14 -- "access and refresh tokens<br/>(headers)" --> DEV
-
-    P2 -- "token to check" --> P15
-    P15 -- "revoked and disabled markers" --> D5
-    P15 -- "PAT hash lookup" --> D1b
-    P15 -- "caller identity and scopes" --> P2
-
-    DEV -- "token and key requests<br/>(session only)" --> P16
-    P16 <--> D1b
-    P16 -- "new PAT, once (header)" --> DEV
-
-    P6 -- "account and team changes" --> P17
-    P17 <--> D1a
-    P17 -- "end sessions, disabled marker" --> D5
-```
-
-This diagram breaks down **process 1** of Level 1. Its inputs and outputs match the parent:
-- from the developer, credentials and token requests; to the developer, tokens;
-- with the identity provider, sign-in requests, ID tokens and groups;
-- with process 2, the token to check and the caller's identity and scopes;
-- from process 6, account and team changes;
-- the stores D1 and D5.
-
-| Subprocess | Data in → data out |
-|---|---|
-| 1.1 Check password | Email and password → the signed-in user, or a refusal. The password hash is read from D1. An unknown email costs the same time as a wrong password, so answers do not reveal which emails are registered. |
-| 1.2 OIDC sign-in | Provider choice → an authorization request to the provider. The provider's ID token (signature, issuer, audience, nonce) → the account, found, linked by verified email, or created (FR-22) → the signed-in user. |
-| 1.3 LDAP sign-in and group sync | LDAP username and password → bind and search at the directory → the account, found or created, and its team memberships brought in line with its groups (FR-23, FR-24) → the signed-in user. |
-| 1.4 Issue and rotate session | Signed-in user → a session in D5 and the token pair, in response headers (FR-09). A refresh token → a new pair, rotated in one compare-and-swap; a replayed old token ends the session (FR-10). Sign-out → revocation. |
-| 1.5 Check token or PAT | Token from process 2 → the caller's identity and scopes. For an access token, the revoked and disabled markers are read from D5. For a PAT, its hash is looked up in D1 (FR-03, FR-17). |
-| 1.6 Manage PATs and SSH keys | Requests made with a session → tokens and keys in D1. A new PAT's value goes to the developer once, in a header (FR-17–FR-19). |
-| 1.7 Change accounts and teams | Changes from the Admin plane → D1. Disabling ends every session and sets the disabled marker in D5, so tokens stop at once (FR-14). |
-
-#### 5.3.4 Level 2: Process 5, Run Pipelines
+#### 5.3.3 Level 2: Process 5, Run Pipelines
 
 ```mermaid
 flowchart LR
@@ -2217,14 +2070,14 @@ flowchart LR
     P56 -- "runners and their health" --> P6
 ```
 
-This diagram breaks down **process 5**. Its inputs and outputs match the parent: events with D6; file and archive reads with process 3; the runner's registration, jobs, files, logs, results and cancels; artifacts with object storage; queries, cancel, retry and repository secrets with process 4; runners and instance secrets with process 6. Only process 5 reads or writes D4.
+This diagram breaks down process 5 of Level 1. Its inputs and outputs match the parent's, and only process 5 uses D4.
 
 | Subprocess | Data in → data out |
 |---|---|
-| 5.1 Take push event | `repo.pushed` → ci-svc's inbox, which drops a repeated `event_id` (FR-04) → the repository, ref and commit. |
-| 5.2 Read and check `.git2-ci.yml` | The file at that commit, from process 3 → stages and jobs, or the validation error (FR-50, FR-52). |
-| 5.3 Create pipeline and jobs | One pipeline per pushed ref, its jobs queued in stage order; a repeated event creates nothing (FR-51, FR-53). A retry is a new pipeline, or a new attempt of one job (FR-60). |
-| 5.4 Hand out jobs | A matching queued job for an unpaused runner, with its secrets, a lease and the commit's files from process 3 (FR-54, FR-55, FR-67). |
-| 5.5 Collect logs and results | Heartbeats extend the lease; if they stop, the job fails as `runner_lost` (FR-61). Logs → D4 (FR-56); results → the next stage, or skipped stages (FR-53); a cancel reaches the runner at its next heartbeat; artifacts → object storage (FR-57); events → D6. |
-| 5.6 Manage runners and secrets | Registration tokens and registrations → runners with hashed tokens (FR-66); pause, resume, remove (FR-67); CI secrets, stored encrypted (FR-62). |
-| 5.7 Serve pipelines and logs | Queries from process 4 → pipelines, jobs, the log from an offset, and artifacts (FR-56–FR-58). |
+| 5.1 Take push event | `repo.pushed` → the repository, ref and commit; repeats dropped (FR-04). |
+| 5.2 Read and check `.git2-ci.yml` | The file from process 3 → stages and jobs, or the error (FR-50, FR-52). |
+| 5.3 Create pipeline and jobs | One pipeline per pushed ref; a retry makes a new pipeline or attempt (FR-51, FR-60). |
+| 5.4 Hand out jobs | A queued job, its secrets and the commit's files → a matching, unpaused runner (FR-54, FR-55). |
+| 5.5 Collect logs and results | Logs, results and artifacts → D4 and object storage; the next stage starts or is skipped (FR-53, FR-56, FR-57, FR-61). |
+| 5.6 Manage runners and secrets | Registrations, pauses, removals and CI secrets → D4 (FR-62, FR-66, FR-67). |
+| 5.7 Serve pipelines and logs | Pipelines, jobs, live logs and artifacts → process 4 (FR-58). |
