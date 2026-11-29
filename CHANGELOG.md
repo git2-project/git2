@@ -66,6 +66,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - auth-svc: OIDC sign-in (FR-22): `GET /api/auth/oidc/providers`, `…/{slug}/start` and `…/{slug}/callback` with state, nonce and PKCE, and `POST /api/auth/oidc/exchange`, where the web app trades a one-time code for the usual token headers. The first sign-in links an account with the same email only if the provider says it is verified, or creates one; disabled accounts are refused
 
 ### Fixed
+- gateway: Git sign-in (`Credentials.Check`) checks an SSO-only account against the dummy hash like Login, so its timing does not reveal that the username exists
 - git2 core: per-IP rate limits see the client behind the gateway: `X-Real-IP` is used only on connections from `TRUSTED_PROXY_CIDRS` (`internal/realip`), never from anyone else (git2-deploy B-02)
 - auth-svc: `password_hash` stored as `text`; email and username enforced lowercase
 - auth-svc: `GET /api/auth/me` answers 503 on a database fault instead of 404
