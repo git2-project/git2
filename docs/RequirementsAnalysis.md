@@ -33,7 +33,7 @@ This report (WBS-18.5) extends the Requirements Specification (WBS-18.4, v1.1) w
 
 **Priorities (MoSCoW):** **Must**: Plan baseline. **Should**: completes a feature; cut only by change request (R-16). **Could**: optional (WBS-5.3, 6.2, 10.6). **Won't**: the Charter's out-of-scope items.
 
-**Terms:** **MR**: merge request. **Pipeline**: one `.git2-ci.yml` run of **stages** of **jobs**. **PAT**: personal access token. **Snapshot**: one encrypted full backup. **Operator**: a person with host shell access.
+**Terms:** **MR**: merge request. **PAT**: personal access token. **Snapshot**: one encrypted full backup.
 
 ---
 
@@ -127,7 +127,7 @@ This report (WBS-18.5) extends the Requirements Specification (WBS-18.4, v1.1) w
 | NFR-02 | Security (credentials) | Passwords are stored only as salted slow hashes. | auth-svc | Unit tests. |
 | NFR-03 | Security (tokens) | Access tokens are signed and expire; other tokens are stored hashed. | auth-svc, ci-svc | Tampering tests. |
 | NFR-04 | Security (transport) | External traffic uses TLS; plain HTTP only on loopback. | Gateway | HTTP refused. |
-| NFR-05 | Security (backups) | Snapshots are encrypted before leaving the server; the private key is never stored with them. | backup-svc | Keyless open fails. |
+| NFR-05 | Security (backups) | Snapshots are encrypted before leaving the server, never stored with the private key. | backup-svc | Keyless open fails. |
 | NFR-06 | Security (CI secrets) | CI secrets are encrypted with a key kept outside the database. | ci-svc | Ciphertext only. |
 | NFR-07 | Security (CI isolation) | Jobs run unprivileged and limited, one container each, on a separate host. | git2-runner | Inspection. |
 | NFR-09 | Security (standard) | The system passes OWASP ASVS Level 1 V2, V3 and V4. | All | W9 checklist. |
@@ -141,7 +141,7 @@ This report (WBS-18.5) extends the Requirements Specification (WBS-18.4, v1.1) w
 | NFR-17 | Usability (consistency) | Dash and Admin look alike and share one sign-in page. | Web apps | Review. |
 | NFR-18 | Accessibility | Main pages are keyboard-usable, WCAG 2.1 AA, Lighthouse ≥ 90. | Web apps | Lighthouse. |
 | NFR-19 | Reliability (restart) | Every service recovers from a crash unaided. | All | Kill test. |
-| NFR-20 | Reliability (events) | Events are delivered at least once to consumers that ignore repeats. | Event services | Duplicate tests. |
+| NFR-20 | Reliability (events) | Events arrive at least once; consumers ignore repeats. | Event services | Duplicate tests. |
 | NFR-21 | Reliability (Redis) | Losing Redis loses no durable data, and jobs resume. | All | Redis kill test. |
 | NFR-22 | Reliability (fault signalling) | Database or Redis faults are server errors, never sign-in failures. | All | Unit tests. |
 | NFR-23 | Recoverability | Restore reproduces the snapshot, except sessions. | backup-svc | Weekly restore. |
@@ -158,7 +158,7 @@ This report (WBS-18.5) extends the Requirements Specification (WBS-18.4, v1.1) w
 **Non-functional requirement notes / assumptions:**
 
 - **Demo VM:** 4 vCPU, 8 GB, 20 users, 50 repositories. NFR-11–NFR-18 and NFR-29 thresholds come from Plan §1.4.
-- **Exception to NFR-09:** during a Redis outage, a revoked token can work for up to 15 minutes.
+- **NFR-09 exception:** in a Redis outage, a revoked token may work for 15 minutes.
 
 ---
 
@@ -168,11 +168,11 @@ This report (WBS-18.5) extends the Requirements Specification (WBS-18.4, v1.1) w
 
 | User type ID | User type / actor | Description and responsibilities | Goals / typical actions | Related requirement ID(s) |
 |---|---|---|---|---|
-| UT-01 | Software developer | Read or Write role. | Code, merge requests, issues, pipelines. | FR-08–FR-11, FR-17–FR-19, FR-25–FR-60, FR-83–FR-86, FR-97, FR-98 |
+| UT-01 | Software developer | Read or Write role. | Code, MRs, issues, pipelines. | FR-08–FR-11, FR-17–FR-19, FR-25–FR-60, FR-83–FR-86, FR-97, FR-98 |
 | UT-02 | Team lead / code reviewer | Usually Maintain role. | Review, merge, protect, plan. | FR-26, FR-34–FR-36, FR-40–FR-47, FR-59–FR-62 |
 | UT-03 | Instance administrator (IT) | Administrator flag; uses Admin. | Users, SSO, runners, backups, audit. | FR-14–FR-24, FR-62, FR-64–FR-74, FR-100 |
 | UT-04 | Platform operator | Host shell; keeps the backup key. | Install, upgrade, restore. | FR-75–FR-82, FR-92 |
-| UT-05 | AI coding agent (external) | MCP client acting as its PAT owner. | Code, issues, merge requests, pipelines. | FR-16, FR-17, FR-87–FR-90 |
+| UT-05 | AI coding agent (external) | MCP client acting as its PAT owner. | Code, issues, MRs, pipelines. | FR-16, FR-17, FR-87–FR-90 |
 | UT-06 | Identity provider (external system) | OIDC or LDAP. | Authenticate; supply groups. | FR-21–FR-24 |
 | UT-07 | CI runner (git2-runner) | Separate Docker host, runner token. | Run jobs, report results. | FR-54–FR-57, FR-61, FR-66, FR-67 |
 | UT-08 | Object storage (external system) | Bucket or disk. | Store snapshots, artifacts. | FR-57, FR-70, FR-72, FR-75 |
@@ -752,9 +752,9 @@ The optional FR-29, FR-33 and FR-63 extend UC-10, UC-12 and UC-21. Each use case
 **Main success flow:**
 
 1. **Administrator:** Creates the first administrator account in the setup wizard.
-2. **Administrator:** Connects OIDC and LDAP, and maps groups to teams.
-3. **Administrator:** Registers a runner with a one-time token.
-4. **System:** Tests each connection, then saves and audits it.
+2. **Administrator:** Connects OIDC and LDAP; maps groups to teams.
+3. **Administrator:** Registers a runner.
+4. **System:** Tests, saves and audits each.
 
 **Alternative flows:**
 
@@ -937,13 +937,13 @@ The optional FR-29, FR-33 and FR-63 extend UC-10, UC-12 and UC-21. Each use case
 | **Related Project Plan task(s)** | T-08 |
 | **Related functional requirement(s)** | FR-38–FR-41, FR-48, FR-59 |
 
-**Pre-condition(s):** Source branch pushed (UC-10); Write role.
+**Pre-condition(s):** Pushed branch; Write role.
 
 **Main success flow:**
 
 1. **Developer:** Opens merge request `!n` from a source to a target branch.
 2. **Reviewer:** Comments on diff lines; mentioned users are notified.
-3. **Developer:** Pushes a fix; the diff and pipeline status update.
+3. **Developer:** Pushes a fix; diff and status update.
 4. **Reviewer:** Approves.
 
 **Alternative flows:**
@@ -998,7 +998,7 @@ The optional FR-29, FR-33 and FR-63 extend UC-10, UC-12 and UC-21. Each use case
 
 1. **Team lead:** Creates an issue with labels, milestone and assignee.
 2. **Team lead:** Comments mentioning `@deniz`.
-3. **System:** Notifies Deniz at once, without a reload.
+3. **System:** Notifies Deniz live.
 4. **Developer:** Opens the notification and closes the issue.
 
 **Alternative flows:**
@@ -1020,7 +1020,7 @@ The optional FR-29, FR-33 and FR-63 extend UC-10, UC-12 and UC-21. Each use case
 | **Related Project Plan task(s)** | T-10, T-01 |
 | **Related functional requirement(s)** | FR-04, FR-50–FR-63 |
 
-**Pre-condition(s):** `.git2-ci.yml` in the commit; a matching runner (UC-03).
+**Pre-condition(s):** `.git2-ci.yml` and a runner (UC-03).
 
 **Main success flow:**
 
@@ -1143,23 +1143,23 @@ Other lists (teams, runners, audit log, health, providers, tokens, repositories,
 
 ![UI-01 First-run setup wizard](images/ui-01-setup-wizard.svg)
 
-**Who and when.** An administrator, once, on a fresh instance (SC-01).
+**Who and flow.** An administrator, once, after install (SC-01); leaves signed in to Admin.
 
 1. **Steps.** Account, instance, confirmation.
-2. **Setup token** from the server.
+2. **Setup token.** Printed by `git2ctl`; proves server control.
 3. **Administrator account.** Email, username, password.
-4. **Error.** Wrong token, nothing created.
-5. **Continue** into Admin.
+4. **Error.** A wrong token creates nothing.
+5. **Continue.** Creates the account.
 
 ### 4.2 UI-02: Sign-In
 
 ![UI-02 Sign-in](images/ui-02-sign-in.svg)
 
-**Who and when.** Any signed-out user (FR-08).
+**Who and flow.** Any signed-out user; leads to Dash, or Admin for administrators (FR-08).
 
-1. **Error banner.**
+1. **Error banner.** Why sign-in failed.
 2. **Account type.** git2 or directory (FR-23).
-3. **Credentials.**
+3. **Credentials.** Username or email, password.
 4. **SSO** button per provider (FR-22).
 5. **No sign-up link** (FR-20).
 
@@ -1167,32 +1167,32 @@ Other lists (teams, runners, audit log, health, providers, tokens, repositories,
 
 ![UI-03 Admin users and teams](images/ui-03-admin-users.svg)
 
-**Who and when.** Administrators manage accounts (SC-02).
+**Who and flow.** Administrators, from the Admin menu (SC-02).
 
-1. **Admin navigation.**
-2. **Search and filters.**
-3. **New user** (FR-14).
+1. **Admin navigation.** All Admin screens.
+2. **Search and filters.** Name, role, status.
+3. **New user.** Opens the form (FR-14).
 4. **Row actions.** Edit, disable, enable.
-5. **Edit panel.** Email, role and teams (FR-15).
+5. **Edit panel.** Role and teams; errors shown inline (FR-15).
 
 ### 4.4 UI-04: Dash: Repository and Code Browser
 
 ![UI-04 Repository and code browser](images/ui-06-code-browser.svg)
 
-**Who and when.** Developers read code without cloning (SC-03).
+**Who and flow.** Developers, from the repository list (SC-03); tabs lead on.
 
 1. **Repository tabs.** Code, commits, MRs, issues, pipelines, settings.
 2. **Branch and tag picker.** Switches the view (FR-30).
-3. **Breadcrumb.**
+3. **Breadcrumb.** Path back up.
 4. **Clone URL.** First-push steps when empty (FR-98).
-5. **File tree.**
+5. **File tree.** Opens folders and files.
 6. **File view.** Highlighted lines and history (FR-31).
 
 ### 4.5 UI-05: Dash: Merge Request Review
 
 ![UI-05 Merge request review](images/ui-07-merge-request.svg)
 
-**Who and when.** A reviewer merges a change (SC-05).
+**Who and flow.** Reviewers, from the MR list (SC-05); merging returns to it.
 
 1. **Header.** `!n`, state, branches (FR-38).
 2. **Diff.** Changed lines per file (FR-39).
@@ -1205,23 +1205,23 @@ Other lists (teams, runners, audit log, health, providers, tokens, repositories,
 
 ![UI-06 Pipeline and live log](images/ui-09-pipeline.svg)
 
-**Who and when.** Developers follow their push's pipeline (SC-04).
+**Who and flow.** Developers, from Pipelines or UI-05 (SC-04).
 
-1. **Pipeline actions.** Cancel or retry (FR-60).
+1. **Pipeline actions.** Cancel or retry; Write role (FR-60).
 2. **Stage graph.** Stages in order, jobs in parallel (FR-53, FR-58).
 3. **Live log.** Lines within 2 s (FR-56, NFR-14).
-4. **Artifacts** (FR-57).
+4. **Artifacts.** Download kept files; failed jobs show why (FR-57, FR-61).
 
 ### 4.7 UI-07: Admin: Backups
 
 ![UI-07 Admin backups](images/ui-10-admin-backups.svg)
 
-**Who and when.** Administrators check backups (SC-10).
+**Who and flow.** Administrators, from the Admin menu (SC-10).
 
 1. **Back up now.** Starts a snapshot (FR-73).
 2. **Destination and key.** Set by the operator (FR-72).
 3. **Schedule and retention** (FR-100).
-4. **Backup runs** and errors (FR-74).
+4. **Backup runs.** Status; failures show the error (FR-74).
 5. **Restore hint.** `git2ctl restore` (FR-75).
 
 ---
@@ -1232,7 +1232,7 @@ Other lists (teams, runners, audit log, health, providers, tokens, repositories,
 
 One PostgreSQL database holds **one schema per service**; only the owner uses it, so cross-schema links are logical foreign keys. Repositories are on git-svc's disk; LFS objects, artifacts and snapshots are in the bucket.
 
-Crow's-foot notation (`||` one, `o|` zero or one, `}o` zero or more); key columns only. An entity is **built**, **in review**, **in progress** or **planned** (WBS named).
+Crow's-foot notation (`||` one, `o|` zero or one, `}o` zero or more) gives cardinality and optionality. Columns marked PK, FK and UK are primary, foreign and unique keys; only key columns are shown. An entity is **built**, **in review**, **in progress** or **planned** (WBS named).
 
 #### 5.1.1 Identity and Access (`auth_svc`)
 
