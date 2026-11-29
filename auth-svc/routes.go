@@ -50,6 +50,15 @@ func (h *Handler) Mount(r chi.Router) {
 		} else {
 			r.With(RequireAuth(h.deps.JWT, rdb)).Get("/me", h.Me)
 		}
+		if h.deps.SSHKeys != nil {
+			// Like tokens, keys are managed with a session only.
+			r.Route("/ssh-keys", func(r chi.Router) {
+				r.Use(RequireAuth(h.deps.JWT, rdb))
+				r.Get("/", h.ListSSHKeys)
+				r.Post("/", h.AddSSHKey)
+				r.Delete("/{key_id}", h.DeleteSSHKey)
+			})
+		}
 
 		r.Get("/oidc/providers", h.OIDCProviders)
 		r.With(ratelimit.ByIP(rdb, "oidc-start", oidcLimit, publicWindow)).Get("/oidc/{slug}/start", h.OIDCStart)
