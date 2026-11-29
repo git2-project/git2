@@ -19,7 +19,12 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const gitPassword = "right-password"
+// gitPassword is deniz's read-write token, gitReadToken a read-only one. The
+// fake does not check the token's shape; authsvc.Credentials does.
+const (
+	gitPassword  = "right-token"
+	gitReadToken = "read-only-token"
+)
 
 // fakeCreds knows one active user, "deniz".
 type fakeCreds struct {
@@ -28,15 +33,21 @@ type fakeCreds struct {
 	calls atomic.Int32
 }
 
-func (c *fakeCreds) Check(_ context.Context, username, password string) (authsvc.User, error) {
+func (c *fakeCreds) Check(_ context.Context, username, token string) (authsvc.User, []authsvc.Scope, error) {
 	c.calls.Add(1)
 	if c.fault != nil {
-		return authsvc.User{}, c.fault
+		return authsvc.User{}, nil, c.fault
 	}
-	if strings.EqualFold(username, c.user.Username) && password == gitPassword {
-		return c.user, nil
+	if !strings.EqualFold(username, c.user.Username) {
+		return authsvc.User{}, nil, authsvc.ErrBadCredentials
 	}
-	return authsvc.User{}, authsvc.ErrBadCredentials
+	switch token {
+	case gitPassword:
+		return c.user, []authsvc.Scope{authsvc.ScopeRead, authsvc.ScopeWrite}, nil
+	case gitReadToken:
+		return c.user, []authsvc.Scope{authsvc.ScopeRead}, nil
+	}
+	return authsvc.User{}, nil, authsvc.ErrBadCredentials
 }
 
 // fakeRepos knows deniz's repository "api".
@@ -391,5 +402,40 @@ func TestGitFailedSignInsAreLimitedPerUsername(t *testing.T) {
 	}
 	if c := try("192.0.2.1", "deniz", gitPassword); c != http.StatusTooManyRequests {
 		t.Fatalf("after %d failures for the username: status %d, want 429", signInFailsUser, c)
+	}
+}
+
+// A read-only token clones and fetches but never pushes: neither the push's
+// ref advertisement nor git-receive-pack reaches git-svc (FR-17).
+func TestGitPushNeedsTheWriteScope(t *testing.T) {
+	g := newGitFixture(t)
+	read := basic("deniz", gitReadToken)
+
+	if rec := g.do(t, http.MethodGet, refsPath, read); rec.Code != http.StatusOK {
+		t.Fatalf("fetch with a read token: status %d, want 200: %s", rec.Code, rec.Body)
+	}
+	if rec := g.do(t, http.MethodPost, "/deniz/api.git/git-upload-pack", read); rec.Code != http.StatusOK {
+		t.Fatalf("upload-pack with a read token: status %d, want 200: %s", rec.Code, rec.Body)
+	}
+	before := len(g.gitSvc.calls())
+	for _, c := range []struct{ method, path string }{
+		{http.MethodGet, "/deniz/api.git/info/refs?service=git-receive-pack"},
+		{http.MethodPost, "/deniz/api.git/git-receive-pack"},
+	} {
+		rec := g.do(t, c.method, c.path, read)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("%s %s with a read token: status %d, want 403", c.method, c.path, rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "write") {
+			t.Fatalf("body %q should say the push needs the write scope", rec.Body)
+		}
+	}
+	if n := len(g.gitSvc.calls()) - before; n != 0 {
+		t.Fatalf("git-svc got %d push requests from a read-only token", n)
+	}
+
+	write := basic("deniz", gitPassword)
+	if rec := g.do(t, http.MethodPost, "/deniz/api.git/git-receive-pack", write); rec.Code != http.StatusOK {
+		t.Fatalf("push with a write token: status %d, want 200: %s", rec.Code, rec.Body)
 	}
 }

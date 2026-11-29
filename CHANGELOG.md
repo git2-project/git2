@@ -50,6 +50,10 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - dash: "New repository" page (`/new`) that opens the new repository on its push instructions, and a repository Settings tab whose delete needs the name typed back (FR-26); `createRepository` and `deleteRepository` in `@git2/api` (#61)
 - ui: the top bar's "git2 Dash" / "git2 Admin" links to the plane's home page (#61)
 - config: `GIT_SVC_GRPC_ADDR` (default `localhost:9090`) and `GIT2_EXTERNAL_URL` (clone URLs; default `http://localhost:8000` outside prod, required in prod) for git2 core (#57)
+- auth-svc: personal access tokens (WBS-3.2, FR-17, FR-18): `GET`/`POST /api/auth/tokens` and `DELETE /api/auth/tokens/{token_id}`, with a session only. A token (`git2_pat_` + 40 base62 characters) has a name, the scopes `read` or `write` and an optional expiry; its value is returned once in the `X-Personal-Access-Token` header and stored only as a SHA-256. A revoked or expired token, a disabled account's, or one made before the account was last disabled is refused (401)
+- auth-svc: `RequireAuth(…, AcceptPATs(store))` lets PATs through within their scopes (a `read` token may only `GET` and `HEAD`, else 403) and `TokenScopes(ctx)` tells a service which scopes the caller has. Without `AcceptPATs` a PAT answers 403, not 401; the admin plane and the token routes take sessions only. `GET /api/auth/me` and dash-api take PATs
+- docs: personal access tokens v0 design in `docs/design/pat-v0.md`
+- contracts: personal access tokens in the auth-svc OpenAPI (`/auth/tokens`, the `pat` security scheme)
 
 ### Changed
 - deps: git2-codeplane `v0.1.0` → `v0.4.0` in `go.mod`, for the code-browsing RPCs; the gateway is unchanged (#57)
@@ -64,9 +68,10 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - admin-api: OIDC providers (`/api/admin/oidc-providers`): list, add, get, change, enable or disable, delete. Before saving, the issuer's discovery document is checked (FR-21); the client secret is write-only and stored encrypted
 - internal: `secretbox`, AES-256-GCM for secrets kept in the database, with the key from `GIT2_SECRET_KEY`; OIDC redirect URIs are built from `GIT2_EXTERNAL_URL`. Without the key, OIDC is off
 - auth-svc: OIDC sign-in (FR-22): `GET /api/auth/oidc/providers`, `…/{slug}/start` and `…/{slug}/callback` with state, nonce and PKCE, and `POST /api/auth/oidc/exchange`, where the web app trades a one-time code for the usual token headers. The first sign-in links an account with the same email only if the provider says it is verified, or creates one; disabled accounts are refused
+- gateway: `/api/*` accepts PATs as well as access tokens (FR-03); `cmd/gateway` shares one database pool between the token check and the Git route
+- gateway: Git over HTTPS signs in with the username and a PAT as the password (FR-27); the account password is no longer accepted. Push (`git-receive-pack` and its `info/refs`) needs the `write` scope, else 403
 
 ### Fixed
-- gateway: Git sign-in (`Credentials.Check`) checks an SSO-only account against the dummy hash like Login, so its timing does not reveal that the username exists
 - git2 core: per-IP rate limits see the client behind the gateway: `X-Real-IP` is used only on connections from `TRUSTED_PROXY_CIDRS` (`internal/realip`), never from anyone else (git2-deploy B-02)
 - auth-svc: `password_hash` stored as `text`; email and username enforced lowercase
 - auth-svc: `GET /api/auth/me` answers 503 on a database fault instead of 404
@@ -79,3 +84,4 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - `005_auth_setup_token.sql`: `auth_svc.setup_token`, the hash of the one-time first-admin setup token
 - `006_ci_inbox_and_attempts.sql`: job attempts in `ci_svc.jobs` (`attempt`, `retry_of`, `idempotency_key`, `triggered_by`) for ci-svc's `RetryJob`, and `ci_svc.inbox` for events delivered to ci-svc's `EventSink` (git2-runner #16, ADR 0010) (#34)
 - `007_auth_oidc.sql`: `auth_svc.oidc_providers` (client secret sealed with `GIT2_SECRET_KEY`) and `auth_svc.user_identities` (provider subject → user)
+- `008_auth_personal_access_tokens.sql`: `auth_svc.personal_access_tokens` (SHA-256 of each token, scopes, expiry, last use)
