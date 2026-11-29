@@ -4,12 +4,14 @@ With no subcommand it opens the terminal UI (UC-27 step 5). The Typer
 subcommands (clone, status, commit, mr ...) are WBS-14.1 and land here.
 """
 
+from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from git2cli import __version__
 from git2cli.tui.app import Git2App
+from git2cli.tui.localgit import GitCliRepo
 
 app = typer.Typer(no_args_is_help=False, add_completion=False)
 
@@ -32,7 +34,7 @@ def root(
 ) -> None:
     """git2 on the command line. Run it with no arguments for the terminal UI."""
     if ctx.invoked_subcommand is None:
-        Git2App().run()
+        Git2App(local_repo=GitCliRepo.discover(Path.cwd())).run()
 
 
 def main() -> None:
