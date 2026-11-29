@@ -84,4 +84,4 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - `005_auth_setup_token.sql`: `auth_svc.setup_token`, the hash of the one-time first-admin setup token
 - `006_ci_inbox_and_attempts.sql`: job attempts in `ci_svc.jobs` (`attempt`, `retry_of`, `idempotency_key`, `triggered_by`) for ci-svc's `RetryJob`, and `ci_svc.inbox` for events delivered to ci-svc's `EventSink` (git2-runner #16, ADR 0010) (#34)
 - `007_auth_oidc.sql`: `auth_svc.oidc_providers` (client secret sealed with `GIT2_SECRET_KEY`) and `auth_svc.user_identities` (provider subject → user)
-- `008_auth_personal_access_tokens.sql`: `auth_svc.personal_access_tokens` (SHA-256 of each token, scopes, expiry, last use)
+- `009_auth_personal_access_tokens.sql`: `auth_svc.personal_access_tokens` (SHA-256 of each token, scopes, expiry, last use)

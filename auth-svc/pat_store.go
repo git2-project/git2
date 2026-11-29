@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// PATs live in auth_svc.personal_access_tokens (008_auth_personal_access_tokens.sql).
+// PATs live in auth_svc.personal_access_tokens (009_auth_personal_access_tokens.sql).
 
 const patColumns = `id, user_id, name, token_prefix, scopes, expires_at, created_at, last_used_at`
 

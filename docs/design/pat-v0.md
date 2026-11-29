@@ -53,7 +53,7 @@ Revoking deletes the row, so the next request fails (FR-18). There is no cache, 
 
 ## Storage
 
-Migration `008_auth_personal_access_tokens.sql`: `auth_svc.personal_access_tokens` (`id`, `user_id`, `name`, `token_hash` unique, `token_prefix`, `scopes`, `expires_at`, `created_at`, `last_used_at`). Deleting a user deletes their tokens. Users are disabled, never deleted, so in practice tokens go only by revoking.
+Migration `009_auth_personal_access_tokens.sql`: `auth_svc.personal_access_tokens` (`id`, `user_id`, `name`, `token_hash` unique, `token_prefix`, `scopes`, `expires_at`, `created_at`, `last_used_at`). Deleting a user deletes their tokens. Users are disabled, never deleted, so in practice tokens go only by revoking.
 
 ## What changes for each lane
 
