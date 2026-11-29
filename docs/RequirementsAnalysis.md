@@ -19,9 +19,9 @@
 |---|---|---|---|---|---|
 | 0.1 | 2026-11-02 | O. Y. Akıncı | All | Added | First Requirements Specification (WBS-18.4). |
 | 0.2 | 2026-11-04 | B. Bostanbaşı | 2.1, 3 | Added | Dash requirements. |
-| 0.3 | 2026-11-08 | C. Akın, A. Akcan, B. Bostanbaşı | 2, 3 | Added, updated | Platform and Backup requirements; Git core fixes. |
+| 0.3 | 2026-11-08 | C. Akın, A. Akcan, B. Bostanbaşı | 2, 3 | Added, updated | Platform, Backup and Git core. |
 | 1.1 | 2026-11-22 | B. Bostanbaşı | 1–3 | Updated | Review fixes; "The system shall … when …" wording. |
-| 2.0 | 2026-11-29 | All members (editor: Z. B. Süner) | All | Added, updated | Sections 4 and 5 added. Requirements and use cases shortened; merged IDs are left as gaps, and design details moved to the Software Design Report. |
+| 2.0 | 2026-11-29 | All members (editor: Z. B. Süner) | All | Added, updated | Sections 4 and 5 added; shortened, merged IDs left as gaps, design details moved to the Design Report. |
 
 ---
 
@@ -116,8 +116,8 @@ This report (WBS-18.5) extends the Requirements Specification (WBS-18.4, v1.1) w
 
 **Functional requirement notes:**
 
-- T-01–T-17 each have an FR; T-18 has no system behavior. Roles are in 3.1; repositories belong to a user or an organization, and MRs stay within one repository (no forks).
-- FR-29, FR-33 and FR-63 are optional. Under R-16, FR-42 may drop to one strategy and FR-07 to a minimal health page.
+- T-01–T-17 each have an FR. Repositories belong to a user or organization; MRs stay in one repository.
+- FR-29, FR-33, FR-63 are optional; under R-16, FR-42 may keep one strategy.
 
 ### 2.2 Non-functional Requirements
 
@@ -170,11 +170,11 @@ This report (WBS-18.5) extends the Requirements Specification (WBS-18.4, v1.1) w
 |---|---|---|---|---|
 | UT-01 | Software developer | Read or Write role. | Code, MRs, issues, pipelines. | FR-08–FR-11, FR-17–FR-19, FR-25–FR-60, FR-83–FR-86, FR-97, FR-98 |
 | UT-02 | Team lead / code reviewer | Usually Maintain role. | Review, merge, protect, plan. | FR-26, FR-34–FR-36, FR-40–FR-47, FR-59–FR-62 |
-| UT-03 | Instance administrator (IT) | Administrator flag; uses Admin. | Users, SSO, runners, backups, audit. | FR-14–FR-24, FR-62, FR-64–FR-74, FR-100 |
-| UT-04 | Platform operator | Host shell; keeps the backup key. | Install, upgrade, restore. | FR-75–FR-82, FR-92 |
-| UT-05 | AI coding agent (external) | MCP client acting as its PAT owner. | Code, issues, MRs, pipelines. | FR-16, FR-17, FR-87–FR-90 |
+| UT-03 | Instance administrator (IT) | Uses Admin. | Users, SSO, runners, backups, audit. | FR-14–FR-24, FR-62, FR-64–FR-74, FR-100 |
+| UT-04 | Platform operator | Host shell; backup key. | Install, upgrade, restore. | FR-75–FR-82, FR-92 |
+| UT-05 | AI coding agent (external) | Acts as its PAT owner. | Code, issues, MRs, pipelines. | FR-16, FR-17, FR-87–FR-90 |
 | UT-06 | Identity provider (external system) | OIDC or LDAP. | Authenticate; supply groups. | FR-21–FR-24 |
-| UT-07 | CI runner (git2-runner) | Separate Docker host, runner token. | Run jobs, report results. | FR-54–FR-57, FR-61, FR-66, FR-67 |
+| UT-07 | CI runner (git2-runner) | Separate Docker host. | Run jobs. | FR-54–FR-57, FR-61, FR-66, FR-67 |
 | UT-08 | Object storage (external system) | Bucket or disk. | Store snapshots, artifacts. | FR-57, FR-70, FR-72, FR-75 |
 | UT-09 | Backup schedule (time) | backup-svc timer. | Start backups. | FR-73 |
 
@@ -195,7 +195,7 @@ UT-04 needs no role; UT-05 is limited by token scopes (FR-89); UT-07 cannot call
 
 #### Personas
 
-P-01–P-03 work at a fictional bank.
+P-01–P-03: a fictional bank.
 
 | Persona ID | Name | User type | Background | Goals and concerns |
 |---|---|---|---|---|
@@ -390,7 +390,7 @@ flowchart LR
     Operations ~~~ AdminPlane
 ```
 
-**Notes:** UT-01 and UT-02 use Dash, the CLI or Git; UT-03 Admin; UT-04 the host; UT-05 git2-mcp; UT-06–UT-09 support. Relationships are in 3.3.2–3.3.12.
+**Notes:** UT-01/02 use Dash, the CLI or Git; UT-03 Admin; UT-04 the host; UT-05 git2-mcp; UT-06–09 support.
 
 #### 3.3.2 Functionality-Specific Use Case Diagram: Identity and Access Management
 
@@ -758,7 +758,7 @@ The optional FR-29, FR-33 and FR-63 extend UC-10, UC-12 and UC-21. Each use case
 
 **Alternative flows:**
 
-- **A1: Later visits (from step 2):** Settings, runners, audit log and health.
+- **A1: Later (from step 2):** Settings, runners, audit, health.
 
 **Exception / error flows (if applicable):**
 
@@ -786,7 +786,7 @@ The optional FR-29, FR-33 and FR-63 extend UC-10, UC-12 and UC-21. Each use case
 
 **Alternative flows:**
 
-- **A1: Revoke (from step 3):** The token or key stops working at once.
+- **A1: Revoke (from step 3):** Stops at once.
 
 **Exception / error flows (if applicable):**
 
@@ -840,7 +840,7 @@ The optional FR-29, FR-33 and FR-63 extend UC-10, UC-12 and UC-21. Each use case
 
 **Alternative flows:**
 
-- **A1: Guides (from step 1):** Install, admin and user guides; READMEs.
+- **A1: Guides (from step 1).**
 
 **Exception / error flows (if applicable):**
 
@@ -867,7 +867,7 @@ The optional FR-29, FR-33 and FR-63 extend UC-10, UC-12 and UC-21. Each use case
 
 **Alternative flows:**
 
-- **A1: Delete (from step 1):** A maintainer types the name; the name is free at once.
+- **A1: Delete (from step 1):** Maintainer types the name.
 
 **Exception / error flows (if applicable):**
 
@@ -894,7 +894,7 @@ The optional FR-29, FR-33 and FR-63 extend UC-10, UC-12 and UC-21. Each use case
 
 **Alternative flows:**
 
-- **A1: Search, optional (from step 2):** Matching lines on the default branch.
+- **A1: Search, optional (from step 2).**
 
 **Exception / error flows (if applicable):**
 
@@ -975,7 +975,7 @@ The optional FR-29, FR-33 and FR-63 extend UC-10, UC-12 and UC-21. Each use case
 
 **Alternative flows:**
 
-- **A1: Fast-forward impossible (from step 2):** Another strategy.
+- **A1: No fast-forward (from step 2):** Another strategy.
 
 **Exception / error flows (if applicable):**
 
@@ -1059,7 +1059,7 @@ The optional FR-29, FR-33 and FR-63 extend UC-10, UC-12 and UC-21. Each use case
 
 **Alternative flows:**
 
-- **A1: Back up now (from step 2):** Started by the administrator; audited.
+- **A1: Back up now (from step 2):** Audited.
 
 **Exception / error flows (if applicable):**
 
@@ -1127,7 +1127,7 @@ The optional FR-29, FR-33 and FR-63 extend UC-10, UC-12 and UC-21. Each use case
 
 Seven wireframes show the main workflows of both planes in the shared UI kit; numbered markers match the list under each screen.
 
-Other lists (teams, runners, audit log, health, providers, tokens, repositories, issues) reuse UI-03, forms reuse UI-01, and commit and issue pages reuse UI-04 and UI-05.
+Other lists reuse UI-03, forms UI-01, and commit and issue pages UI-04 and UI-05.
 
 | Screen ID | Screen name | User story ID(s) | Project Plan component(s) | Related requirement or use case ID(s) |
 |---|---|---|---|---|
@@ -1584,9 +1584,9 @@ erDiagram
 
 | Interface or data exchange | Format or mechanism | Reason for choice | Validation or compatibility constraints |
 |---|---|---|---|
-| Clients → public API | JSON over HTTPS (REST), OpenAPI 3.1 | Any client; generated clients (FR-01) | As the spec says |
-| Service → service | gRPC, internal network only | Typed contracts, streaming | Released versions; fields only added (NFR-28) |
-| Events | Outbox rows, delivered with `EventSink` | At least once, no broker (NFR-20) | Repeats dropped; any order |
+| Clients → API | REST JSON over HTTPS, OpenAPI 3.1 | Generated clients (FR-01) | Per spec |
+| Service → service | Internal gRPC | Typed, streaming | Fields only added (NFR-28) |
+| Events | Outbox rows via `EventSink` | At least once, no broker (NFR-20) | Repeats dropped |
 | Git | Smart HTTP and the LFS batch API | Standard clients work (NFR-27) | Username and PAT |
 | Runners ↔ ci-svc | gRPC over TLS, runner token | Build hosts only call out | One-time registration (FR-66) |
 | Live logs | Server-sent events | One-way streaming (NFR-14) | Resumes after reconnects |
@@ -1719,13 +1719,13 @@ flowchart LR
 
 | Process | Service(s) | What it does with the data |
 |---|---|---|
-| 1 Authenticate and manage identity | auth-svc | Signs users in and checks tokens; accounts in D1, sessions in D5. |
+| 1 Authenticate and manage identity | auth-svc | Sign-in, token checks; accounts D1, sessions D5. |
 | 2 Route and check requests | gateway | The only entry; sends Git to 3, Dash to 4, Admin to 6. |
 | 3 Host repositories and Git | git-svc | Repositories (D2), Git, code and merges; events to D6. |
 | 4 Collaborate | dash-api | Pages, merge requests, issues (D3); checks access first. |
 | 5 Run pipelines | ci-svc, git2-runner | Pipelines and jobs (D4) from push events. |
-| 6 Administer instance | admin-api | Accounts, runners and backup settings through 1, 5 and 7. |
-| 7 Back up and restore | backup-svc, `git2ctl` | Database and, through 3, repositories into one snapshot. |
+| 6 Administer instance | admin-api | Accounts, runners, backups via 1, 5, 7. |
+| 7 Back up and restore | backup-svc, `git2ctl` | Database and repositories (via 3) into one snapshot. |
 
 **Stores and balancing.** D1–D4 are the 5.1 schemas (D2 with repository disks), D5 Redis, D6 the outboxes. Every Level 0 flow appears on its process.
 
@@ -1793,7 +1793,7 @@ flowchart LR
     P56 -- "runners and their health" --> P6
 ```
 
-Process 5 of Level 1, broken down; its inputs and outputs match the parent's.
+Process 5 broken down; inputs and outputs match Level 1.
 
 | Subprocess | Data in → data out |
 |---|---|
