@@ -65,171 +65,146 @@ Open details come from merged contracts and migrations, or are stated as assumpt
 
 | Requirement ID | Related task ID(s) | Related deliverable ID(s) | Functional requirement (natural language) | Priority | Verification / acceptance condition |
 |---|---|---|---|---|---|
-| FR-01 | T-01 | D-01 | All functions shall be a REST API under `/api`, described by one OpenAPI 3 spec in `contracts/`. | Must | CI contract tests match every endpoint to the spec (WBS-1.1). |
-| FR-02 | T-01 | D-01 | The gateway shall be the only published port, terminating TLS and routing `/api`, Git (`/<owner>/<repo>.git/*`) and both UIs. | Must | Everything works through one HTTPS endpoint; no other port is open (WBS-1.2, M0). |
-| FR-03 | T-01, T-02 | D-01 | The gateway shall return 401 without a valid token or PAT, except sign-in, refresh, sign-out, setup (while no admin exists) and health; FR-91 is decided with WBS-16.3. Dot-segment or encoded paths are refused. | Must | No, expired, revoked and tampered tokens get 401; `/api/auth/../repos` is refused. |
-| FR-04 | T-01 | D-01 | A ref-changing push shall write one `repo.pushed` event, delivered at least once; data events share the data's transaction. | Must | One event per push, none when refused; redelivered after a crash (WBS-1.3). |
-| FR-05 | T-01 | D-01 | The gateway shall rate-limit per user or client IP (FR-99) with 429 and `Retry-After`. Failed Git sign-ins (FR-27) are limited per IP and username. | Must | Over-limit gets 429; forged `X-Real-IP` does not evade it (WBS-1.4). |
-| FR-06 | T-01 | D-01 | Frequently read data shall be cached in Redis with an expiry. | Must | A repeat read skips PostgreSQL; the entry expires (WBS-1.4). |
-| FR-07 | T-01, T-11 | D-01 | Each service shall have an unauthenticated health endpoint reporting PostgreSQL and Redis status. | Must | Stopping PostgreSQL or Redis shows unhealthy. |
-| FR-99 | T-01 | D-01 | The gateway shall strip client `X-Git2-*`, `X-Real-IP` and `X-Forwarded-*` headers and set the client IP, request ID and Git user ID. | Must | Forged `X-Git2-User-Id` never reaches a service (WBS-1.2). |
-| FR-08 | T-02 | D-01, D-02, D-03 | One shared sign-in shall open Dash and Admin; Admin is for administrators only. | Must | E2E: one sign-in opens both; a non-admin is refused (WBS-2.2). |
-| FR-09 | T-02 | D-01 | Sign-in shall create a Redis session and return tokens only in `X-Access-Token` and `X-Refresh-Token`. | Must | Headers present, body has no token (WBS-2.1). |
-| FR-10 | T-02 | D-01 | Refresh shall rotate the token pair; replaying a used refresh token ends the session. | Must | miniredis tests: old token refused; replay revokes the session. |
-| FR-11 | T-02 | D-01, D-02, D-03 | Sign-out shall revoke the access token and session at once. | Must | `GET /api/auth/me` with the old token returns 401. |
-| FR-12 | T-02 | D-01 | Services shall return 401 for expired, revoked, re-signed or expiry-less tokens. | Must | JWT tests incl. `alg: none`; routes use `RequireAuth`. |
-| FR-13 | T-02 | D-01 | Unknown email and wrong password shall give the same error; a disabled account gets its own error. | Must | API tests per case; repeated failures from one IP get 429. |
-| FR-14 | T-03 | D-01, D-03 | The system shall create, edit, disable and re-enable accounts when an admin requests it; a disabled account cannot sign in, refresh or use PATs. | Must | Disabled user: sign-in 403, refresh 401, PAT 401 (WBS-3.1). |
-| FR-15 | T-03 | D-01, D-03 | The system shall create and update organizations, teams and Read/Write/Maintain roles when an admin requests it. | Must | Admin E2E creates and reads them back (WBS-3.1). |
-| FR-16 | T-03 | D-01 | The server shall enforce permissions on every call with 403; unreadable repositories return 404 (FR-97). | Must | Matrix of allowed and denied roles per endpoint (§1.4). |
-| FR-17 | T-03 | D-01, D-03 | The system shall issue a scoped PAT (read-only or read-write) when a user requests one, show it once and store it hashed. | Must | DB holds hashes; read-only cannot write (WBS-3.2). |
-| FR-18 | T-03 | D-01, D-03 | The system shall list a user's PATs and revoke one immediately when the user requests it. | Must | Revoked token fails on API and `git fetch` (WBS-3.2). |
-| FR-19 | T-03 | D-01, D-03 | The system shall add, list and delete a user's SSH keys, shown with fingerprints, when the user requests it. | Must | Malformed and duplicate keys rejected (WBS-3.2). |
-| FR-20 | T-03 | D-01, D-03 | There shall be no self-registration; accounts come from admins, the wizard, or OIDC/LDAP. | Must | Release spec has no unauthenticated account creation. |
-| FR-21 | T-04 | D-01, D-03 | The system shall save the OIDC settings (issuer, client ID, secret) when an admin submits them and discovery succeeds. | Must | Keycloak connects; a wrong issuer is refused (WBS-4.1). |
-| FR-22 | T-04 | D-01, D-02, D-03 | OIDC sign-in shall create an account or link one with the same verified email. | Must | Keycloak: create, reuse, link (WBS-4.1). |
-| FR-23 | T-04 | D-01, D-03 | The system shall save and test the LDAP sign-in settings (URL, bind account, search bases) when an admin submits them. | Must | OpenLDAP user signs in; wrong password refused (WBS-4.2). |
-| FR-24 | T-04 | D-01, D-03 | LDAP groups shall map to teams, synced at each sign-in. | Must | Group change updates team membership (WBS-4.2). |
-| FR-25 | T-05 | D-01, D-02 | The system shall create a repository (default branch `main`) when a user requests it. Names: 1–100 letters, digits, `.`, `_`, `-`; no leading `.`/`-`; no `.git` end; unique per owner, ignoring case. | Must | `Api` beside `api` and `app.git` refused (WBS-5.1). |
-| FR-26 | T-05 | D-01, D-02 | The system shall delete a repository when a Maintain user types its name; the name is free at once. | Must | Clone fails; name reused (WBS-5.1). |
-| FR-27 | T-05, T-03 | D-01 | The system shall serve `git` clone, fetch and push over HTTPS when the client signs in with username and PAT. | Must | Real `git` tests (WBS-5.2, M1). |
-| FR-28 | T-05 | D-01 | Fetch shall need Read, push Write. | Must | FR-16 role matrix. |
-| FR-29 | T-05 | D-01 | The system shall serve `git` over SSH when the client uses a registered key (FR-19). | Could (optional, WBS-5.3) | Unknown key fails. |
-| FR-30 | T-06 | D-02 | The file tree and highlighted files shall be browsable per branch or tag, with line links. Binary files show a download link; files over 1 MiB show their first 1 MiB and a download link; LFS files show their pointer. | Must | E2E with a binary, a 2 MiB and an LFS file (WBS-6.1). |
-| FR-97 | T-06 | D-02 | One owner's readable repositories shall list by name, 50 per page. | Must | 60 repos load in two pages; an unreadable repo returns 404 (WBS-6.1). |
-| FR-98 | T-06 | D-02 | Empty repositories shall show the clone URL and first-push commands. | Should | After the commands, the tree shows (WBS-6.1). |
-| FR-31 | T-06 | D-02 | History (newest first) and commit diffs shall show per branch, directory or file; truncation is noted above 300 files. | Must | Matches `git log` and `git show` (WBS-6.1). |
-| FR-32 | T-06 | D-02 | Branches and tags shall list with their latest commit and be switchable. | Must | UI test (WBS-6.1). |
-| FR-33 | T-06 | D-02 | Default-branch text search shall return matching lines. | Could (optional, WBS-6.2) | Results equal `git grep` (WBS-6.2). |
-| FR-34 | T-07 | D-01, D-02 | The system shall save protected-branch push, merge and approval rules when a Maintain user sets them. | Must | Rules read back (WBS-7.1). |
-| FR-35 | T-07 | D-01 | Disallowed pushes, force-pushes and deletions of protected branches shall be refused. | Must | Refs unchanged; `git` shows why. |
+| FR-01 | T-01 | D-01 | All functions shall be a REST API under `/api`, described by one OpenAPI 3 spec. | Must | Contract tests match the spec. |
+| FR-02 | T-01 | D-01 | The gateway shall be the only published port, with TLS, routing the API, Git and both UIs. | Must | One HTTPS endpoint; no other port. |
+| FR-03 | T-01, T-02 | D-01 | The gateway shall refuse requests without a valid token or PAT, except sign-in, setup and health. | Must | Missing or bad tokens refused. |
+| FR-04 | T-01 | D-01 | A ref-changing push shall write one `repo.pushed` event, delivered at least once. | Must | One event per push; none when refused. |
+| FR-05 | T-01 | D-01 | The gateway shall rate-limit each user or client IP, and failed Git sign-ins. | Must | Over-limit requests refused. |
+| FR-07 | T-01, T-11 | D-01, D-03 | Each service shall report its health and that of its databases, shown on an Admin page. | Must | A stopped service shows unhealthy. |
+| FR-08 | T-02 | D-01, D-02, D-03 | One sign-in shall open Dash and Admin (administrators only), without revealing which emails exist. | Must | One sign-in opens both; non-admins refused. |
+| FR-10 | T-02 | D-01 | Refresh shall rotate the token pair; replaying a used refresh token ends the session. | Must | A replay ends the session. |
+| FR-11 | T-02 | D-01, D-02, D-03 | Sign-out shall end the session at once, and expired or revoked tokens shall be refused everywhere. | Must | The old token is refused. |
+| FR-14 | T-03 | D-01, D-03 | The system shall create, edit, disable and re-enable accounts when an admin requests it; disabled accounts are refused. | Must | A disabled user is refused everywhere. |
+| FR-15 | T-03 | D-01, D-03 | The system shall create and update organizations, teams and Read/Write/Maintain roles when an admin requests it. | Must | Admin E2E reads them back. |
+| FR-16 | T-03 | D-01 | The server shall check permissions on every call; unreadable repositories look missing. | Must | Role matrix per endpoint. |
+| FR-17 | T-03 | D-01, D-03 | The system shall issue a scoped PAT (read-only or read-write) when a user requests one, and show it once. | Must | Read-only cannot write. |
+| FR-18 | T-03 | D-01, D-03 | The system shall list a user's PATs and revoke one at once when the user requests it. | Must | A revoked token fails. |
+| FR-19 | T-03 | D-01, D-03 | The system shall add, list and delete a user's SSH keys, with fingerprints, when the user requests it. | Must | Bad and duplicate keys refused. |
+| FR-20 | T-03 | D-01, D-03 | There shall be no self-registration; accounts come from admins, the wizard, or OIDC/LDAP. | Must | No public sign-up. |
+| FR-21 | T-04 | D-01, D-03 | The system shall save the OIDC settings when an admin submits them and the provider answers. | Must | A wrong issuer is refused. |
+| FR-22 | T-04 | D-01, D-02, D-03 | OIDC sign-in shall create an account or link one with the same verified email. | Must | Create, reuse, link. |
+| FR-23 | T-04 | D-01, D-03 | The system shall save and test the LDAP settings when an admin submits them. | Must | A directory user signs in. |
+| FR-24 | T-04 | D-01, D-03 | LDAP groups shall map to teams, synced at each sign-in. | Must | A group change updates teams. |
+| FR-25 | T-05 | D-01, D-02 | The system shall create a repository (default branch `main`) when a user requests it, with a name unique per owner (1–100 letters, digits, `.`, `_`, `-`). | Must | Duplicate and invalid names refused. |
+| FR-26 | T-05 | D-01, D-02 | The system shall delete a repository when a Maintain user types its name; the name is free at once. | Must | The name is reusable. |
+| FR-27 | T-05, T-03 | D-01 | The system shall serve `git` over HTTPS when the client signs in with username and PAT: fetch with Read, push with Write. | Must | Real `git` tests (M1). |
+| FR-29 | T-05 | D-01 | The system shall serve `git` over SSH when the client uses a registered key (FR-19). | Could (optional, WBS-5.3) | An unknown key fails. |
+| FR-30 | T-06 | D-02 | Files shall be browsable per branch or tag (each listed with its latest commit), with highlighting and line links. Binary files get a download link, large files show their start, LFS files their pointer. | Must | E2E with binary, large and LFS files. |
+| FR-97 | T-06 | D-02 | One owner's readable repositories shall list by name, page by page. | Must | Unreadable ones are not listed. |
+| FR-98 | T-06 | D-02 | Empty repositories shall show the clone URL and first-push commands. | Should | The tree shows after a push. |
+| FR-31 | T-06 | D-02 | History and commit diffs shall show per branch, directory or file. | Must | Matches `git log`. |
+| FR-33 | T-06 | D-02 | Default-branch text search shall return matching lines. | Could (optional, WBS-6.2) | Matches `git grep`. |
+| FR-34 | T-07 | D-01, D-02 | The system shall save protected-branch push, merge and approval rules when a Maintain user sets them. | Must | Rules read back. |
+| FR-35 | T-07 | D-01 | Disallowed pushes, force-pushes and deletions of protected branches shall be refused. | Must | The branch is unchanged. |
 | FR-36 | T-07, T-08 | D-01, D-02 | Protected-branch merges shall need an allowed user and enough approvals. | Must | Refused until approved. |
-| FR-37 | T-07 | D-01 | Git LFS shall work over HTTPS with Git permissions, without locking. | Must | Read-only user cannot upload. |
-| FR-38 | T-08 | D-01, D-02 | The system shall open, close and reopen MRs (`!n`) when a Write user requests it, showing a diff preview before opening. | Must | E2E (WBS-8.2). |
-| FR-39 | T-08 | D-01, D-02 | MR commits and diff shall update on source pushes. | Must | E2E (WBS-8.1, WBS-8.2). |
-| FR-40 | T-08 | D-01, D-02 | The system shall save line, general and reply comments when a Read user posts them, and mark a comment outdated when its lines change. | Must | E2E survives reload (WBS-8.2). |
-| FR-41 | T-08 | D-01, D-02 | The system shall record an approval or its withdrawal when a Write user gives it, and show the approvers. | Must | E2E (WBS-8.2, M2). |
-| FR-42 | T-08 | D-01, D-02 | Merges shall use merge commit, squash or fast-forward. | Must | History checked with `git log` (WBS-8.1). |
-| FR-43 | T-08 | D-01, D-02 | Conflicts and impossible fast-forwards shall be detected; a blocked merge disables the button with its reason. | Must | Target ref unchanged; files listed (WBS-8.1). |
-| FR-44 | T-08 | D-01, D-02 | MRs shall filter by open, merged or closed. | Must | UI/API test (WBS-8.2). |
-| FR-45 | T-09 | D-01, D-02 | The system shall create issues (`#n`) and comments when a Read user submits them, and close an issue when its author or a Write user requests it. | Must | E2E (WBS-9.1). |
-| FR-46 | T-09 | D-01, D-02 | The system shall set labels, milestones and assignees when a Write user changes them, and log each change in the issue history. | Must | Each change appears (WBS-9.1). |
-| FR-47 | T-09 | D-01, D-02 | Issue filters shall persist in the URL. | Should | Copied URL shows the same list. |
-| FR-48 | T-09 | D-01, D-02 | An `@username` mention shall notify that user once. | Must | Unknown names get none (WBS-9.1). |
-| FR-49 | T-09 | D-01, D-02 | Unread counters and the notification list shall update live; notifications can be marked read. | Must | Two-session E2E without reload. |
-| FR-50 | T-10 | D-04 | Pipelines shall come from `.git2-ci.yml`, with a published JSON schema. | Must | Examples pass; bad files fail. |
-| FR-51 | T-10, T-01 | D-04 | The system shall create one pipeline per created or updated ref that has `.git2-ci.yml` when a push arrives. | Must | Two refs: two; repeated event: none. |
-| FR-52 | T-10 | D-04, D-02 | An invalid file shall fail the pipeline, showing why. | Must | Error visible. |
+| FR-37 | T-07 | D-01 | Git LFS shall work over HTTPS with Git permissions, without locking. | Must | A read-only user cannot upload. |
+| FR-38 | T-08 | D-01, D-02 | The system shall open, close and reopen MRs (`!n`) when a Write user requests it, and list them by state. | Must | E2E. |
+| FR-39 | T-08 | D-01, D-02 | MR commits and diff shall update on source pushes. | Must | E2E. |
+| FR-40 | T-08 | D-01, D-02 | The system shall save line, general and reply comments when a Read user posts them; changed lines mark comments outdated. | Must | Comments survive a reload. |
+| FR-41 | T-08 | D-01, D-02 | The system shall record an approval or its withdrawal when a Write user gives it, and show the approvers. | Must | E2E (M2). |
+| FR-42 | T-08 | D-01, D-02 | Merges shall use merge commit, squash or fast-forward. | Must | History matches `git log`. |
+| FR-43 | T-08 | D-01, D-02 | Conflicts and impossible fast-forwards shall be detected; a blocked merge shows its reason. | Must | The target is unchanged. |
+| FR-45 | T-09 | D-01, D-02 | The system shall create issues (`#n`) and comments when a Read user submits them; authors and Write users close them. | Must | E2E. |
+| FR-46 | T-09 | D-01, D-02 | The system shall set labels, milestones and assignees when a Write user changes them, keeping a history. | Must | Each change is listed. |
+| FR-47 | T-09 | D-01, D-02 | Issue filters shall persist in the URL. | Should | A copied URL shows the same list. |
+| FR-48 | T-09 | D-01, D-02 | An `@username` mention shall notify that user once. | Must | Unknown names notify nobody. |
+| FR-49 | T-09 | D-01, D-02 | Unread counters and the notification list shall update live; notifications can be marked read. | Must | Updates without a reload. |
+| FR-50 | T-10 | D-04 | Pipelines shall come from `.git2-ci.yml`, with a published JSON schema. | Must | Bad files fail. |
+| FR-51 | T-10, T-01 | D-04 | The system shall create one pipeline per created or updated ref that has `.git2-ci.yml` when a push arrives. | Must | A repeated event creates none. |
+| FR-52 | T-10 | D-04, D-02 | An invalid file shall fail the pipeline, showing why. | Must | The error is visible. |
 | FR-53 | T-10 | D-04 | Stages shall run in order, jobs in parallel; a failure skips later stages. | Must | Three-stage test (M3). |
-| FR-54 | T-10, T-11 | D-04 | Each job shall run once on a matching unpaused runner, surviving Redis or ci-svc restarts. | Must | A restart loses no job. |
-| FR-55 | T-10 | D-04 | Each job shall run in a fresh, unprivileged, limited container with the commit's files, removed afterwards. | Must | `docker inspect`; none remain. |
-| FR-56 | T-10 | D-04, D-02 | Job logs shall stream live and be stored. | Must | Byte-identical (NFR-14). |
+| FR-54 | T-10, T-11 | D-04 | Each job shall run once on a matching unpaused runner, surviving restarts. | Must | A restart loses no job. |
+| FR-55 | T-10 | D-04 | Each job shall run in a fresh, unprivileged, limited container with the commit's files, removed afterwards. | Must | No container remains. |
+| FR-56 | T-10 | D-04, D-02 | Job logs shall stream live and be stored. | Must | The stored log is identical. |
 | FR-57 | T-10 | D-04, D-02 | Artifacts shall be stored and downloadable by Read users. | Must | Checksums match. |
 | FR-58 | T-10 | D-02 | Dash shall show pipeline lists, stage graphs and jobs. | Must | E2E (M3). |
 | FR-59 | T-10, T-08 | D-02 | MRs shall show the latest pipeline status and warn at merge if it failed. | Must | E2E. |
-| FR-60 | T-10 | D-04, D-02 | The system shall cancel or retry a pipeline, or retry one job, when a Write user requests it. | Must | Tests; FR-88 uses it. |
-| FR-61 | T-10 | D-04 | Failed jobs shall show `script_failure`, `timeout`, `image_pull_failure`, `runner_system_failure` or `runner_lost`. | Should | One test per reason. |
-| FR-62 | T-10 | D-04, D-02, D-03 | The system shall store a secret CI variable when a Maintain user (repository) or admin (instance) defines it: write-only, encrypted, injected at job start. | Should | Not readable back. |
-| FR-63 | T-10 | D-04 | Declared caches shall restore per branch. | Could (optional, WBS-10.6) | Second run finds it. |
-| FR-64 | T-11 | D-03 | A setup wizard shall create the first admin, then disappear. | Must | Wizard URL then shows sign-in (WBS-11.1). |
-| FR-65 | T-11 | D-03 | The system shall save instance, auth, runner and backup schedule/retention settings (FR-73, FR-100) when an admin edits them; destination and `age` key are read-only from `git2.yaml`. | Must | Change is audited (WBS-11.1). |
-| FR-66 | T-11, T-10 | D-03, D-04 | The system shall issue a one-time expiring runner token when an admin requests one, stored hashed. | Must | Reused or expired: refused. |
-| FR-67 | T-11, T-10 | D-03, D-04 | The system shall list runners (online, offline, paused) and pause, resume or remove one when an admin requests it. | Must | A paused runner gets no new job. |
-| FR-68 | T-11 | D-03 | Every admin action shall be audited (actor, action, time, object), immutable, and searchable by actor, action and time. | Must | No update or delete endpoint (WBS-11.2). |
-| FR-69 | T-11 | D-03 | A health dashboard shall use FR-07. | Must | Stopped service shows unhealthy (WBS-11.2). |
-| FR-70 | T-12 | D-05 | Snapshots shall hold all schemas, repos, LFS, `git2.yaml` and secrets in one `age` archive with a per-file manifest and an archive checksum (FR-76). | Must | Manifest and archive checksums match (WBS-12.1). |
-| FR-71 | T-12 | D-05 | DB and repos shall be captured in one consistency window. | Must | Restore after concurrent pushes is consistent (R-09). |
-| FR-72 | T-12 | D-05 | Snapshots shall go to S3 or local disk set in `git2.yaml` (FR-65). | Must | Garage/SeaweedFS and disk tests (WBS-12.2). |
-| FR-73 | T-12 | D-05, D-03 | Snapshots shall run nightly by default and on demand. | Must | Both observed (WBS-12.2). |
-| FR-74 | T-12 | D-05, D-03 | Backup runs shall be logged with errors shown. | Should | Unreachable bucket shows failure. |
-| FR-100 | T-12 | D-05, D-03 | Retention shall keep 1 to 365 newest snapshots, pruning after the next success; deletions are audited. | Should | Retention 2 deletes the oldest; lowering keeps all until the next success (WBS-12.2). |
-| FR-75 | T-12 | D-05, D-06 | `git2ctl restore`, given the snapshot and `age` private key, shall restore repos, users, teams, settings and secrets on a fresh server. | Must | Weekly VM test from W5, M4 (WBS-12.3). |
-| FR-76 | T-12 | D-05, D-06 | Restore shall verify checksums and key before writing anything. | Must | Damaged, truncated, wrong-key cases stop early. |
-| FR-77 | T-13 | D-06 | `git2ctl install` shall deploy via Compose until health passes. | Must | Timed clean-VM install, NFR-15 (WBS-13.1, WBS-13.2). |
-| FR-78 | T-13 | D-06 | `git2ctl upgrade` shall migrate and keep all data. | Must | Data and health intact (WBS-13.2). |
-| FR-79 | T-13 | D-06 | A Helm chart shall deploy one Deployment per service. | Must | k3d/kind; independent scaling (WBS-13.3). |
-| FR-80 | T-13 | D-06 | Releases shall publish amd64/arm64 images to GHCR. | Must | `docker manifest inspect` lists both (WBS-13.4). |
-| FR-81 | T-13 | D-06 | An all-in-one image shall be published. | Should | Passes the M1 smoke test. |
-| FR-82 | T-13, T-17 | D-06 | A public HTTPS reference instance shall run the latest release. | Must | Live on demo day with the latest tag (WBS-13.4, D-06). |
-| FR-83 | T-14 | D-07 | The CLI shall install with `pipx` and sign in with a PAT. | Must | Clean-machine install (D-07). |
-| FR-84 | T-14 | D-07 | The CLI shall do clone, status, stage, commit, branch, push and pull. | Must | CLI suite (WBS-14.1). |
-| FR-85 | T-14 | D-07 | The CLI shall open, list, comment on and approve MRs. | Must | CLI suite (WBS-14.2). |
-| FR-86 | T-14 | D-07 | The CLI shall offer a GitHub Desktop-like terminal UI. | Must | Textual tests (WBS-14.2). |
-| FR-87 | T-15 | D-08 | git2-mcp shall run over stdio, set by `GIT2_URL`, `GIT2_TOKEN`, `GIT2_READ_ONLY`. | Must | Runs in Claude Code. |
-| FR-88 | T-15 | D-08 | git2-mcp shall offer `list_repositories`, `read_file`, `search_code`, `list_issues`, `create_issue`, `comment_on_issue`, `open_merge_request`, `review_merge_request`, `get_pipeline_status`, `retry_pipeline`. | Must | Tools work in Claude Code. |
-| FR-89 | T-15 | D-08 | Read-only mode shall hide and refuse the write tools. | Must | No API request logged. |
-| FR-90 | T-15 | D-08 | API refusals (401, 403, 404, 429) shall become tool errors. | Should | Revoked token, missing repo. |
-| FR-91 | T-16 | D-09, D-01 | The gateway shall serve API docs at `/api/docs`. | Must | Every spec path listed (WBS-16.3). |
-| FR-92 | T-16 | D-09 | Releases shall ship an install and admin guide. | Must | Outsider installs from it (WBS-16.1). |
-| FR-93 | T-16 | D-09 | Releases shall ship a Dash user guide. | Must | Reviewed against UI (WBS-16.2). |
-| FR-94 | T-16 | D-09 | Each repo shall have a current README and CLAUDE.md. | Must | Pre-release checklist (WBS-16.4). |
-| FR-95 | T-17 | D-01, D-02, D-04 | The full developer flow shall work end to end. | Must | Playwright E2E passes (WBS-17.2). |
-| FR-96 | T-17 | D-03, D-04, D-06 | The full admin flow shall work on a fresh install. | Must | Admin E2E passes (WBS-17.2). |
+| FR-60 | T-10 | D-04, D-02 | The system shall cancel or retry a pipeline, or retry one job, when a Write user requests it. | Must | Tests per action. |
+| FR-61 | T-10 | D-04 | Failed jobs shall show their reason, such as a failed script, a timeout or a lost runner. | Should | One test per reason. |
+| FR-62 | T-10 | D-04, D-02, D-03 | The system shall store a secret CI variable when a Maintain user (repository) or admin (instance) defines it: write-only, encrypted, given to jobs. | Should | Not readable back. |
+| FR-63 | T-10 | D-04 | Declared caches shall restore per branch. | Could (optional, WBS-10.6) | A second run finds it. |
+| FR-64 | T-11 | D-03 | A setup wizard shall create the first admin, then disappear. | Must | It then shows sign-in. |
+| FR-65 | T-11 | D-03 | The system shall save instance, sign-in, runner and backup schedule settings when an admin edits them. | Must | The change is audited. |
+| FR-66 | T-11, T-10 | D-03, D-04 | The system shall issue a one-time expiring runner token when an admin requests one. | Must | Reused or expired: refused. |
+| FR-67 | T-11, T-10 | D-03, D-04 | The system shall list runners (online, offline, paused) and pause, resume or remove one when an admin requests it. | Must | A paused runner gets no job. |
+| FR-68 | T-11 | D-03 | Every admin action shall be audited (actor, action, time, object), unchangeable and searchable. | Must | No edit or delete path. |
+| FR-70 | T-12 | D-05 | Snapshots shall hold all data, repositories, LFS objects, settings and secrets, captured consistently in one encrypted archive with checksums. | Must | Consistent after concurrent pushes. |
+| FR-72 | T-12 | D-05 | Snapshots shall go to S3-compatible storage or local disk. | Must | Both tested. |
+| FR-73 | T-12 | D-05, D-03 | Snapshots shall run nightly by default and on demand. | Must | Both observed. |
+| FR-74 | T-12 | D-05, D-03 | Backup runs shall be logged with errors shown. | Should | A failure is shown. |
+| FR-100 | T-12 | D-05, D-03 | Retention shall keep a set number of the newest snapshots; deletions are audited. | Should | The oldest is deleted. |
+| FR-75 | T-12 | D-05, D-06 | `git2ctl restore`, given a snapshot and the private key, shall restore everything on a fresh server. | Must | Weekly restore test (M4). |
+| FR-76 | T-12 | D-05, D-06 | Restore shall verify checksums and the key before writing anything. | Must | Damaged input stops early. |
+| FR-77 | T-13 | D-06 | `git2ctl install` shall deploy with Compose until health checks pass. | Must | Timed clean install. |
+| FR-78 | T-13 | D-06 | `git2ctl upgrade` shall migrate and keep all data. | Must | Data intact. |
+| FR-79 | T-13 | D-06 | A Helm chart shall deploy one Deployment per service. | Must | Installs on k3d. |
+| FR-80 | T-13 | D-06 | Releases shall publish amd64 and arm64 images. | Must | Both listed. |
+| FR-81 | T-13 | D-06 | An all-in-one image shall be published. | Should | Smoke test passes. |
+| FR-82 | T-13, T-17 | D-06 | A public HTTPS reference instance shall run the latest release. | Must | Live on demo day. |
+| FR-83 | T-14 | D-07 | The CLI shall install with `pipx` and sign in with a PAT. | Must | Clean install. |
+| FR-84 | T-14 | D-07 | The CLI shall clone, show status, stage, commit, branch, push and pull. | Must | CLI tests. |
+| FR-85 | T-14 | D-07 | The CLI shall open, list, comment on and approve MRs. | Must | CLI tests. |
+| FR-86 | T-14 | D-07 | The CLI shall offer a terminal UI. | Must | TUI tests. |
+| FR-87 | T-15 | D-08 | git2-mcp shall run next to the agent, configured with the URL, a PAT and an optional read-only mode. | Must | Works in Claude Code. |
+| FR-88 | T-15 | D-08 | git2-mcp shall offer tools for repositories, files, code search, issues, merge requests and pipelines. | Must | Each tool works. |
+| FR-89 | T-15 | D-08 | Read-only mode shall hide and refuse the write tools. | Must | No API call is made. |
+| FR-90 | T-15 | D-08 | API refusals shall become tool errors. | Should | A revoked token gives an error. |
+| FR-91 | T-16 | D-09, D-01 | The gateway shall serve API docs at `/api/docs`. | Must | Every path listed. |
+| FR-92 | T-16 | D-09 | Releases shall ship an install and admin guide. | Must | An outsider installs from it. |
+| FR-93 | T-16 | D-09 | Releases shall ship a Dash user guide. | Must | Matches the UI. |
+| FR-94 | T-16 | D-09 | Each repository shall have a current README and CLAUDE.md. | Must | Release checklist. |
+| FR-95 | T-17 | D-01, D-02, D-04 | The full developer flow shall work end to end. | Must | E2E passes. |
+| FR-96 | T-17 | D-03, D-04, D-06 | The full admin flow shall work on a fresh install. | Must | Admin E2E passes. |
 
 **Functional requirement notes:**
 
-- **Task coverage.** T-01–T-17 each have an FR; T-18 has no system behavior and is covered by D-09 and WBS-18.4.
-- **Roles.** Read, Write, Maintain and an administrator flag are proposed here (Section 3.1); organization roles apply to all its repositories.
-- **Numbering.** FR-97 and FR-98 were added later under T-06 and keep their numbers.
-- **Repository list (FR-97).** One owner at a time; a cross-owner list is deferred.
-- **Ownership and scope of objects.** Repositories belong to a user or organization; MRs stay within one repository (no forks).
-- **Optional scope.** FR-29, FR-33, FR-63. Without WBS-6.2, `search_code` returns "not available".
-- **Reduction rule.** Under R-16, FR-42 may drop to one strategy and FR-69 to a minimal dashboard, via a new document version.
-- **API conventions.** JSON bodies over 64 KiB or with unknown fields get 400; errors are `{"error": "…"}`; tokens only in headers; DB or Redis faults return 5xx, never 401 (NFR-22).
-- **Sources beyond the Charter and the Plan.** FR-09–FR-13 follow the running auth-svc; its dev-only `POST /api/auth/register` is removed from releases (FR-20, not FR-03 exempt). FR-25 follows `migrations/002_git_repositories.sql` and `git.v1`; FR-54, FR-61, FR-62 follow `ci.v1` and `migrations/003_ci_pipelines.sql`.
-- **Values not fixed here.** Token lifetimes, rate limits, token expiry, job timeouts and default retention are set in the Software Design Report.
-- **Redis faults and tokens.** If Redis is down, revocation (FR-11, FR-12) and disabled (FR-14) checks fail open for at most `JWT_EXPIRY` (15 minutes) (NFR-21, NFR-22). PATs (FR-18) use PostgreSQL. Recorded as an NFR-09 exception.
-- **Git LFS.** No locking (R-13); objects are in snapshots (FR-70).
-- **Push events (FR-04).** Written right after the ref update; a crash in between loses the event (a failed write is logged). In `git.v1`: `RepositoryPushed`.
-- **Git sign-in before PATs (FR-27).** Username and password until WBS-3.2 (W6).
+- **Task coverage.** T-01–T-17 each have an FR; T-18 has no system behavior.
+- **Roles.** Read, Write, Maintain and an administrator flag (Section 3.1). Organization roles apply to all its repositories. Repositories belong to a user or an organization, and MRs stay within one repository (no forks).
+- **Optional and reducible scope.** FR-29, FR-33 and FR-63 are optional. Under R-16, FR-42 may drop to one strategy and the health page of FR-07 to a minimal one, through a new document version.
+- **Merged in version 2.0:** FR-12 into FR-11, FR-13 into FR-08, FR-28 into FR-27, FR-32 into FR-30, FR-44 into FR-38, FR-69 into FR-07, FR-71 into FR-70. FR-06 (caching), FR-09 (session storage) and FR-99 (header handling) are design decisions and move to the Software Design Report.
 
 ### 2.2 Non-functional Requirements
 
 | Requirement ID | Quality attribute | Non-functional requirement (natural language) | Applies to | Verification / measurement |
 |---|---|---|---|---|
-| NFR-01 | Security (access control) | Endpoints outside FR-03 require authentication and server-side permission checks. | Whole system; FR-03, FR-16 | Per-endpoint allow/deny tests. |
-| NFR-02 | Security (credentials) | Passwords are stored only as salted slow hashes. | auth-svc; FR-08, FR-14 | Unit tests; W9 log review. |
-| NFR-03 | Security (tokens) | JWTs are HS256 with expiry; other tokens are stored hashed. | auth-svc, ci-svc; FR-09, FR-12, FR-17, FR-66 | Tampered, `alg: none`, no-expiry tests. |
-| NFR-04 | Security (transport) | External traffic uses TLS; `git2ctl install` allows plain HTTP only on loopback. | Gateway, git2ctl; FR-02, FR-77 | TLS check; HTTP refused. |
-| NFR-05 | Security (backups) | Snapshots are `age`-encrypted before they leave the server; the private key is never stored in the snapshot or the bucket. | backup-svc; FR-70, FR-75 | Keyless open fails; the bucket holds no key. |
-| NFR-06 | Security (CI secrets) | CI secrets use AES-256-GCM, key outside the database. | ci-svc; FR-62 | DB holds ciphertext. |
-| NFR-07 | Security (CI isolation) | Jobs run unprivileged and limited, one container each, on a separate VM. | git2-runner; FR-55 | `docker inspect` (R-05). |
-| NFR-08 | Security (repository hygiene) | No secrets are committed; secret scanning and push protection are on. | Project repositories | No open alerts at v1.0.0. |
-| NFR-09 | Security (verification standard) | The system passes OWASP ASVS Level 1 V2, V3, V4. | Whole system | W9 checklist. |
+| NFR-01 | Security (access control) | Every endpoint outside FR-03 requires authentication and a server-side permission check. | Whole system; FR-03, FR-16 | Allow/deny tests per endpoint. |
+| NFR-02 | Security (credentials) | Passwords are stored only as salted slow hashes. | auth-svc; FR-08, FR-14 | Unit tests. |
+| NFR-03 | Security (tokens) | Access tokens are signed and expire; other tokens are stored hashed. | auth-svc, ci-svc; FR-11, FR-17, FR-66 | Tampering tests. |
+| NFR-04 | Security (transport) | External traffic uses TLS; plain HTTP only on loopback. | Gateway, git2ctl; FR-02, FR-77 | HTTP refused. |
+| NFR-05 | Security (backups) | Snapshots are encrypted before they leave the server, and the private key is never stored with them. | backup-svc; FR-70, FR-75 | Keyless open fails. |
+| NFR-06 | Security (CI secrets) | CI secrets are encrypted with a key kept outside the database. | ci-svc; FR-62 | The database holds ciphertext. |
+| NFR-07 | Security (CI isolation) | Jobs run unprivileged and limited, one container each, on a separate host. | git2-runner; FR-55 | Container inspection. |
+| NFR-09 | Security (standard) | The system passes OWASP ASVS Level 1 V2, V3 and V4. | Whole system | W9 checklist. |
 | NFR-10 | Privacy / data sovereignty | Data stays on customer infrastructure; no telemetry. | Whole system | Egress capture. |
-| NFR-11 | Performance (API) | Page API p95 is below 300 ms on the demo VM. | dash-api, admin-api, auth-svc, gateway | W8 k6 test. |
+| NFR-11 | Performance (API) | Page API p95 is below 300 ms on the demo VM. | dash-api, admin-api, auth-svc, gateway | W8 load test. |
 | NFR-12 | Performance (Git) | A 100 MB HTTPS clone takes under 2× plain `git http-backend`. | git-svc; FR-27 | W8 benchmark. |
 | NFR-13 | Performance (CI start) | A queued job starts on an idle runner within 5 s. | ci-svc, git2-runner; FR-54 | Log timestamps. |
 | NFR-14 | Performance (live logs) | A log line reaches the browser within 2 s. | ci-svc, dash-web; FR-56 | Log timestamps. |
 | NFR-15 | Usability (installation) | `git2ctl install` finishes within 10 minutes on a clean host. | git2ctl; FR-77 | Timed install. |
-| NFR-16 | Usability (learnability) | A new user reaches a first merge request within 10 minutes unaided. | UT-01; FR-25, FR-27, FR-38 | W8 hallway test, 3 outsiders. |
-| NFR-17 | Usability (consistency) | Dash and Admin share one UI kit and sign-in page. | dash-web, admin-web; FR-08 | Code review; E2E. |
-| NFR-18 | Accessibility | Main pages are keyboard-usable, WCAG 2.1 AA, Lighthouse at least 90. | dash-web, admin-web | Lighthouse; keyboard walkthrough. |
-| NFR-19 | Reliability (restart) | Every service recovers from a crash unaided. | Whole system | W8 kill test. |
-| NFR-20 | Reliability (event delivery) | Outbox events are delivered at least once to idempotent consumers. | Event services; FR-04, FR-51 | Duplicate-delivery tests. |
-| NFR-21 | Reliability (Redis) | Redis holds no durable data; jobs resume from PostgreSQL. | Whole system; FR-54 | W8 Redis kill test. |
-| NFR-22 | Reliability (fault signalling) | Database or Redis faults return 5xx, never 401. | All services | Unit tests. |
-| NFR-23 | Recoverability | Restore reproduces the snapshot, except sessions and Redis data. | backup-svc, git2ctl; FR-75 | Weekly restore test from W5. |
+| NFR-16 | Usability (learnability) | A new user opens a first merge request within 10 minutes unaided. | UT-01; FR-25, FR-27, FR-38 | Test with 3 outsiders. |
+| NFR-17 | Usability (consistency) | Dash and Admin look alike and share one sign-in page. | dash-web, admin-web; FR-08 | Review; E2E. |
+| NFR-18 | Accessibility | Main pages are keyboard-usable, meet WCAG 2.1 AA and score at least 90 in Lighthouse. | dash-web, admin-web | Lighthouse. |
+| NFR-19 | Reliability (restart) | Every service recovers from a crash unaided. | Whole system | Kill test. |
+| NFR-20 | Reliability (events) | Events are delivered at least once, to consumers that ignore repeats. | Event services; FR-04, FR-51 | Duplicate-delivery tests. |
+| NFR-21 | Reliability (Redis) | Losing Redis loses no durable data, and jobs resume. | Whole system; FR-54 | Redis kill test. |
+| NFR-22 | Reliability (fault signalling) | Database or Redis faults are reported as server errors, never as sign-in failures. | All services | Unit tests. |
+| NFR-23 | Recoverability | Restore reproduces the snapshot, except sessions. | backup-svc, git2ctl; FR-75 | Weekly restore test. |
 | NFR-24 | Portability (architecture) | All images run on amd64 and arm64. | All images; FR-80 | arm64 smoke test. |
-| NFR-25 | Portability (platform) | git2 runs on Compose and Kubernetes (Helm). | Deployment; FR-77, FR-79 | Compose and k3d/kind installs. |
-| NFR-26 | Portability (storage) | Backups and artifacts work with any `gocloud.dev/blob` bucket and local disk. | backup-svc, ci-svc; FR-57, FR-72 | Garage/SeaweedFS and disk tests. |
-| NFR-27 | Compatibility | Unmodified `git`, `git-lfs` and MCP agents work; runners are Linux only. | git-svc, git2-mcp, git2-runner | CLI tests; MCP test (D-08). |
-| NFR-28 | Maintainability (contracts) | APIs are contract-first (OpenAPI 3, gRPC), owner-approved. | Whole system; FR-01 | CI contract checks. |
-| NFR-29 | Maintainability (tests) | Each Go service has at least 60% coverage by W8 (miniredis for Redis). | Go services | CI coverage. |
-| NFR-30 | Maintainability (code quality) | PRs pass linters, include tests and get owner review, including AI changes. | All repositories | CI gates. |
-| NFR-31 | Design constraint (data) | Each service owns one schema; migrations are added, never edited. | All services with a database | `migrations/` review. |
-| NFR-32 | Observability | Services export OpenTelemetry traces and Prometheus metrics, with Grafana dashboards. | Whole system | Integration instance. |
-| NFR-33 | Openness / licensing | Source is public under an OSI-approved license. | All git2 repositories | LICENSE at v1.0.0. |
-| NFR-34 | Design constraint (technology) | Charter stack: Go, PostgreSQL, Redis, React/TypeScript, Python. | Whole system | Design Report review. |
-| NFR-35 | Security (containers) | Every git2 container (not CI job containers, see NFR-07) runs non-root, read-only root, no capabilities, `no-new-privileges`; a service that writes gets a volume or tmpfs. | All images; FR-77, FR-80 | Compose smoke test. |
+| NFR-25 | Portability (platform) | git2 runs on Compose and Kubernetes. | Deployment; FR-77, FR-79 | Both installs. |
+| NFR-26 | Portability (storage) | Backups and artifacts work with any S3-compatible bucket and with local disk. | backup-svc, ci-svc; FR-57, FR-72 | Bucket and disk tests. |
+| NFR-27 | Compatibility | Unmodified `git`, `git-lfs` and MCP agents work; runners are Linux only. | git-svc, git2-mcp, git2-runner | Client tests. |
+| NFR-28 | Maintainability (contracts) | APIs are contract-first and approved by their owners. | Whole system; FR-01 | Contract checks. |
+| NFR-29 | Maintainability (tests) | Each Go service has at least 60% test coverage by W8. | Go services | CI coverage. |
+| NFR-32 | Observability | Services export traces and metrics, with dashboards. | Whole system | Integration instance. |
+| NFR-33 | Openness / licensing | Source is public under an OSI-approved license. | All repositories | LICENSE at v1.0.0. |
+| NFR-35 | Security (containers) | Every git2 container runs without root and with a read-only file system. | All images; FR-77, FR-80 | Smoke test. |
 
 **Non-functional requirement notes / assumptions:**
 
-- **Definitions.** Demo VM: 4 vCPU, 8 GB, 20 users, 50 repositories. Main pages: sign-in, repositories, file, merge request, pipeline, issues, Admin users, health. Clean host: Docker VM without git2 data.
-- Only NFR-11–NFR-18 and NFR-29 thresholds are agreed.
-- **NFR-09 exception (V3):** in a Redis outage, revocation can lag one `JWT_EXPIRY` (15 minutes).
-- **NFR-02:** Plan says Argon2id, auth-svc uses bcrypt; WBS-18.2 change control decides.
-- **NFR-32** has no own WBS activity. **NFR-33** license is chosen before v1.0.0. **NFR-07** isolation binds only the reference instance.
+- **Definitions.** Demo VM: 4 vCPU, 8 GB, 20 users, 50 repositories. Main pages: sign-in, repositories, file, merge request, pipeline, issues, Admin users, health. Clean host: a Docker VM without git2 data.
+- Only the thresholds of NFR-11–NFR-18 and NFR-29 are agreed.
+- **Exception to NFR-09:** during a Redis outage, a revoked token can keep working for up to 15 minutes.
+- **Moved in version 2.0** to the Software Design Report, as process rules or design constraints: NFR-08 (no committed secrets), NFR-30 (pull request checks), NFR-31 (one schema per service) and NFR-34 (technology stack).
 
 ---
 
@@ -239,9 +214,9 @@ Open details come from merged contracts and migrations, or are stated as assumpt
 
 | User type ID | User type / actor | Description and responsibilities | Goals / typical actions | Related requirement ID(s) |
 |---|---|---|---|---|
-| UT-01 | Software developer | Read or Write role. | Code, merge requests, issues, pipelines. | FR-08–FR-13, FR-17–FR-19, FR-22, FR-23, FR-25, FR-27–FR-33, FR-37–FR-40, FR-44, FR-45, FR-47–FR-49, FR-56–FR-60, FR-83–FR-86, FR-91, FR-93, FR-97, FR-98 |
+| UT-01 | Software developer | Read or Write role. | Code, merge requests, issues, pipelines. | FR-08–FR-11, FR-17–FR-19, FR-22, FR-23, FR-25, FR-27–FR-33, FR-37–FR-40, FR-45, FR-47–FR-49, FR-56–FR-60, FR-83–FR-86, FR-91, FR-93, FR-97, FR-98 |
 | UT-02 | Team lead / code reviewer | Usually Maintain role. | Review, merge, protect, plan. | FR-26, FR-34–FR-36, FR-40–FR-43, FR-46, FR-47, FR-59, FR-60, FR-62 |
-| UT-03 | Instance administrator (IT) | Administrator flag; uses Admin. | Users, SSO, runners, backups, audit. | FR-14–FR-16, FR-20, FR-21, FR-23, FR-24, FR-62, FR-64–FR-69, FR-72–FR-74, FR-100 |
+| UT-03 | Instance administrator (IT) | Administrator flag; uses Admin. | Users, SSO, runners, backups, audit. | FR-14–FR-16, FR-20, FR-21, FR-23, FR-24, FR-62, FR-64–FR-68, FR-72–FR-74, FR-100 |
 | UT-04 | Platform operator | Host shell; keeps the `age` key. | Install, upgrade, restore. | FR-75–FR-82, FR-92 |
 | UT-05 | AI coding agent (external) | MCP client acting as its PAT owner. | Code, issues, merge requests, pipelines. | FR-16, FR-17, FR-87–FR-90 |
 | UT-06 | Identity provider (external system) | OIDC or LDAP. | Authenticate; supply groups. | FR-21–FR-24 |
@@ -281,7 +256,7 @@ P-01–P-03 share a fictional bank.
 
 **SC-01: Installing git2 on the bank's own server**  
 **Persona:** P-03: Murat  
-**Related requirements:** FR-77, FR-02, FR-07, FR-64, FR-65, FR-69, FR-92
+**Related requirements:** FR-77, FR-02, FR-07, FR-64, FR-65, FR-92
 
 `git2ctl install` starts everything and prints the HTTPS address in about eight minutes. The wizard creates the first administrator, then closes.
 
@@ -293,7 +268,7 @@ Murat connects LDAP and OIDC, maps group `payments-dev` to team `Payments` and r
 
 **SC-03: First sign-in, first repository and first push**  
 **Persona:** P-01: Deniz (with P-02: Selin)  
-**Related requirements:** FR-08, FR-23, FR-24, FR-25, FR-17, FR-27, FR-30–FR-32, FR-97, FR-98, FR-93
+**Related requirements:** FR-08, FR-23, FR-24, FR-25, FR-17, FR-27, FR-30, FR-31, FR-97, FR-98, FR-93
 
 Deniz signs in via LDAP, pushes to empty `payment-gateway` with a PAT shown once, then browses highlighted code and history.
 
@@ -305,7 +280,7 @@ A push starts a pipeline with live logs. A failed test skips `package`; after th
 
 **SC-05: Reviewing and merging a change**  
 **Persona:** P-02: Selin (with P-01: Deniz)  
-**Related requirements:** FR-36, FR-38–FR-44, FR-48, FR-59, FR-95
+**Related requirements:** FR-36, FR-38–FR-43, FR-48, FR-59, FR-95
 
 Selin comments inline; once green and approved, protected `main` allows a squash merge. A conflicting merge request is blocked.
 
@@ -323,7 +298,7 @@ Selin plans `Release 2.3` with labelled, assigned issues and mentions `@deniz`, 
 
 **SC-08: Working from the terminal with the git2 CLI**  
 **Persona:** P-04: Kerem  
-**Related requirements:** FR-83–FR-86, FR-28, FR-35
+**Related requirements:** FR-83–FR-86, FR-35
 
 In the `git2` terminal UI Kerem commits, pushes and reviews merge requests. Protected-branch pushes show the rejection.
 
@@ -341,7 +316,7 @@ Nightly backups keep 30 snapshots. After a disk loss, `git2ctl restore` verifies
 
 **SC-11: Investigating a problem and upgrading git2**  
 **Persona:** P-03: Murat  
-**Related requirements:** FR-07, FR-67–FR-69, FR-73, FR-78
+**Related requirements:** FR-07, FR-67, FR-68, FR-73, FR-78
 
 The audit log explains a paused runner. Later `git2ctl upgrade` keeps all data.
 
@@ -353,7 +328,7 @@ Aylin installs the Helm chart on arm64 and scales only `dash-api` to three repli
 
 **SC-13: Automating with the REST API**  
 **Persona:** P-04: Kerem  
-**Related requirements:** FR-01, FR-03, FR-05, FR-06, FR-16, FR-91
+**Related requirements:** FR-01, FR-03, FR-05, FR-16, FR-91
 
 From `/api/docs` Kerem scripts twenty repositories. Bursts get 429 with `Retry-After`; a Read-only colleague gets 403.
 
@@ -364,21 +339,21 @@ From `/api/docs` Kerem scripts twenty repositories. Bursts get 429 with `Retry-A
 | SC-13 | WBS-1.1 | **US-01**: As a client developer, I want an OpenAPI 3 contract so that I can generate clients. | FR-01 |
 | SC-01 | WBS-1.2 | **US-02**: As a user, I want one HTTPS address so that traffic is encrypted. | FR-02, FR-03 |
 | SC-04 | WBS-1.3 | **US-03**: As a developer, I want one pipeline for each branch or tag I push so that none is skipped. | FR-04, FR-51 |
-| SC-13 | WBS-1.4 | **US-04**: As an administrator, I want rate limits so that one script cannot slow git2. | FR-05, FR-06 |
-| SC-03 | WBS-2.1 | **US-05**: As a developer, I want safe sessions so that stolen refresh tokens fail. | FR-09–FR-13 |
+| SC-13 | WBS-1.4 | **US-04**: As an administrator, I want rate limits so that one script cannot slow git2. | FR-05 |
+| SC-03 | WBS-2.1 | **US-05**: As a developer, I want safe sessions so that stolen refresh tokens fail. | FR-08, FR-10, FR-11 |
 | SC-01 | WBS-2.2 | **US-06**: As an administrator, I want one sign-in page so that it covers both planes. | FR-08, FR-11 |
 | SC-02 | WBS-3.1 | **US-07**: As an administrator, I want teams and roles so that access is exact. | FR-14–FR-16, FR-20 |
 | SC-09 | WBS-3.2 | **US-08**: As a developer, I want scoped tokens and SSH keys so that I can revoke tool access. | FR-17–FR-19 |
 | SC-02 | WBS-4.1 | **US-09**: As an administrator, I want OIDC so that no extra password exists. | FR-21, FR-22 |
 | SC-02 | WBS-4.2 | **US-10**: As an administrator, I want LDAP group mapping so that access follows the directory. | FR-23, FR-24 |
 | SC-03 | WBS-5.1 | **US-11**: As a developer, I want self-service repositories so that I skip IT. | FR-25, FR-26 |
-| SC-03 | WBS-5.2 | **US-12**: As a developer, I want Git over HTTPS so that I keep my tools. | FR-27, FR-28 |
+| SC-03 | WBS-5.2 | **US-12**: As a developer, I want Git over HTTPS so that I keep my tools. | FR-27 |
 | SC-03 | WBS-5.3 | **US-13** *(optional)*: As a developer, I want Git over SSH so that I need no token. | FR-29 |
-| SC-03 | WBS-6.1 | **US-14**: As a developer, I want code browsing so that I need not clone. | FR-30–FR-32, FR-97, FR-98 |
+| SC-03 | WBS-6.1 | **US-14**: As a developer, I want code browsing so that I need not clone. | FR-30, FR-31, FR-97, FR-98 |
 | SC-09 | WBS-6.2 | **US-15** *(optional)*: As a developer, I want code search so that I find definitions. | FR-33 |
 | SC-06 | WBS-7.1 | **US-16**: As a team lead, I want protected `main` and LFS so that history stays clean. | FR-34–FR-37 |
 | SC-05 | WBS-8.1 | **US-17**: As a reviewer, I want merge strategies and conflict checks so that history looks as agreed. | FR-39, FR-42, FR-43 |
-| SC-05 | WBS-8.2 | **US-18**: As a developer, I want reviewable merge requests so that changes get approved. | FR-38, FR-40, FR-41, FR-44 |
+| SC-05 | WBS-8.2 | **US-18**: As a developer, I want reviewable merge requests so that changes get approved. | FR-38, FR-40, FR-41 |
 | SC-07 | WBS-9.1 | **US-19**: As a team lead, I want issues and milestones so that we plan beside code. | FR-45–FR-49 |
 | SC-04 | WBS-10.1 | **US-20**: As a developer, I want a CI JSON schema so that my editor catches mistakes. | FR-50, FR-52 |
 | SC-04 | WBS-10.2 | **US-21**: As an administrator, I want unprivileged job containers so that builds stay isolated. | FR-55 |
@@ -387,8 +362,8 @@ From `/api/docs` Kerem scripts twenty repositories. Bursts get 429 with `Retry-A
 | SC-05 | WBS-10.5 | **US-24**: As a reviewer, I want pipeline status on merge requests so that I merge passing changes. | FR-58–FR-60 |
 | SC-04 | WBS-10.6 | **US-25** *(optional)*: As a developer, I want caches so that pipelines run faster. | FR-63 |
 | SC-01 | WBS-11.1 | **US-26**: As an administrator, I want a setup wizard so that I edit no files. | FR-64–FR-67 |
-| SC-11 | WBS-11.2 | **US-27**: As an administrator, I want audit and health views so that I see changes. | FR-07, FR-68, FR-69 |
-| SC-10 | WBS-12.1 | **US-28**: As an administrator, I want one encrypted snapshot so that one archive rebuilds git2. | FR-70, FR-71 |
+| SC-11 | WBS-11.2 | **US-27**: As an administrator, I want audit and health views so that I see changes. | FR-07, FR-68 |
+| SC-10 | WBS-12.1 | **US-28**: As an administrator, I want one encrypted snapshot so that one archive rebuilds git2. | FR-70 |
 | SC-10 | WBS-12.2 | **US-29**: As an administrator, I want scheduled backups so that none are forgotten. | FR-72–FR-74 |
 | SC-10 | WBS-12.3 | **US-30**: As an operator, I want one-command restore so that no code is lost. | FR-75, FR-76 |
 | SC-01 | WBS-13.1 | **US-31**: As an operator, I want Docker Compose so that one host suffices. | FR-77 |
@@ -402,17 +377,9 @@ From `/api/docs` Kerem scripts twenty repositories. Bursts get 429 with `Retry-A
 | SC-03 | WBS-16.2 | **US-39**: As a developer, I want a user guide so that I learn alone. | FR-93 |
 | SC-13 | WBS-16.3 | **US-40**: As a script author, I want `/api/docs` so that docs match my version. | FR-91 |
 | - | WBS-16.4 | **US-41**: As a contributor, I want README and CLAUDE.md files so that I change code correctly. | FR-94 |
-| - | WBS-17.1 | Internal: weekly integration smoke test. | FR-95, FR-96 |
 | SC-05, SC-02 | WBS-17.2 | **US-42**: As an evaluator, I want integrated flows so that git2 is one product. | FR-95, FR-96 |
-| - | WBS-17.3 | Bug bash, v1.0.0 release. | FR-82 |
-| - | WBS-18.1 | Project management: Scrum events. | - |
-| - | WBS-18.2 | Project management: change control. | - |
-| - | WBS-18.3 | Scrum Master: risk review. | - |
-| - | WBS-18.4 | Course deliverable: this document. | - |
-| - | WBS-18.5 | Course deliverable: Requirement Analysis Report. | - |
-| - | WBS-18.6 | Course deliverable: Software Design Report. | - |
-| - | WBS-18.7 | Course deliverable: Software Test Report. | - |
-| - | WBS-18.8 | Demo day (FR-95, FR-96). | - |
+
+WBS-17.1 (integration checks), WBS-17.3 (bug bash and release) and WBS-18.1–18.8 (project management, course reports, demo day) are internal and need no user story.
 
 ### 3.3 Use Case Diagrams
 
@@ -543,9 +510,8 @@ flowchart LR
         UC09(["UC-09: Use REST API and reference"])
         Docs(["Read API reference and guides (FR-91–FR-94)"])
         Limit(["Check rate limit (FR-05)"])
-        Token(["Validate token (FR-03, FR-12)"])
+        Token(["Validate token (FR-03, FR-11)"])
         Perm(["Check permission (FR-16)"])
-        Cache(["Serve cached read (FR-06)"])
     end
 
     Dev --> UC09
@@ -554,13 +520,12 @@ flowchart LR
     UC09 -.->|«include»| Limit
     UC09 -.->|«include»| Token
     UC09 -.->|«include»| Perm
-    Cache -.->|«extend»| UC09
 ```
 
-**Functionality covered:** T-01, T-16 / FR-01–FR-07, FR-99, FR-91–FR-94 / UC-09  
+**Functionality covered:** T-01, T-16 / FR-01–FR-07, FR-91–FR-94 / UC-09  
 **Diagram notes:**
 
-- Cache extends only frequently read data. The CLI and git2-mcp also use UC-09.
+- The CLI and git2-mcp also use UC-09.
 - The event outbox (FR-04) is part of UC-10 and UC-21.
 
 #### 3.3.4 Functionality-Specific Use Case Diagram: Repository Hosting, Code Browsing, Branch Protection and Git LFS
@@ -624,7 +589,7 @@ flowchart LR
     Mention -.->|«extend»| UC16
 ```
 
-**Functionality covered:** T-08 (and FR-36 of T-07, FR-59 of T-10) / FR-36, FR-38–FR-44, FR-59 / UC-16, UC-18  
+**Functionality covered:** T-08 (and FR-36 of T-07, FR-59 of T-10) / FR-36, FR-38–FR-43, FR-59 / UC-16, UC-18  
 **Diagram notes:**
 
 - A merge updates the target branch, so it includes UC-21.
@@ -707,7 +672,7 @@ flowchart LR
         UC23(["UC-23: Manage runners"])
         Wizard(["Create first admin (FR-64)"])
         Audit(["Write audit entry (FR-68)"])
-        Health(["Audit log and health (FR-07, FR-69)"])
+        Health(["Audit log and health (FR-07)"])
     end
 
     Admin --> UC03 & UC23
@@ -718,7 +683,7 @@ flowchart LR
     UC23 --- Runner
 ```
 
-**Functionality covered:** T-11 / FR-07, FR-64–FR-69 / UC-03, UC-23  
+**Functionality covered:** T-11 / FR-07, FR-64–FR-68 / UC-03, UC-23  
 **Diagram notes:**
 
 - First-admin creation runs only on a fresh instance; later visits change settings (FR-65) or read the audit log and health. UC-07 is in 3.3.2.
@@ -735,7 +700,7 @@ flowchart LR
     subgraph System["git2: backup-svc, git2ctl"]
         UC25(["UC-25: Configure and run backups"])
         UC26(["UC-26: Restore on new server"])
-        Snap(["Consistent snapshot (FR-71)"])
+        Snap(["Consistent snapshot (FR-70)"])
         Encrypt(["age encrypt + manifest (FR-70)"])
         Verify(["Verify manifest, checksums (FR-76)"])
     end
@@ -842,17 +807,17 @@ flowchart LR
 
 | Project Plan task ID | Functional requirement ID(s) | Use case ID(s) | Scenario ID(s) |
 |---|---|---|---|
-| T-01 | FR-01–FR-07, FR-99 | UC-09, UC-10, UC-21 | SC-13, SC-04, SC-01 |
-| T-02 | FR-03, FR-08–FR-13 | UC-04 | SC-03, SC-01 |
+| T-01 | FR-01–FR-07 | UC-09, UC-10, UC-21 | SC-13, SC-04, SC-01 |
+| T-02 | FR-03, FR-08–FR-11 | UC-04 | SC-03, SC-01 |
 | T-03 | FR-14–FR-20 | UC-07, UC-08 | SC-02, SC-03, SC-09 |
 | T-04 | FR-21–FR-24 | UC-03, UC-04 | SC-02, SC-03 |
 | T-05 | FR-25–FR-29 | UC-10 | SC-03, SC-13 |
 | T-06 | FR-30–FR-33, FR-97, FR-98 | UC-12 | SC-03, SC-09 |
 | T-07 | FR-34–FR-37 | UC-10, UC-14, UC-18 | SC-06, SC-05 |
-| T-08 | FR-36, FR-38–FR-44, FR-59 | UC-16, UC-18 | SC-05 |
+| T-08 | FR-36, FR-38–FR-43, FR-59 | UC-16, UC-18 | SC-05 |
 | T-09 | FR-45–FR-49 | UC-19 | SC-07 |
 | T-10 | FR-50–FR-63 | UC-21, UC-23 | SC-04, SC-05, SC-09 |
-| T-11 | FR-07, FR-64–FR-69 | UC-03, UC-23 | SC-01, SC-02, SC-11 |
+| T-11 | FR-07, FR-64–FR-68 | UC-03, UC-23 | SC-01, SC-02, SC-11 |
 | T-12 | FR-70–FR-76, FR-100 | UC-25, UC-26 | SC-10 |
 | T-13 | FR-77–FR-82 | UC-01 | SC-01, SC-11, SC-12 |
 | T-14 | FR-83–FR-86 | UC-27 | SC-08 |
@@ -900,7 +865,7 @@ flowchart LR
 | **Goal / Purpose** | Configure git2 without editing server files. |
 | **Actor(s)** | UT-03 (Instance administrator); UT-06 (Identity provider) |
 | **Related Project Plan task(s)** | T-11, T-04 |
-| **Related functional requirement(s)** | FR-07, FR-20, FR-21, FR-23, FR-24, FR-64, FR-65, FR-68, FR-69 |
+| **Related functional requirement(s)** | FR-07, FR-20, FR-21, FR-23, FR-24, FR-64, FR-65, FR-68 |
 
 **Pre-condition(s):** git2 installed (UC-01).
 
@@ -1012,7 +977,7 @@ flowchart LR
 | **Goal / Purpose** | Programs read and change git2 data through a documented API. |
 | **Actor(s)** | UT-01 (Software developer: scripts, git2 CLI); UT-05 (AI coding agent) |
 | **Related Project Plan task(s)** | T-01, T-16 |
-| **Related functional requirement(s)** | FR-01–FR-07, FR-16, FR-91–FR-94, FR-99 |
+| **Related functional requirement(s)** | FR-01–FR-07, FR-16, FR-91–FR-94 |
 
 **Pre-condition(s):** A token (UC-08).
 
@@ -1125,7 +1090,7 @@ flowchart LR
 | **Goal / Purpose** | A change reviewed line by line before it is merged. |
 | **Actor(s)** | UT-01 (Software developer); UT-02 (Team lead / reviewer) |
 | **Related Project Plan task(s)** | T-08 |
-| **Related functional requirement(s)** | FR-38–FR-41, FR-44, FR-48, FR-59 |
+| **Related functional requirement(s)** | FR-38–FR-41, FR-48, FR-59 |
 
 **Pre-condition(s):** Source branch pushed (UC-10); Write role.
 
@@ -1390,7 +1355,7 @@ Screens with the same layout as one shown here are not drawn again. Teams, Runne
 | UI-01 | First-run setup wizard | US-26 | Setup wizard (WBS-11.1) | FR-20, FR-64, FR-65; UC-03 |
 | UI-02 | Sign-in | US-05, US-06, US-09, US-10 | Shared sign-in (WBS-2.2); OIDC and LDAP (WBS-4.1, 4.2) | FR-08, FR-14, FR-20, FR-22, FR-23; UC-04 |
 | UI-03 | Admin: users and teams | US-07 | Users, teams and roles (WBS-3.1) | FR-14–FR-16; UC-07 |
-| UI-04 | Dash: repository and code browser | US-11, US-12, US-14 | Code browser (WBS-6.1); repository API (WBS-5.1) | FR-25, FR-27, FR-30–FR-32, FR-37, FR-97, FR-98; UC-10, UC-12 |
+| UI-04 | Dash: repository and code browser | US-11, US-12, US-14 | Code browser (WBS-6.1); repository API (WBS-5.1) | FR-25, FR-27, FR-30, FR-31, FR-37, FR-97, FR-98; UC-10, UC-12 |
 | UI-05 | Dash: merge request review | US-17, US-18, US-24 | Review UI (WBS-8.2); merge engine (WBS-8.1) | FR-36, FR-38–FR-43, FR-59; UC-16, UC-18 |
 | UI-06 | Dash: issues | US-19 | Issue tracking (WBS-9.1) | FR-45–FR-49; UC-19 |
 | UI-07 | Dash: pipeline and live log | US-22, US-23 | Job queue and live logs (WBS-10.3, 10.4); pipeline views (WBS-10.5) | FR-53, FR-56–FR-58, FR-60; UC-21 |
@@ -1439,7 +1404,7 @@ Screens with the same layout as one shown here are not drawn again. Teams, Runne
 **Who and when.** Developers and reviewers read code without cloning (SC-03, US-14), coming from the repository list (FR-97).
 
 1. **Repository tabs.** Code, Commits, Merge requests, Issues, Pipelines and Settings. The badge shows the visibility.
-2. **Branch and tag picker.** Switches the whole view (FR-32).
+2. **Branch and tag picker.** Switches the whole view (FR-30).
 3. **Breadcrumb.** The path; each part links to its directory.
 4. **Clone URL.** For `git clone` (FR-27). An empty repository shows the first-push steps instead (FR-98).
 5. **File tree.** Directories, then files, with the latest commit.
