@@ -61,6 +61,8 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - docs: Project Plan v1.1: repository creation and deletion now in D-01, D-02, T-05, T-06, WBS-5.1, WBS-6.1 and WBS-17.2; effort distribution table in Section 3 (development, testing, documentation, project management)
 - docs: Requirements Specification replaced with the shortened, reviewed text from #33: FRs reworded as "The system shall … when …", one pipeline per pushed branch or tag (FR-51, US-03, UC-21), `runner_system_failure` (FR-61), paused runners take no new jobs (FR-67), backup encryption and container scope restored (NFR-05, NFR-35) (#55)
 - contracts: OIDC single sign-on v0, as drafts: provider settings in admin-api (`/api/admin/oidc-providers`) and the sign-in flow in auth-svc (`/api/auth/oidc/providers`, `…/{slug}/start`, `…/{slug}/callback`, `/api/auth/oidc/exchange`); design in `docs/design/oidc-v0.md`
+- admin-api: OIDC providers (`/api/admin/oidc-providers`): list, add, get, change, enable or disable, delete. Before saving, the issuer's discovery document is checked (FR-21); the client secret is write-only and stored encrypted
+- internal: `secretbox`, AES-256-GCM for secrets kept in the database, with the key from `GIT2_SECRET_KEY`; OIDC redirect URIs are built from `GIT2_EXTERNAL_URL`. Without the key, OIDC is off
 
 ### Fixed
 - git2 core: per-IP rate limits see the client behind the gateway: `X-Real-IP` is used only on connections from `TRUSTED_PROXY_CIDRS` (`internal/realip`), never from anyone else (git2-deploy B-02)
@@ -74,3 +76,4 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - `004_auth_roles_teams.sql`: `auth_svc.roles` (fixed list: admin, user, maintainer, member), `users.role` (default `user`), `auth_svc.teams`, `auth_svc.team_members`
 - `005_auth_setup_token.sql`: `auth_svc.setup_token`, the hash of the one-time first-admin setup token
 - `006_ci_inbox_and_attempts.sql`: job attempts in `ci_svc.jobs` (`attempt`, `retry_of`, `idempotency_key`, `triggered_by`) for ci-svc's `RetryJob`, and `ci_svc.inbox` for events delivered to ci-svc's `EventSink` (git2-runner #16, ADR 0010) (#34)
+- `007_auth_oidc.sql`: `auth_svc.oidc_providers` (client secret sealed with `GIT2_SECRET_KEY`) and `auth_svc.user_identities` (provider subject → user)

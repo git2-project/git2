@@ -41,6 +41,9 @@ type Config struct {
 	// gateway (TRUSTED_PROXY_CIDRS). Empty means none.
 	TrustedProxies []netip.Prefix
 
+	// SecretKey (GIT2_SECRET_KEY) encrypts the secrets kept in the database,
+	// such as OIDC client secrets (internal/secretbox). Empty: OIDC is off.
+	SecretKey string
 	// GitSvcGRPCAddr is git-svc's gRPC address (GIT_SVC_GRPC_ADDR), the same
 	// variable the gateway reads.
 	GitSvcGRPCAddr string
@@ -65,6 +68,7 @@ func Load() (*Config, error) {
 		RedisPassword: os.Getenv("REDIS_PASSWORD"),
 		JWTSecret:     os.Getenv("JWT_SECRET"),
 		SetupToken:    os.Getenv("GIT2_SETUP_TOKEN"),
+		SecretKey:     os.Getenv("GIT2_SECRET_KEY"),
 
 		GitSvcGRPCAddr: getenv("GIT_SVC_GRPC_ADDR", "localhost:9090"),
 	}
