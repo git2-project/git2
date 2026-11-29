@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750" viewBox="0 0 1200 750">
+<rect x="0" y="0" width="1200" height="750" rx="4" fill="#f6f7f9"/>
+<rect x="0" y="0" width="1200" height="48" rx="0" fill="#ffffff"/>
+<line x1="0" y1="48" x2="1200" y2="48" stroke="#c9ced6" stroke-width="1"/>
+<rect x="20" y="12" width="24" height="24" rx="6" fill="#2f6fde"/>
+<text x="56" y="30" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#1f2933" text-anchor="start" xml:space="preserve">git2 Admin</text>
+<text x="160" y="30" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#2f6fde" text-anchor="start" xml:space="preserve">Go to Dash ↗</text>
+<text x="1000" y="30" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="end" xml:space="preserve">Murat</text>
+<rect x="1016" y="14" width="40" height="20" rx="10" fill="#eceef1" stroke="#c9ced6" stroke-width="1"/>
+<circle cx="1026" cy="24" r="7" fill="#6b7480"/>
+<text x="1068" y="29" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="11" font-weight="normal" fill="#6b7480" text-anchor="start" xml:space="preserve">Theme</text>
+<rect x="1110" y="9" width="76" height="30" rx="4" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="1148.0" y="29.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#1f2933" text-anchor="middle" xml:space="preserve">Sign out</text>
+<rect x="0" y="49" width="200" height="701" rx="0" fill="#ffffff"/>
+<line x1="200" y1="49" x2="200" y2="750" stroke="#c9ced6" stroke-width="1"/>
+<rect x="10" y="70" width="180" height="32" rx="6" fill="#e3ecfc"/>
+<text x="24" y="91" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="14" font-weight="bold" fill="#2f6fde" text-anchor="start" xml:space="preserve">Users</text>
+<text x="24" y="131" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="14" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">Teams</text>
+<text x="24" y="171" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="14" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">SSO &amp; LDAP</text>
+<text x="24" y="211" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="14" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">Runners</text>
+<text x="24" y="251" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="14" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">Settings</text>
+<text x="24" y="291" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="14" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">Backups</text>
+<text x="24" y="331" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="14" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">Audit log</text>
+<text x="24" y="371" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="14" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">Health</text>
+<circle cx="186" cy="86" r="12" fill="#f28c28" stroke="#ffffff" stroke-width="2"/>
+<text x="186" y="91" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle" xml:space="preserve">1</text>
+<text x="230" y="90" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="22" font-weight="bold" fill="#1f2933" text-anchor="start" xml:space="preserve">Users</text>
+<rect x="230" y="112" width="250" height="32" rx="4" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="240" y="133.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#6b7480" text-anchor="start" xml:space="preserve">Search username or email</text>
+<rect x="492" y="112" width="110" height="32" rx="4" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="502" y="133.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">Role: All ▾</text>
+<rect x="614" y="112" width="130" height="32" rx="4" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="624" y="133.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">Status: All ▾</text>
+<circle cx="214" cy="128" r="12" fill="#f28c28" stroke="#ffffff" stroke-width="2"/>
+<text x="214" y="133" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle" xml:space="preserve">2</text>
+<rect x="722" y="70" width="100" height="32" rx="4" fill="#2f6fde"/>
+<text x="772.0" y="91.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle" xml:space="preserve">New user</text>
+<circle cx="710" cy="70" r="12" fill="#f28c28" stroke="#ffffff" stroke-width="2"/>
+<text x="710" y="75" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle" xml:space="preserve">3</text>
+<rect x="230" y="170" width="592" height="200" rx="4" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<rect x="231" y="171" width="590" height="39" rx="3" fill="#eceef1"/>
+<text x="240" y="195.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#6b7480" text-anchor="start" xml:space="preserve">Username</text>
+<text x="330" y="195.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#6b7480" text-anchor="start" xml:space="preserve">Email</text>
+<text x="510" y="195.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#6b7480" text-anchor="start" xml:space="preserve">Role</text>
+<text x="580" y="195.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#6b7480" text-anchor="start" xml:space="preserve">Status</text>
+<text x="680" y="195.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="#6b7480" text-anchor="start" xml:space="preserve">Actions</text>
+<line x1="230" y1="210" x2="822" y2="210" stroke="#c9ced6" stroke-width="1"/>
+<text x="240" y="235.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">murat</text>
+<text x="330" y="235.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">murat@bank.example</text>
+<text x="510" y="235.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">admin</text>
+<rect x="580" y="218" width="50.96" height="20" rx="10" fill="#e6f4ea"/>
+<text x="605.48" y="232" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#1e7b34" text-anchor="middle" xml:space="preserve">active</text>
+<text x="680" y="233" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#2f6fde" text-anchor="start" xml:space="preserve">Edit</text>
+<text x="720" y="233" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#b42318" text-anchor="start" xml:space="preserve">Disable</text>
+<line x1="230" y1="250" x2="822" y2="250" stroke="#c9ced6" stroke-width="1"/>
+<text x="240" y="275.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">selin</text>
+<text x="330" y="275.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">selin@bank.example</text>
+<text x="510" y="275.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">user</text>
+<rect x="580" y="258" width="50.96" height="20" rx="10" fill="#e6f4ea"/>
+<text x="605.48" y="272" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#1e7b34" text-anchor="middle" xml:space="preserve">active</text>
+<text x="680" y="273" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#2f6fde" text-anchor="start" xml:space="preserve">Edit</text>
+<text x="720" y="273" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#b42318" text-anchor="start" xml:space="preserve">Disable</text>
+<line x1="230" y1="290" x2="822" y2="290" stroke="#c9ced6" stroke-width="1"/>
+<text x="240" y="315.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">deniz</text>
+<text x="330" y="315.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">deniz@bank.example</text>
+<text x="510" y="315.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">user</text>
+<rect x="580" y="298" width="50.96" height="20" rx="10" fill="#e6f4ea"/>
+<text x="605.48" y="312" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#1e7b34" text-anchor="middle" xml:space="preserve">active</text>
+<text x="680" y="313" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#2f6fde" text-anchor="start" xml:space="preserve">Edit</text>
+<text x="720" y="313" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#b42318" text-anchor="start" xml:space="preserve">Disable</text>
+<line x1="230" y1="330" x2="822" y2="330" stroke="#c9ced6" stroke-width="1"/>
+<text x="240" y="355.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">emre</text>
+<text x="330" y="355.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">emre@bank.example</text>
+<text x="510" y="355.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">user</text>
+<rect x="580" y="338" width="63.28" height="20" rx="10" fill="#d5d9df"/>
+<text x="611.64" y="352" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="#6b7480" text-anchor="middle" xml:space="preserve">disabled</text>
+<text x="680" y="353" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#2f6fde" text-anchor="start" xml:space="preserve">Edit</text>
+<text x="720" y="353" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1e7b34" text-anchor="start" xml:space="preserve">Enable</text>
+<rect x="670" y="251" width="152" height="38" rx="4" fill="none" stroke="#2f6fde" stroke-width="1" stroke-dasharray="4 3"/>
+<circle cx="822" cy="270" r="12" fill="#f28c28" stroke="#ffffff" stroke-width="2"/>
+<text x="822" y="275" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle" xml:space="preserve">4</text>
+<text x="230" y="400" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#6b7480" text-anchor="start" xml:space="preserve">1–4 of 4</text>
+<rect x="722" y="382" width="46" height="28" rx="4" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="745.0" y="401.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="middle" xml:space="preserve">‹</text>
+<rect x="776" y="382" width="46" height="28" rx="4" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="799.0" y="401.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="middle" xml:space="preserve">›</text>
+<rect x="850" y="64" width="320" height="660" rx="8" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="870" y="98" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#1f2933" text-anchor="start" xml:space="preserve">Edit user: deniz</text>
+<text x="870" y="130" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#6b7480" text-anchor="start" xml:space="preserve">Email</text>
+<rect x="870" y="136" width="280" height="32" rx="4" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="880" y="157.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">deniz@bank.example</text>
+<text x="870" y="192" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#6b7480" text-anchor="start" xml:space="preserve">Instance role</text>
+<rect x="870" y="198" width="280" height="32" rx="4" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="880" y="219.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">user ▾</text>
+<text x="870" y="256" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#6b7480" text-anchor="start" xml:space="preserve">Teams</text>
+<rect x="870" y="264" width="280" height="32" rx="4" fill="#eceef1"/>
+<text x="880" y="285" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="start" xml:space="preserve">Payments</text>
+<text x="980" y="285" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#6b7480" text-anchor="start" xml:space="preserve">member</text>
+<text x="1140" y="285" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#b42318" text-anchor="end" xml:space="preserve">Remove</text>
+<rect x="870" y="306" width="160" height="32" rx="4" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="880" y="327.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#6b7480" text-anchor="start" xml:space="preserve">Add to team ▾</text>
+<rect x="1040" y="306" width="110" height="32" rx="4" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="1050" y="327.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">maintainer ▾</text>
+<rect x="870" y="360" width="280" height="52" rx="4" fill="#fff4cc"/>
+<text x="882" y="382" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#8a6100" text-anchor="start" xml:space="preserve">Disabling ends every session and</text>
+<text x="882" y="400" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#8a6100" text-anchor="start" xml:space="preserve">stops this user's tokens at once.</text>
+<rect x="870" y="430" width="280" height="52" rx="4" fill="#fde8e8"/>
+<text x="882" y="452" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#b42318" text-anchor="start" xml:space="preserve">You cannot demote or disable</text>
+<text x="882" y="470" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#b42318" text-anchor="start" xml:space="preserve">the last active administrator.</text>
+<rect x="870" y="664" width="120" height="36" rx="4" fill="#2f6fde"/>
+<text x="930.0" y="687.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle" xml:space="preserve">Save</text>
+<rect x="1000" y="664" width="100" height="36" rx="4" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="1050.0" y="687.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="middle" xml:space="preserve">Cancel</text>
+<circle cx="846" cy="84" r="12" fill="#f28c28" stroke="#ffffff" stroke-width="2"/>
+<text x="846" y="89" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle" xml:space="preserve">5</text>
+</svg>
