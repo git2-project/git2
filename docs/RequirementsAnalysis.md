@@ -1605,9 +1605,10 @@ erDiagram
         timestamptz started_at
     }
     SNAPSHOTS {
-        text object_key PK "in the bucket"
+        text id PK "snapshot.json in the bucket"
+        text git2_version
         text archive_sha256
-        bigint size
+        bigint size_bytes
         timestamptz created_at
     }
 ```
@@ -1621,7 +1622,8 @@ erDiagram
 | `RUNNERS`, `REGISTRATION_TOKENS` | built | Runners and one-time tokens (FR-66). |
 | `SECRETS` | built | Encrypted CI secrets (FR-62). |
 | `OUTBOX`, `INBOX` | built | Producers' outboxes; the consumer's inbox drops repeats (FR-04). Unlinked, as they carry events about any entity. |
-| `BACKUP_RUNS`, `SNAPSHOTS` | planned (WBS-12.1, 12.2) | Runs and their results; snapshots are in the bucket (FR-70, FR-74). |
+| `SNAPSHOTS` | built (WBS-12.1) | Not a table: each snapshot's `snapshot.json` index next to its encrypted archive in the bucket (FR-70, FR-76). |
+| `BACKUP_RUNS` | planned (WBS-12.2) | Scheduled and manual runs and their results (FR-73, FR-74). |
 
 **Cardinalities.** A pipeline has zero or more jobs; a job has zero or more log chunks and artifacts and runs on zero or one runner.
 
@@ -1743,7 +1745,7 @@ flowchart LR
     P5 -- "artifacts" --> OBJ
     OBJ -- "artifacts for download" --> P5
 
-    ADM -- "setup, accounts, SSO, settings" --> P6
+    ADM -- "setup, accounts, SSO, settings" --> P2
     P6 -- "admin views, audit log, health" --> ADM
     P6 -- "account and team changes" --> P1
     P6 -- "runner tokens, pause, remove,<br/>instance secrets" --> P5
@@ -1751,7 +1753,8 @@ flowchart LR
     P6 -- "backup settings, back up now" --> P7
 
     SCH -- "backup tick" --> P7
-    P7 -- "database copy" --> D1
+    D1 -- "database copy" --> P7
+    P7 -- "restored database" --> D1
     P7 -- "bundle requests,<br/>bundles to restore" --> P3
     P3 -- "repository bundles" --> P7
     P7 -- "encrypted snapshots" --> OBJ
