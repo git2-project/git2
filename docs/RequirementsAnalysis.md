@@ -17,14 +17,11 @@
 
 | Version | Date | Author(s) | Section(s) affected | Change type | Description of change |
 |---|---|---|---|---|---|
-| 0.1 | 2026-11-02 | Osman Yahya Akıncı | All | Added | First Requirements Specification (WBS-18.4) |
-| 0.2 | 2026-11-04 | Bilge Bostanbaşı | 2.1, 3 | Added | Dash requirements: code browser, repository list, empty repositories, merge requests, issues, pipelines |
-| 0.3 | 2026-11-08 | Ceyda Akın, Abdullah Akcan, Bilge Bostanbaşı | 2.1, 2.2, 3 | Added / Updated | Platform and Backup requirements from the W1–W2 contracts; Git Core requirements corrected; review fixes for roles, personas, notes and diagrams; FR-03, FR-05 and NFR-04 aligned with the built gateway |
-| 1.1 | 2026-11-22 | Bilge Bostanbaşı | 1–3 | Updated | Shortened, reviewed text (PR #33, #55): requirements reworded as "The system shall … when …"; one pipeline per pushed branch or tag; paused runners take no new jobs; backup encryption and container scope restored |
-| 2.0 | 2026-11-29 | Zarif Beste Süner (editor) | Cover, Change Log, 1, 4, 5 | Added | Requirements Analysis (WBS-18.5): Change Log; Section 4 User Interface Model (UI-01 to UI-08); Section 5 Flow Diagrams: data model of every service schema, data exchange formats, data flow diagrams at Levels 0, 1 and 2 (process 5). Sections 2 and 3 are unchanged from version 1.1 |
-| 2.0 | 2026-11-29 | Osman Yahya Akıncı | 2.1, 3.3, 3.4 (CI, MCP); 4.7, 5.1.3, 5.2, 5.3 (CI) | Updated | CI and MCP requirements and use cases shortened; jobs get the commit's files (FR-55); one job can be retried (FR-60). CI data model, formats and flows matched to the built ci-svc. |
-| 2.0 | 2026-11-29 | Bilge Bostanbaşı | 2.1, 3.4 (FR-30, UC-12); 4.4–4.6; 5.1.2; 5.3.2 (Dash) | Updated | FR-30 and UI-04 matched to the built code browser (files over 1 MiB show their first 1 MiB; LFS shows the pointer). UI-05: a failed pipeline warns, it does not block (FR-59). `dash_api` data model matched to repo-access v0 (`dash_api.repositories`, zero or one row per repository). Dash flows to process 1 added. |
-| 2.0 | 2026-11-29 | Abdullah Akcan | 2.1, 3.3, 3.4 (Git core); 5.2, 5.3 (process 3) | Updated | Git core requirements and use cases shortened; FR-04 note corrected; UC-18: a source that moved since review is not merged. Process 3 flows completed: clones and fetches, repository and merge calls from process 4, backups as Git bundles through git-svc. |
+| 0.1 | 2026-11-02 | O. Y. Akıncı | All | Added | First Requirements Specification (WBS-18.4). |
+| 0.2 | 2026-11-04 | B. Bostanbaşı | 2.1, 3 | Added | Dash requirements. |
+| 0.3 | 2026-11-08 | C. Akın, A. Akcan, B. Bostanbaşı | 2, 3 | Added, updated | Platform and Backup requirements; Git core corrections; review fixes. |
+| 1.1 | 2026-11-22 | B. Bostanbaşı | 1–3 | Updated | Shortened after review; "The system shall … when …" wording. |
+| 2.0 | 2026-11-29 | All members (editor: Z. B. Süner) | All | Added, updated | Sections 4 and 5 added. Requirements and use cases shortened and merged; design details moved to the Software Design Report. Built behavior added: jobs get the commit's files and one job can be retried (FR-55, FR-60); large and LFS files (FR-30); a source changed since review is not merged (UC-18). |
 
 ---
 
