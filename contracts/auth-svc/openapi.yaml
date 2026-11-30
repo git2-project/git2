@@ -5,9 +5,9 @@ info:
   description: |
     Sign-in for both planes: accounts, the access/refresh token pair, and the
     one-time setup of the first admin, single sign-on through OIDC
-    providers, and personal access tokens (PATs). Design notes:
-    docs/design/identity-v0.md, docs/design/oidc-v0.md and
-    docs/design/pat-v0.md.
+    providers, personal access tokens (PATs) and SSH keys. Design notes:
+    docs/design/identity-v0.md, docs/design/oidc-v0.md,
+    docs/design/pat-v0.md and docs/design/ssh-keys-v0.md.
 
     Tokens are never in response bodies. Sign-in and refresh return them in
     the `X-Access-Token` / `X-Refresh-Token` headers; send the access token as
@@ -33,6 +33,7 @@ tags:
   - name: auth
   - name: oidc
   - name: tokens
+  - name: ssh-keys
   - name: setup
 
 paths:
@@ -273,6 +274,77 @@ paths:
         '403': { $ref: '#/components/responses/SessionRequired' }
         '404':
           description: No such token among the caller's.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /auth/ssh-keys:
+    get:
+      tags: [ssh-keys]
+      operationId: listSSHKeys
+      summary: The caller's SSH keys, newest first
+      security:
+        - bearer: []
+      responses:
+        '200':
+          description: The keys.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SSHKeyList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SessionRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    post:
+      tags: [ssh-keys]
+      operationId: addSSHKey
+      summary: Add an SSH public key (FR-19)
+      description: |
+        One OpenSSH public key line. Accepted types: ed25519, ecdsa (P-256,
+        P-384, P-521), their security-key variants, and RSA of at least
+        2048 bits. DSA keys, certificates, `authorized_keys` options and
+        private keys are refused with 400 and the reason.
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddSSHKeyRequest' }
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SSHKey' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SessionRequired' }
+        '409':
+          description: The key is already on an account (this one or another; the answer does not say which).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /auth/ssh-keys/{key_id}:
+    delete:
+      tags: [ssh-keys]
+      operationId: deleteSSHKey
+      summary: Delete an SSH key
+      security:
+        - bearer: []
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Deleted. The key can be added again. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SessionRequired' }
+        '404':
+          description: No such key among the caller's.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -679,6 +751,50 @@ components:
           type: string
           format: date-time
           description: Optional; must be in the future. Without it the token does not expire.
+
+    SSHKey:
+      type: object
+      required: [id, title, key_type, public_key, fingerprint, created_at, last_used_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        key_type:
+          type: string
+          examples: [ssh-ed25519]
+        public_key:
+          type: string
+          description: '`<type> <base64>`, without options or comment.'
+        fingerprint:
+          type: string
+          pattern: '^SHA256:[A-Za-z0-9+/]{43}$'
+          description: As `ssh-keygen -l` prints it.
+        created_at: { type: string, format: date-time }
+        last_used_at:
+          type: [string, 'null']
+          format: date-time
+          description: Filled in once Git over SSH exists (WBS-5.3).
+
+    SSHKeyList:
+      type: object
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          items: { $ref: '#/components/schemas/SSHKey' }
+
+    AddSSHKeyRequest:
+      type: object
+      additionalProperties: false
+      required: [key]
+      properties:
+        key:
+          type: string
+          maxLength: 16384
+          description: The line of a `.pub` file.
+        title:
+          type: string
+          maxLength: 100
+          description: Optional; defaults to the key's comment, else `<type> key`.
 
     SignInProvider:
       type: object
