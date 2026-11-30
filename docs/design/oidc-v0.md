@@ -67,7 +67,9 @@ Redis keeps only the short-lived `oidc-state:<state>` (10 minutes) and `oidc-han
 
 The handler tests run a fake OIDC provider inside the test (`httptest`): discovery document, signing keys, authorization and token endpoints, signed ID tokens. They need no network and cover the whole flow, every error and the linking rules. An end-to-end test against Keycloak can join CI later (FR-21/FR-22 acceptance).
 
-## Open for the web side (Bilge)
+## Open for the web side
 
-- The sign-in pages show one button per entry of `GET /api/auth/oidc/providers` and link it to `/api/auth/oidc/<slug>/start?return_to=…`.
-- New routes `/sign-in/callback` and `/admin/sign-in/callback`: post `code` to `/api/auth/oidc/exchange`, then go to `return_to`; on `sso_error` show the message on the sign-in page.
+- **Admin, Authentication page, admin-web (Beste):** the provider list, add, edit (the client secret is write-only: left out of an update, the stored one is kept), enable or disable, delete.
+- **Sign-in pages (Dash and Admin).** `SignInPage` lives in the shared UI kit (`web/packages/ui`, Bilge's), so these changes are agreed with Bilge first:
+  - The sign-in pages show one button per entry of `GET /api/auth/oidc/providers` and link it to `/api/auth/oidc/<slug>/start?return_to=…`.
+  - New routes `/sign-in/callback` and `/admin/sign-in/callback`: post `code` to `/api/auth/oidc/exchange`, then go to `return_to`; on `sso_error` show the message on the sign-in page.
