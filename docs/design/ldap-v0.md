@@ -60,7 +60,9 @@ Git over HTTPS stays PAT-only ([PAT v0](pat-v0.md)). An LDAP user creates a PAT 
 An LDAP identity is the entry's `id_attribute` value. It is stored as text, or as `hex:<bytes>` when it is binary, as AD's `objectGUID` is. The DN is not used: it changes when an entry is renamed or moved. In order:
 
 1. **A linked entry** → its account.
-2. **An account with the entry's email** → the entry is linked to it. Unlike OIDC, git2 does not ask whether the address is verified: the admin chose this directory and trusts it. If that account is already linked to another entry, the sign-in is refused (409) for an admin to sort out.
+2. **An account with the entry's email** → the entry is linked to it. Unlike OIDC, git2 does not ask whether the address is verified: the admin chose this directory and trusts it. Two cases are refused with 409:
+   - **an admin account.** Some directories let users edit their own `mail`. Whoever set it to an admin's address would get the admin role, so admin accounts are never linked automatically. The admin keeps signing in with their password. Linking one by hand is not in v0. An entry linked before its account became admin keeps working;
+   - **an account already linked to another entry**, for an admin to sort out.
 3. **Otherwise** → a new account is created, with the `user` role and no password. The username is the entry's `username_attribute`, cleaned to the username rules, or the part of the email before `@`, with `-2`, `-3` … added if taken (the OIDC rules).
 
 A disabled account is refused in every case. One entry has one account, and one account has at most one entry.

@@ -47,6 +47,11 @@ const (
 // already linked to another directory entry.
 var errLDAPEmailInUse = errors.New("the email of your directory entry belongs to another git2 account; ask an administrator")
 
+// errLDAPAdminEmail: the entry's email belongs to an admin account, which is
+// never linked automatically. Anyone who can set their own mail attribute
+// in the directory could otherwise take the admin role over.
+var errLDAPAdminEmail = errors.New("the email of your directory entry belongs to an administrator account, which is never linked automatically; sign in with its password")
+
 // LDAPStatus tells the sign-in page whether to show the LDAP form.
 func (h *Handler) LDAPStatus(w http.ResponseWriter, r *http.Request) {
 	_, ok, err := h.ldapSettings(r.Context())
@@ -103,7 +108,7 @@ func (h *Handler) LDAPLogin(w http.ResponseWriter, r *http.Request) {
 
 	u, err := h.resolveLDAPUser(r.Context(), du)
 	switch {
-	case errors.Is(err, errLDAPEmailInUse):
+	case errors.Is(err, errLDAPEmailInUse), errors.Is(err, errLDAPAdminEmail):
 		httpx.Error(w, http.StatusConflict, err.Error())
 		return
 	case errors.As(err, &entryErr):
@@ -152,7 +157,9 @@ func (h *Handler) ldapSettings(ctx context.Context) (LDAPSettings, bool, error) 
 //  1. a linked entry: its account;
 //  2. an account with the entry's email: link the entry to it. The admin
 //     chose to trust this directory, so its addresses count as verified;
-//     an account already linked to another entry is refused;
+//     an account already linked to another entry is refused, and so is an
+//     admin account: one wrong mail attribute must not hand out the admin
+//     role;
 //  3. otherwise: create an account and link it.
 func (h *Handler) resolveLDAPUser(ctx context.Context, du DirectoryUser) (User, error) {
 	store := h.deps.LDAPStore
@@ -174,6 +181,10 @@ func (h *Handler) resolveLDAPUser(ctx context.Context, du DirectoryUser) (User, 
 	existing, err := h.deps.Users.FindByEmail(ctx, email)
 	switch {
 	case err == nil:
+		if existing.Role == RoleAdmin {
+			slog.Warn("ldap: entry email matches an admin account; not linked", "dn", du.DN, "user_id", existing.ID)
+			return User{}, errLDAPAdminEmail
+		}
 		switch err := store.LinkLDAPIdentity(ctx, du.Subject, existing.ID, du.DN); {
 		case err == nil:
 			return existing, nil

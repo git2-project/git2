@@ -513,8 +513,8 @@ paths:
         FR-23, FR-24, UC-06 A2. git2 finds the entry by `username` with its
         service account, binds as the entry with `password`, and reads the
         entry's groups. The first sign-in links the entry to the account
-        with the same email, or creates an account (role `user`, no
-        password). Every sign-in then syncs the teams mapped from the
+        with the same email (never to an admin account), or creates an
+        account (role `user`, no password). Every sign-in then syncs the teams mapped from the
         groups. The answer is the same as `/auth/login`.
 
         An unknown username, a username that matches several entries and a
@@ -557,8 +557,10 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '409':
           description: |
-            The entry's email belongs to a git2 account that is already
-            linked to another directory entry. An admin has to sort it out.
+            The entry's email belongs to a git2 account that is not linked
+            automatically: an admin account (an admin signs in with their
+            password), or an account already linked to another directory
+            entry. The message says which.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }

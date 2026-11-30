@@ -380,6 +380,31 @@ func TestLDAPRefusesAnEmailLinkedToAnotherEntry(t *testing.T) {
 	}
 }
 
+// An admin account is never linked by email: whoever can set their mail
+// attribute in the directory would get the admin role.
+func TestLDAPDoesNotLinkAnAdminAccount(t *testing.T) {
+	h := newLDAPHarness(t)
+	h.register("ada@example.com", "ada-local")
+	h.store.setRole("ada@example.com", RoleAdmin)
+	if code, body := h.ldapLogin("ada", "ada-pass"); code != http.StatusConflict || !strings.Contains(body, "administrator account") {
+		t.Fatalf("sign-in: %d %s, want 409", code, body)
+	}
+	if len(h.ldap.identities) != 0 || len(h.store.users) != 1 {
+		t.Fatalf("linked or created: identities %v, %d users", h.ldap.identities, len(h.store.users))
+	}
+	// The admin still signs in with the password.
+	h.login("ada@example.com")
+
+	// A user account with a matching email is still linked.
+	h.register("bob@example.com", "bob-local")
+	if code, body := h.ldapLogin("bob", "bob-pass"); code != http.StatusOK {
+		t.Fatalf("bob: %d %s", code, body)
+	}
+	if h.ldap.identities["uuid-bob"] != h.user("bob@example.com").ID {
+		t.Fatal("bob's account was not linked")
+	}
+}
+
 func TestLDAPPicksAFreeUsername(t *testing.T) {
 	h := newLDAPHarness(t)
 	h.register("someone@example.com", "ada")
