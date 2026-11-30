@@ -25,8 +25,11 @@ type Deps struct {
 	// list is empty and sign-in through a provider answers 404.
 	Providers OIDCSignInStore
 	OIDC      OIDCSettings
-	JWT       *authjwt.Manager
-	Redis     *redis.Client
+	// PATs backs /api/auth/tokens and lets PATs call /api/auth/me. When nil,
+	// the token routes are not mounted and /me takes sessions only.
+	PATs  PATManager
+	JWT   *authjwt.Manager
+	Redis *redis.Client
 }
 
 type Handler struct {

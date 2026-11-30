@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -38,10 +39,10 @@ var gitServices = map[string]string{
 // errRepoNotFound means the owner has no repository with that name.
 var errRepoNotFound = errors.New("repository not found")
 
-// Credentials checks a Git client's username and password.
-// *authsvc.Credentials is the real one.
+// Credentials checks a Git client's username and personal access token and
+// returns the token's scopes. *authsvc.Credentials is the real one.
 type Credentials interface {
-	Check(ctx context.Context, username, password string) (authsvc.User, error)
+	Check(ctx context.Context, username, token string) (authsvc.User, []authsvc.Scope, error)
 }
 
 // Repos finds a repository's ID from its owner and name. gitSvcRepos asks
@@ -125,7 +126,7 @@ func (h *gitHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		gitError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	user, ok := h.signIn(w, r)
+	user, scopes, ok := h.signIn(w, r)
 	if !ok {
 		return
 	}
@@ -146,45 +147,59 @@ func (h *gitHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A push, and the ref advertisement before it, needs the write scope.
+	if isPush(gp, r) && !slices.Contains(scopes, authsvc.ScopeWrite) {
+		gitError(w, http.StatusForbidden, "this personal access token is read-only: push needs a token with the write scope")
+		return
+	}
+
 	out := r.Clone(context.WithValue(r.Context(), gitUserKey{}, user.ID))
 	out.URL.Path = "/" + id.String() + ".git/" + gp.service
 	out.URL.RawPath = ""
 	h.proxy.ServeHTTP(w, out)
 }
 
-// signIn checks HTTP Basic credentials. It writes the answer itself and
-// returns false when the request must stop: 401 for missing or wrong
-// credentials, 429 when too many sign-ins failed, 503 when the user store
-// cannot answer (never 401, so the client keeps its stored credentials).
-func (h *gitHandler) signIn(w http.ResponseWriter, r *http.Request) (authsvc.User, bool) {
-	username, pass, ok := r.BasicAuth()
+// signIn checks HTTP Basic credentials: the username and a personal access
+// token as the password. It writes the answer itself and returns false when
+// the request must stop: 401 for missing or wrong credentials, 429 when too
+// many sign-ins failed, 503 when the token store cannot answer (never 401, so
+// the client keeps its stored credentials).
+func (h *gitHandler) signIn(w http.ResponseWriter, r *http.Request) (authsvc.User, []authsvc.Scope, bool) {
+	username, token, ok := r.BasicAuth()
 	if !ok || username == "" {
 		challenge(w)
-		return authsvc.User{}, false
+		return authsvc.User{}, nil, false
 	}
 	ip := clientIP(r)
 	if retry, blocked := h.deps.Limiter.Blocked(r.Context(), ip, username); blocked {
 		w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())))
 		gitError(w, http.StatusTooManyRequests, "too many failed sign-ins, try again later")
-		return authsvc.User{}, false
+		return authsvc.User{}, nil, false
 	}
-	user, err := h.deps.Creds.Check(r.Context(), username, pass)
+	user, scopes, err := h.deps.Creds.Check(r.Context(), username, token)
 	switch {
 	case errors.Is(err, authsvc.ErrBadCredentials):
 		h.deps.Limiter.Failed(r.Context(), ip, username)
 		challenge(w)
-		return authsvc.User{}, false
+		return authsvc.User{}, nil, false
 	case err != nil:
 		slog.Error("gateway: git sign-in", "request_id", requestID(r.Context()), "err", err)
 		gitError(w, http.StatusServiceUnavailable, "service unavailable, try again")
-		return authsvc.User{}, false
+		return authsvc.User{}, nil, false
 	}
-	return user, true
+	return user, scopes, true
+}
+
+// isPush reports whether the request is part of a push: git-receive-pack
+// itself or its ref advertisement.
+func isPush(gp gitPath, r *http.Request) bool {
+	return gp.service == "git-receive-pack" ||
+		(gp.service == "info/refs" && r.URL.Query().Get("service") == "git-receive-pack")
 }
 
 func challenge(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", gitChallenge)
-	gitError(w, http.StatusUnauthorized, "authentication required")
+	gitError(w, http.StatusUnauthorized, "authentication required: use your username and a personal access token as the password")
 }
 
 // gitError answers in plain text: Git clients print the body to the user.
@@ -193,7 +208,7 @@ func gitError(w http.ResponseWriter, status int, msg string) {
 }
 
 // newGitProxy is newProxy for git-svc, with three differences: the user ID
-// is added, the client's Authorization (its password) is not passed on, and
+// is added, the client's Authorization (its token) is not passed on, and
 // every write is flushed at once so a clone streams instead of buffering.
 // There is no per-request timeout: git-svc bounds each operation (2 h) and
 // each stalled read or write (5 min).
