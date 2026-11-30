@@ -8,6 +8,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 
 ### Added
 - cli: `cli/` Python package `git2cli` with the `git2` command; no arguments opens the Textual terminal UI (an empty shell for now), `git2 --version`, Pilot tests, and a `cli` CI check with ruff, pytest and a pipx install (WBS-14.2)
+- docs: repository access v0 design (`docs/design/repo-access-v0.md`): `read` / `write` / `maintain` levels from the owner, direct and team grants, `private` / `internal` visibility stored in `dash_api`, one check shared by dash-api and the gateway's Git route
 - ci: `ci` check on every pull request: gofmt, vet, build, migrations applied to a throwaway Postgres, `go test -race` with the integration tests (#20)
 - ci: `web` check: typecheck, lint, test and build of `web/` (#20)
 - ci: `migrations-check`: names, numbering, first-line comments and frozen files (`helpers/ci/check-migrations.sh`), then all migrations applied from scratch (#20)
@@ -43,8 +44,16 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - web: dash-api types generated from `contracts/dash-api/openapi.yaml` into `@git2/api` (`pnpm --filter @git2/api gen`); the `web` check fails when they are out of date (#32)
 - web: `@git2/api` client for dash-api repositories and code browsing (repositories, branches, tags, tree, blob, raw download, commits); `request()` takes an `AbortSignal` (#32)
 - dash: code browser (WBS-6.1): repository list, repository page with clone URL, branch and tag picker, directory tree with breadcrumb and last commit, file view highlighted with Shiki (binary, LFS, cut and empty files, download through `/raw`), commit history by ref and path, commit detail with its diff (#32)
+- dash-api: first routes (`dash-api/`, package `dashapi`, mounted under `/api`): `GET /api/repos/{owner}/{repo}` and code browsing (`branches`, `tags`, `tree`, `blob`, `raw`, `commits`, `commits/{sha}`) backed by git-svc's `RepositoryService`, `RefService` and `CommitService`. `Blob.language` comes from the file name, `Signature.user` from the commit email (one lookup per distinct email), `Branch.protected` is false. `/raw` refuses files over 10 MiB with 413 and is always served as a download (`attachment`, `nosniff`, `sandbox` CSP, `Cache-Control: private`) (#57)
+- dash-api: every `/repos/{owner}/{repo}` route resolves the owner and the repository and checks the caller's level first (`read` < `write` < `maintain`); a missing repository and one the caller cannot read both answer 404, faults in auth-svc, git-svc or the check answer 503, never 401. Access is behind `AccessChecker`, owner-only for now like the gateway's Git routes (#57)
+- dash-api: one mapping from git-svc's gRPC codes to HTTP statuses; git-svc refusing dash-api itself (`UNAUTHENTICATED`, `PERMISSION_DENIED`) is a 503. Each unary call to git-svc gets 25 s, so `GetTree` keeps its own 10 s for `last_commit` and a long `ListCommits` with a path does not answer 503 (#57)
+- dash-api: `GET /api/repos` (one owner's repositories the caller can read, the caller's by default, sorted by name, 50 per page; an unknown owner and one with nothing readable both give an empty list; git-svc's page token, which names the last repository of its page, is passed on only when no repository was dropped from the page), `POST /api/repos` (under the caller's own name only, else 403; git-svc's name rules answer 400, a taken name 409) and `DELETE /api/repos/{owner}/{repo}` (`maintain`, owner-only for now). A valid token for an account that is gone or disabled answers 401 (#61)
+- dash: "New repository" page (`/new`) that opens the new repository on its push instructions, and a repository Settings tab whose delete needs the name typed back (FR-26); `createRepository` and `deleteRepository` in `@git2/api` (#61)
+- ui: the top bar's "git2 Dash" / "git2 Admin" links to the plane's home page (#61)
+- config: `GIT_SVC_GRPC_ADDR` (default `localhost:9090`) and `GIT2_EXTERNAL_URL` (clone URLs; default `http://localhost:8000` outside prod, required in prod) for git2 core (#57)
 
 ### Changed
+- deps: git2-codeplane `v0.1.0` → `v0.4.0` in `go.mod`, for the code-browsing RPCs; the gateway is unchanged (#57)
 - contracts: `git.v1` and `events.v1` references pinned to git2-codeplane `v0.4.0`; `events.v1` is unchanged (#52)
 - contracts: `git.v1` reference pinned to git2-codeplane `v0.3.0`; git-svc's events are now delivered over `events.v1.EventSink` (#38)
 - auth-svc: `RequireAuth` checks revocation and the disabled marker in one Redis round trip; it still fails open on a Redis fault
@@ -54,6 +63,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - docs: Requirements Specification replaced with the shortened, reviewed text from #33: FRs reworded as "The system shall … when …", one pipeline per pushed branch or tag (FR-51, US-03, UC-21), `runner_system_failure` (FR-61), paused runners take no new jobs (FR-67), backup encryption and container scope restored (NFR-05, NFR-35) (#55)
 
 ### Fixed
+- gateway: a Git request is cut after 5 min with no byte moving either way (the contract's idle timeout), so a client that stops reading or sending no longer holds its connection and the git-svc stream open; works over HTTP/1.1 and HTTP/2 (git2-deploy#27)
 - git2 core: per-IP rate limits see the client behind the gateway: `X-Real-IP` is used only on connections from `TRUSTED_PROXY_CIDRS` (`internal/realip`), never from anyone else (git2-deploy B-02)
 - auth-svc: `password_hash` stored as `text`; email and username enforced lowercase
 - auth-svc: `GET /api/auth/me` answers 503 on a database fault instead of 404
