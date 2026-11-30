@@ -7,6 +7,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 ## [Unreleased]
 
 ### Added
+- cli: `git2cli.auth`: the credential file (`$XDG_CONFIG_HOME/git2/credentials.json`, 0600 in a 0700 directory, refused when others can read it, never the password), `login` / `logout`, and `SessionAuth`, an `httpx.Auth` that refreshes before expiry or once after a 401 and retries once, single-flight across requests, threads and processes (FR-10)
 - cli: `cli/` Python package `git2cli` with the `git2` command; no arguments opens the Textual terminal UI (an empty shell for now), `git2 --version`, Pilot tests, and a `cli` CI check with ruff, pytest and a pipx install (WBS-14.2)
 - docs: repository access v0 design (`docs/design/repo-access-v0.md`): `read` / `write` / `maintain` levels from the owner, direct and team grants, `private` / `internal` visibility stored in `dash_api`, one check shared by dash-api and the gateway's Git route
 - ci: `ci` check on every pull request: gofmt, vet, build, migrations applied to a throwaway Postgres, `go test -race` with the integration tests (#20)
