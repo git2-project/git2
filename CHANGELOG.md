@@ -56,6 +56,12 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - contracts: personal access tokens in the auth-svc OpenAPI (`/auth/tokens`, the `pat` security scheme)
 - auth-svc: SSH keys (WBS-3.2, FR-19): `GET`/`POST /api/auth/ssh-keys` and `DELETE /api/auth/ssh-keys/{key_id}`, with a session only. One OpenSSH public key per request (ed25519, ecdsa, security keys, RSA of at least 2048 bits); DSA keys, certificates, `authorized_keys` options and pasted private keys are refused with the reason. The SHA256 fingerprint is unique across the instance (409), ready for Git over SSH (WBS-5.3)
 - docs: SSH keys v0 design in `docs/design/ssh-keys-v0.md`; contracts: SSH keys in the auth-svc OpenAPI
+- auth-svc: LDAP sign-in (WBS-4.2, FR-23, UC-06 A2): `GET /api/auth/ldap` (is the form shown) and `POST /api/auth/ldap/login` with the directory username and password, answered like `/login`. The service account finds the entry, a bind as the entry checks the password (an empty password never reaches the directory), and the username is escaped in the filter. The first sign-in links the account with the entry's email or creates one; a directory that cannot be reached answers 503 and password sign-in keeps working
+- auth-svc: LDAP groups map to teams, synced at every LDAP sign-in (FR-24): added, role changed (maintainer wins) or removed; memberships an admin made are never touched
+- admin-api: LDAP settings (`GET`/`PUT`/`DELETE /api/admin/ldap`): one directory per instance, checked with a bind and a sample search before saving (UC-05 E2); the bind password is write-only and stored encrypted with `GIT2_SECRET_KEY`. Group mappings: `GET`/`POST /api/admin/ldap/group-mappings`, `DELETE …/{mapping_id}`
+- internal: `ldaptest`, a small LDAP server for tests, so the real go-ldap client is tested over a socket
+- docs: LDAP sign-in v0 design in `docs/design/ldap-v0.md`; contracts: LDAP in the auth-svc and admin-api OpenAPI
+- deps: `github.com/go-ldap/ldap/v3` v3.4.15
 
 ### Changed
 - deps: git2-codeplane `v0.1.0` → `v0.4.0` in `go.mod`, for the code-browsing RPCs; the gateway is unchanged (#57)
@@ -72,6 +78,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - auth-svc: OIDC sign-in (FR-22): `GET /api/auth/oidc/providers`, `…/{slug}/start` and `…/{slug}/callback` with state, nonce and PKCE, and `POST /api/auth/oidc/exchange`, where the web app trades a one-time code for the usual token headers. The first sign-in links an account with the same email only if the provider says it is verified, or creates one; disabled accounts are refused
 - gateway: `/api/*` accepts PATs as well as access tokens (FR-03); `cmd/gateway` shares one database pool between the token check and the Git route
 - gateway: Git over HTTPS signs in with the username and a PAT as the password (FR-27); the account password is no longer accepted. Push (`git-receive-pack` and its `info/refs`) needs the `write` scope, else 403
+- admin-api: `PUT /api/admin/teams/{team_id}/members/{user_id}` on a membership the LDAP sync made makes it the admin's; the sync leaves it alone from then on
 
 ### Fixed
 - git2 core: per-IP rate limits see the client behind the gateway: `X-Real-IP` is used only on connections from `TRUSTED_PROXY_CIDRS` (`internal/realip`), never from anyone else (git2-deploy B-02)
@@ -88,3 +95,4 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - `007_auth_oidc.sql`: `auth_svc.oidc_providers` (client secret sealed with `GIT2_SECRET_KEY`) and `auth_svc.user_identities` (provider subject → user)
 - `009_auth_personal_access_tokens.sql`: `auth_svc.personal_access_tokens` (SHA-256 of each token, scopes, expiry, last use)
 - `010_auth_ssh_keys.sql`: `auth_svc.ssh_keys` (public key, type, fingerprint unique across the instance)
+- `011_auth_ldap.sql`: `auth_svc.ldap_settings` (one row; bind password sealed with `GIT2_SECRET_KEY`), `auth_svc.ldap_identities` (entry id → user), `auth_svc.ldap_group_mappings` (group DN → team and role), and `team_members.from_ldap`

@@ -5,9 +5,10 @@ info:
   description: |
     Sign-in for both planes: accounts, the access/refresh token pair, and the
     one-time setup of the first admin, single sign-on through OIDC
-    providers, personal access tokens (PATs) and SSH keys. Design notes:
-    docs/design/identity-v0.md, docs/design/oidc-v0.md,
-    docs/design/pat-v0.md and docs/design/ssh-keys-v0.md.
+    providers, LDAP sign-in, personal access tokens (PATs) and SSH keys.
+    Design notes: docs/design/identity-v0.md, docs/design/oidc-v0.md,
+    docs/design/ldap-v0.md, docs/design/pat-v0.md and
+    docs/design/ssh-keys-v0.md.
 
     Tokens are never in response bodies. Sign-in and refresh return them in
     the `X-Access-Token` / `X-Refresh-Token` headers; send the access token as
@@ -32,6 +33,7 @@ servers:
 tags:
   - name: auth
   - name: oidc
+  - name: ldap
   - name: tokens
   - name: ssh-keys
   - name: setup
@@ -485,6 +487,92 @@ paths:
         '500': { $ref: '#/components/responses/ServerError' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /auth/ldap:
+    get:
+      tags: [ldap]
+      operationId: ldapStatus
+      summary: Whether the sign-in page shows the LDAP form
+      description: |
+        `enabled` is true when an admin has saved LDAP settings, they are
+        enabled, and `GIT2_SECRET_KEY` is set.
+      security: []
+      responses:
+        '200':
+          description: LDAP sign-in status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LdapStatus' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /auth/ldap/login:
+    post:
+      tags: [ldap]
+      operationId: ldapLogin
+      summary: Sign in with directory credentials
+      description: |
+        FR-23, FR-24, UC-06 A2. git2 finds the entry by `username` with its
+        service account, binds as the entry with `password`, and reads the
+        entry's groups. The first sign-in links the entry to the account
+        with the same email, or creates an account (role `user`, no
+        password). Every sign-in then syncs the teams mapped from the
+        groups. The answer is the same as `/auth/login`.
+
+        An unknown username, a username that matches several entries and a
+        wrong password all give the same 401. Rate limit: 20 per minute per
+        client IP.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LdapLoginRequest' }
+      responses:
+        '200':
+          description: Signed in.
+          headers:
+            X-Access-Token: { $ref: '#/components/headers/X-Access-Token' }
+            X-Refresh-Token: { $ref: '#/components/headers/X-Refresh-Token' }
+            X-Access-Expires-In: { $ref: '#/components/headers/X-Access-Expires-In' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: '`invalid credentials`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: |
+            `account is disabled` (UC-06 E3), or the directory entry cannot
+            be used: it has no valid email address or no id attribute. The
+            message says which, for the user.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: '`LDAP sign-in is not enabled`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: |
+            The entry's email belongs to a git2 account that is already
+            linked to another directory entry. An admin has to sort it out.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '503':
+          description: |
+            `sign-in provider unavailable`: the directory cannot be reached
+            or refused the service account (UC-06 E2). Password sign-in
+            still works. Also a database or Redis fault.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
   /setup/status:
     get:
       tags: [setup]
@@ -802,6 +890,22 @@ components:
       properties:
         slug: { type: string }
         display_name: { type: string }
+
+    LdapStatus:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+
+    LdapLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          description: The directory username (the `username_attribute`, `uid` by default), not the git2 username.
+        password: { type: string, minLength: 1 }
 
     SetupStatus:
       type: object

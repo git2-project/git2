@@ -17,7 +17,10 @@ const (
 	refreshLimit  = 60
 	setupLimit    = 10
 	oidcLimit     = 30
-	publicWindow  = time.Minute
+	// LDAP sign-in has the password budget: each try is a bind at the
+	// directory, which may lock the account after a few failures.
+	ldapLoginLimit = loginLimit
+	publicWindow   = time.Minute
 )
 
 // Mount registers every /auth/* and /setup/* route on r.
@@ -64,5 +67,8 @@ func (h *Handler) Mount(r chi.Router) {
 		r.With(ratelimit.ByIP(rdb, "oidc-start", oidcLimit, publicWindow)).Get("/oidc/{slug}/start", h.OIDCStart)
 		r.With(ratelimit.ByIP(rdb, "oidc-callback", oidcLimit, publicWindow)).Get("/oidc/{slug}/callback", h.OIDCCallback)
 		r.With(ratelimit.ByIP(rdb, "oidc-exchange", oidcLimit, publicWindow)).Post("/oidc/exchange", h.OIDCExchange)
+
+		r.Get("/ldap", h.LDAPStatus)
+		r.With(ratelimit.ByIP(rdb, "ldap-login", ldapLoginLimit, publicWindow)).Post("/ldap/login", h.LDAPLogin)
 	})
 }
