@@ -94,9 +94,9 @@ Migration `011_auth_ldap.sql`:
 
 `internal/ldaptest` is a small LDAP server for tests. It speaks LDAPv3 over a real socket, so the tests run the real go-ldap client: bind, search, filters, size limits and errors. Like a real directory, it accepts an empty-password bind as anonymous, and it lets only the service account search. The tests in `auth-svc/ldap_test.go` and `admin-api/ldap_test.go` cover sign-in, linking, team sync, every error, filter injection, and the settings check. `auth-svc/ldap_store_integration_test.go` runs the SQL against Postgres in CI. An end-to-end test against OpenLDAP (R-02) can join CI with the dev Compose directory.
 
-## Open for the web side (Bilge)
+## Open for the web side
 
-- **Sign-in pages (Dash and Admin).** When `GET /api/auth/ldap` says `enabled`, show a username/password form that posts to `/api/auth/ldap/login` and then works like the password form. Show the 401, 403, 409 and 503 messages as they are; they are written for users.
-- **Admin, Authentication page (UC-05).**
+- **Admin, Authentication page (UC-05), admin-web (Beste).**
   - An LDAP section: the settings form, which shows the 400 reason from the check as it is, and "remove LDAP".
   - Next to it, the group mappings: group DN, team, role.
+- **Sign-in pages (Dash and Admin).** `SignInPage` lives in the shared UI kit (`web/packages/ui`, Bilge's), so the change is agreed with Bilge first. When `GET /api/auth/ldap` says `enabled`, show a username/password form that posts to `/api/auth/ldap/login` and then works like the password form. Show the 401, 403, 409 and 503 messages as they are; they are written for users.
