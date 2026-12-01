@@ -127,6 +127,19 @@ Merge requests, list then detail:
 
 Pipeline status is possible with the draft API: the summary rides on `MergeRequest.pipeline`, stages and jobs come from `GET .../pipelines/{id}`, and `L` tails `streamJobLog`. A stand-alone pipelines screen is left out.
 
+### 4.1 UX conventions (every screen)
+
+Added 1 Dec 2026, after comparing the Changes screen with Osman's Go TUI (`osman-yahya/git2`, Bubble Tea, Fork-style). Every new screen follows these; a PR that adds a screen without them is not done.
+
+1. **One top bar.** `git2`, the repository, a branch pill, `±` changed files, `↑ ↓` ahead/behind. No second title line under it.
+2. **The focused pane is visible.** Heavy border and bold title in `$accent` (`:focus` / `:focus-within`); other panes are dim. The keys always act on the pane that looks active.
+3. **A message line above the footer.** Idle: what the highlighted item is (`app.py · modified · not staged`). After an action: the result in our words (`Staged app.py`, `Committed 1 file: ...`), gone after 4 s. Errors stay until the next action, with Git's or the server's own text.
+4. **Refuse early, in our words.** A check the TUI can make itself (nothing staged, empty summary) is said before any Git or API call, with the key that fixes it.
+5. **`?` opens help.** Textual's own `HelpPanel` (`App.action_show_help_panel`): the focused widget's help and every active key. `j`/`k` move in lists next to the arrows.
+6. **Diffs read by blocks.** Added and removed lines and hunk headers get a tinted background, not only a text color.
+7. **Destructive actions confirm and name the target** (discard, force push, withdraw approval), and a blocked action offers the way out (for example stash, switch, re-apply) instead of only an error.
+8. **Later, with more screens:** a sidebar for navigation (Changes, Branches, Repositories, Merge requests) once #47 to #49 add those screens, and the repository list as the home screen outside a clone (#48) instead of the current one-line notice.
+
 ## 5. Key bindings
 
 | Key | Action | Where |
@@ -143,7 +156,7 @@ Pipeline status is possible with the draft API: the summary rides on `MergeReque
 | `A` / `U` | Approve / withdraw approval (asks to confirm, names the MR) | MR detail |
 | `R` | Refresh | all |
 | `/` | Filter the list | lists |
-| `?` | Help screen with all bindings | all |
+| `?` | Help panel with all active keys (Textual `HelpPanel`) | all |
 | `esc` | Close modal or go back | all |
 | `ctrl+q` | Quit (Textual's default) **[A]** not re-checked in the docs | all |
 
@@ -225,5 +238,7 @@ For Beste (Identity), found while reading: how is a PAT sent on `/api/*` (same `
 ## 12. Sources
 
 - Textual docs through Context7 (`/websites/textual_textualize_io`): `App.push_screen`, `App.push_screen_wait`, `App.run_test` (https://textual.textualize.io/api/app); `BindingsMap.bind` and binding priority (https://textual.textualize.io/api/binding); the `work` decorator with `exclusive`, `thread`, `exit_on_error` (returned under https://textual.textualize.io/api/logger). The Screens, Workers and Testing guide pages were not fetched; `pilot.press` and `pilot.pause` are from memory **[A]**.
+- Textual 8.2.8 through Context7 (`/textualize/textual/v8.2.8`): CSS pseudo classes `:focus` and `:focus-within`, `border-title-style`; `App.action_show_help_panel` and `HelpPanel` read in the installed 8.2.8 source.
+- Osman's `osman-yahya/git2` README and `docs/usage.md`, and the app itself run on a demo repository (1 Dec 2026), for the conventions in section 4.1.
 - git2 `dev/main`: `contracts/auth-svc/`, `contracts/dash-api/`, `contracts/git/README.md`; Requirements Specification FR-10, FR-35, FR-83 to FR-86, NFR-22, UC-27, SC-08, section 3.3.11.
 - git2 `main`: `docs/ProjectPlan.md` D-07, WBS-14.1, WBS-14.2. git2-deploy: `docs/api/gateway.md` v0.1.

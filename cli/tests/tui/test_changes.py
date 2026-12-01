@@ -41,12 +41,12 @@ def dirty_repo(tmp_path) -> GitCliRepo:
     return GitCliRepo.discover(repo)
 
 
-async def test_opens_changes_with_repo_bar_and_files(tmp_path):
+async def test_opens_changes_with_top_bar_and_files(tmp_path):
     app = Git2App(local_repo=dirty_repo(tmp_path))
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
         assert isinstance(app.screen, ChangesScreen)
-        bar = str(app.screen.query_one("#repo-bar", Static).content)
+        bar = str(app.screen.query_one("#top-bar", Static).content)
         assert "billing-service" in bar and "main" in bar
         assert changes_of(app) == ["[ ] M app.py", "[ ] A tax.py"]
 
@@ -132,13 +132,17 @@ async def test_commit_without_a_summary_is_refused(tmp_path):
 
 async def test_git_error_is_shown_and_the_app_keeps_running(tmp_path):
     repo = dirty_repo(tmp_path)
+    hook = repo.root / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\necho 'lint failed: tax.py' >&2\nexit 1\n")
+    hook.chmod(0o755)
     app = Git2App(local_repo=repo)
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
-        await pilot.press("c", *"nothing staged", "ctrl+s")
+        await pilot.press("space", "c", *"add tax", "ctrl+s")
         await settle(app, pilot)
-        message = str(app.screen.query_one("#message", Static).content)
-        assert "no changes added to commit" in message
+        message = app.screen.query_one("#message", Static)
+        assert "lint failed: tax.py" in str(message.content)
+        assert message.has_class("error")
         assert app.is_running
 
 
