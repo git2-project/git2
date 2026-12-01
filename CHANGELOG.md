@@ -7,8 +7,9 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 ## [Unreleased]
 
 ### Added
-- cli: `cli/` Python package `git2cli` with the `git2` command; no arguments opens the Textual terminal UI (an empty shell for now), `git2 --version`, Pilot tests, and a `cli` CI check with ruff, pytest and a pipx install (WBS-14.2)
 - cli: terminal UI Changes screen, opened by `git2` inside a clone: changed files, colored diff, stage and unstage (`space`, `a`), commit with a summary (`c`, `ctrl+s`), Git's own error text on failure; Git runs behind the `LocalRepo` port, in thread workers (WBS-14.2, #46)
+- cli: `git2cli.auth`: the credential file (`$XDG_CONFIG_HOME/git2/credentials.json`, 0600 in a 0700 directory, refused when others can read it, never the password), `login` / `logout`, and `SessionAuth`, an `httpx.Auth` that refreshes before expiry or once after a 401 and retries once, single-flight across requests, threads and processes (FR-10)
+- cli: `cli/` Python package `git2cli` with the `git2` command; no arguments opens the Textual terminal UI (an empty shell for now), `git2 --version`, Pilot tests, and a `cli` CI check with ruff, pytest and a pipx install (WBS-14.2)
 - docs: repository access v0 design (`docs/design/repo-access-v0.md`): `read` / `write` / `maintain` levels from the owner, direct and team grants, `private` / `internal` visibility stored in `dash_api`, one check shared by dash-api and the gateway's Git route
 - ci: `ci` check on every pull request: gofmt, vet, build, migrations applied to a throwaway Postgres, `go test -race` with the integration tests (#20)
 - ci: `web` check: typecheck, lint, test and build of `web/` (#20)
@@ -64,6 +65,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - docs: Requirements Specification replaced with the shortened, reviewed text from #33: FRs reworded as "The system shall … when …", one pipeline per pushed branch or tag (FR-51, US-03, UC-21), `runner_system_failure` (FR-61), paused runners take no new jobs (FR-67), backup encryption and container scope restored (NFR-05, NFR-35) (#55)
 
 ### Fixed
+- gateway: a Git request is cut after 5 min with no byte moving either way (the contract's idle timeout), so a client that stops reading or sending no longer holds its connection and the git-svc stream open; works over HTTP/1.1 and HTTP/2 (git2-deploy#27)
 - git2 core: per-IP rate limits see the client behind the gateway: `X-Real-IP` is used only on connections from `TRUSTED_PROXY_CIDRS` (`internal/realip`), never from anyone else (git2-deploy B-02)
 - auth-svc: `password_hash` stored as `text`; email and username enforced lowercase
 - auth-svc: `GET /api/auth/me` answers 503 on a database fault instead of 404
