@@ -23,8 +23,7 @@ from textual.widgets import Button, Footer, HelpPanel, Input, OptionList, Static
 from textual.widgets.option_list import Option
 from textual.worker import get_current_worker
 
-from git2cli.tui.localgit import GitError
-from git2cli.tui.ports import Change, LocalRepo, RepoStatus
+from git2cli.ports import Change, GitError, LocalRepo, RepoStatus
 
 # How long a result ("Staged app.py") stays on the message line before it
 # goes back to describing the highlighted file. Errors stay until the next key.
@@ -50,6 +49,16 @@ ADDED = Style(color="green", bgcolor="#12301f")
 REMOVED = Style(color="red", bgcolor="#3a1518")
 HUNK = Style(color="cyan", bgcolor="#14283a")
 FILE_HEADER = Style(dim=True)
+FILE_HEADER_PREFIXES = (
+    "+++",
+    "---",
+    "diff ",
+    "index ",
+    "new file",
+    "deleted file",
+    "rename ",
+    "similarity ",
+)
 
 
 def _plural(count: int, word: str) -> str:
@@ -62,9 +71,15 @@ def stage_state(change: Change) -> str:
     return "partly staged" if change.staged else "not staged"
 
 
+def shown_path(change: Change) -> str:
+    """``old → new`` for a rename or copy, else the path."""
+    return f"{change.orig_path} → {change.path}" if change.orig_path else change.path
+
+
 def describe(change: Change) -> str:
     """The idle message line: ``app.py · modified · not staged``."""
-    return f"{change.path} · {KIND_WORDS.get(change.kind, change.kind)} · {stage_state(change)}"
+    kind = KIND_WORDS.get(change.kind, change.kind)
+    return f"{shown_path(change)} · {kind} · {stage_state(change)}"
 
 
 def change_label(change: Change) -> Text:
@@ -79,7 +94,7 @@ def change_label(change: Change) -> Text:
         " ",
         (kind, KIND_COLORS.get(change.kind, "")),
         " ",
-        change.path,
+        shown_path(change),
     )
 
 
@@ -87,7 +102,7 @@ def diff_text(diff: str) -> Text:
     """Colors a unified diff by the first character of each line."""
     text = Text()
     for line in diff.splitlines():
-        if line.startswith(("+++", "---", "diff ", "index ", "new file", "deleted file")):
+        if line.startswith(FILE_HEADER_PREFIXES):
             style = FILE_HEADER
         elif line.startswith("@@"):
             style = HUNK
@@ -299,14 +314,14 @@ class ChangesScreen(Screen[None]):
 
             def stage() -> str:
                 self.repo.stage([change.path])
-                return f"Staged {change.path}"
+                return f"Staged {shown_path(change)}"
 
             self.run_git(stage)
         else:
 
             def unstage() -> str:
-                self.repo.unstage([change.path])
-                return f"Unstaged {change.path}"
+                self.repo.unstage(change.paths)
+                return f"Unstaged {shown_path(change)}"
 
             self.run_git(unstage)
 
@@ -321,11 +336,11 @@ class ChangesScreen(Screen[None]):
 
             operation = stage_all
         elif self.changes:
-            staged = [change.path for change in self.changes]
+            staged = [path for change in self.changes for path in change.paths]
 
             def unstage_all() -> str:
                 self.repo.unstage(staged)
-                return f"Unstaged {_plural(len(staged), 'file')}"
+                return f"Unstaged {_plural(len(self.changes), 'file')}"
 
             operation = unstage_all
         else:

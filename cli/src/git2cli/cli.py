@@ -10,8 +10,8 @@ from typing import Annotated
 import typer
 
 from git2cli import __version__
+from git2cli.localgit import GitCliRepo
 from git2cli.tui.app import Git2App
-from git2cli.tui.localgit import GitCliRepo
 
 app = typer.Typer(no_args_is_help=False, add_completion=False)
 

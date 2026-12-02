@@ -59,10 +59,12 @@ src/git2cli/
   gitops/   local Git through GitPython (ReqSpec 3.3.11): status, stage, commit, branch, push, pull (Abdullah)
   cli/      Typer commands (Abdullah)
   tui/      Textual app, screens, widgets (Ceyda)
+  ports.py  LocalRepo, Change, RepoStatus and GitError, shared by tui/, cli/ and gitops/
+  localgit.py  GitCliRepo, a LocalRepo over the git command (stand-in until gitops)
 tests/      all tests (course rule), mirroring the package
 ```
 
-Rules: the TUI never imports httpx or GitPython directly. It calls `api`, `auth` and `gitops`, the same functions the Typer commands call, so `git2 commit` and the TUI commit cannot differ. Until WBS-14.1 exists, the TUI codes against two small `typing.Protocol` ports (`ForgeApi`, `LocalRepo`) listing only the calls it needs; Abdullah's modules then satisfy them and no second client is ever written. Ceyda writes `auth/` now (auth-svc is implemented), with Abdullah as reviewer.
+Rules: the TUI never imports httpx or GitPython directly. It calls `api`, `auth` and `gitops`, the same functions the Typer commands call, so `git2 commit` and the TUI commit cannot differ. Until WBS-14.1 exists, the TUI codes against two small `typing.Protocol` ports (`ForgeApi`, `LocalRepo`) listing only the calls it needs; Abdullah's modules then satisfy them and no second client is ever written. Every `LocalRepo` raises only `ports.GitError` (gitops wraps GitPython's `GitCommandError` in it), so a screen catches one type. `localgit.parse_status` reads `git status --porcelain=v2 -z` and is there for gitops to reuse, since GitPython has no porcelain v2 parser. Not done yet: a partly staged file shows `git diff HEAD`, staged and unstaged parts mixed; separate `--cached` and working-tree views can come later. Ceyda writes `auth/` now (auth-svc is implemented), with Abdullah as reviewer.
 
 ## 4. Screens
 

@@ -1,10 +1,12 @@
+import subprocess
+
 import pytest
 
-from git2cli.tui import localgit
-from git2cli.tui.localgit import GitCliRepo, GitError, parse_status
-from git2cli.tui.ports import Change
+from git2cli import localgit
+from git2cli.localgit import GitCliRepo, parse_status
+from git2cli.ports import Change, GitError
 
-from .gitrepo import git, make_repo
+from .tui.gitrepo import git, make_repo
 
 
 def test_discover_finds_the_top_level_from_a_subdirectory(tmp_path):
@@ -116,7 +118,7 @@ def test_parse_status_reads_branch_ahead_behind_rename_and_conflict():
     assert (status.branch, status.ahead, status.behind) == ("feat/invoice", 2, 1)
     assert status.changes == (
         Change("src/total.go", "M", staged=False, unstaged=True),
-        Change("new name.go", "R", staged=True, unstaged=False),
+        Change("new name.go", "R", staged=True, unstaged=False, orig_path="old name.go"),
         Change("both.go", "U", staged=False, unstaged=True),
         Change("notes.txt", "?", staged=False, unstaged=True),
     )
@@ -138,3 +140,35 @@ def test_a_hook_slower_than_the_timeout_becomes_a_git_error(tmp_path, monkeypatc
 
     with pytest.raises(GitError, match="took longer than 1 s"):
         repo.commit("slow hook")
+
+
+def test_a_rename_keeps_its_old_path_and_diffs_as_a_rename(tmp_path):
+    repo = GitCliRepo.discover(make_repo(tmp_path))
+    git(repo.root, "mv", "app.py", "total.py")
+    (change,) = repo.status().changes
+    assert change == Change("total.py", "R", staged=True, unstaged=False, orig_path="app.py")
+    diff = repo.diff(change)
+    assert "rename from app.py" in diff and "rename to total.py" in diff
+
+
+def test_unstaging_a_rename_unstages_both_of_its_paths(tmp_path):
+    repo = GitCliRepo.discover(make_repo(tmp_path))
+    git(repo.root, "mv", "app.py", "total.py")
+    (change,) = repo.status().changes
+    repo.unstage(change.paths)
+    assert git(repo.root, "diff", "--cached", "--name-only") == ""
+
+
+def test_git_never_reads_the_terminal_ui_stdin(tmp_path, monkeypatch):
+    # A hook that reads input would otherwise eat the user's keystrokes.
+    repo = GitCliRepo.discover(make_repo(tmp_path))
+    seen = []
+    real_run = subprocess.run
+
+    def spy(*args, **kwargs):
+        seen.append(kwargs.get("stdin"))
+        return real_run(*args, **kwargs)
+
+    monkeypatch.setattr(localgit.subprocess, "run", spy)
+    repo.status()
+    assert seen and all(stdin is subprocess.DEVNULL for stdin in seen)

@@ -14,7 +14,7 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-from git2cli.tui.ports import Change, RepoStatus
+from git2cli.ports import Change, GitError, RepoStatus
 
 # Bounds every git call: a hung hook or a huge repository must not freeze the UI.
 GIT_TIMEOUT_SECONDS = 30
@@ -22,10 +22,6 @@ GIT_TIMEOUT_SECONDS = 30
 COMMIT_TIMEOUT_SECONDS = 300
 # The diff pane is for reading, not for paging through a generated file.
 MAX_DIFF_LINES = 5000
-
-
-class GitError(Exception):
-    """A git command failed. The message is Git's own text, shown unchanged."""
 
 
 def _run(
@@ -37,6 +33,8 @@ def _run(
     try:
         result = subprocess.run(
             ["git", "-C", str(root), *args],
+            # Git and its hooks must never read the terminal the TUI is drawing on.
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             errors="replace",
@@ -74,8 +72,8 @@ def parse_status(raw: str) -> RepoStatus:
         elif entry.startswith("2 "):
             fields = entry.split(" ", 9)
             xy = fields[1]
-            next(entries)  # the original path of the rename or copy
-            changes.append(Change(fields[9], _kind(xy), xy[0] != ".", xy[1] != "."))
+            orig_path = next(entries)  # -z puts the old path in its own entry
+            changes.append(Change(fields[9], _kind(xy), xy[0] != ".", xy[1] != ".", orig_path))
         elif entry.startswith("u "):
             changes.append(Change(entry.split(" ", 10)[10], "U", False, True))
         elif entry.startswith("? "):
@@ -112,7 +110,8 @@ class GitCliRepo:
                 self.root, "diff", "--no-index", "--", os.devnull, change.path, ok_codes=(0, 1)
             )
         elif self._has_head():
-            text = _run(self.root, "diff", "HEAD", "--", change.path)
+            # -M with both paths shows a rename as one, not as a new file.
+            text = _run(self.root, "diff", "-M", "HEAD", "--", *change.paths)
         else:
             text = _run(self.root, "diff", "--cached", "--", change.path) + _run(
                 self.root, "diff", "--", change.path

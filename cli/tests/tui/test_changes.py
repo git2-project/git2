@@ -4,10 +4,10 @@ import asyncio
 
 from textual.widgets import Input, OptionList, Static
 
+from git2cli.localgit import GitCliRepo
+from git2cli.ports import Change, GitError
 from git2cli.tui.app import Git2App
 from git2cli.tui.changes import ChangesScreen
-from git2cli.tui.localgit import GitCliRepo
-from git2cli.tui.ports import Change
 
 from .gitrepo import git, make_repo
 
@@ -186,3 +186,48 @@ async def test_diff_title_shows_a_markup_like_file_name_literally(tmp_path):
         await settle(app, pilot)
         # _border_title is what Textual renders; the public getter returns a str.
         assert app.screen.query_one("#diff-pane")._border_title.plain == "[red]x"
+
+
+async def test_unstaging_a_rename_leaves_nothing_staged(tmp_path):
+    repo = GitCliRepo.discover(make_repo(tmp_path))
+    git(repo.root, "mv", "app.py", "total.py")
+    app = Git2App(local_repo=repo)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        assert changes_of(app) == ["[x] R app.py → total.py"]
+        await pilot.press("space")
+        await settle(app, pilot)
+        assert git(repo.root, "diff", "--cached", "--name-only") == ""
+        assert str(app.screen.query_one("#message", Static).content) == (
+            "Unstaged app.py → total.py"
+        )
+
+
+class FailingRepo:
+    """A LocalRepo that is not GitCliRepo: the screen must still show its errors."""
+
+    def __init__(self, inner: GitCliRepo) -> None:
+        self.inner, self.root, self.name = inner, inner.root, inner.name
+
+    def status(self):
+        return self.inner.status()
+
+    def diff(self, change):
+        return self.inner.diff(change)
+
+    def stage(self, paths):
+        raise GitError("index.lock exists")
+
+    unstage = stage
+    commit = stage
+
+
+async def test_any_local_repo_raising_the_port_error_is_shown(tmp_path):
+    app = Git2App(local_repo=FailingRepo(dirty_repo(tmp_path)))
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(app, pilot)
+        await pilot.press("space")
+        await settle(app, pilot)
+        message = app.screen.query_one("#message", Static)
+        assert str(message.content) == "index.lock exists"
+        assert message.has_class("error")

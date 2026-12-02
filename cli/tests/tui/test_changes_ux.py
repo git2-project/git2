@@ -117,7 +117,7 @@ async def test_question_mark_toggles_the_help_panel(tmp_path):
 
 
 async def test_clean_tree_says_there_is_nothing_to_commit(tmp_path):
-    from git2cli.tui.localgit import GitCliRepo
+    from git2cli.localgit import GitCliRepo
 
     from .gitrepo import make_repo
 

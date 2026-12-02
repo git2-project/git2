@@ -5,8 +5,8 @@ next TUI items (git2#45, #47 to #49)."""
 from textual.app import App, ComposeResult
 from textual.widgets import Footer, Header, Static
 
+from git2cli.ports import LocalRepo
 from git2cli.tui.changes import ChangesScreen
-from git2cli.tui.ports import LocalRepo
 
 
 class Git2App(App[None]):
