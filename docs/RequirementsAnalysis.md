@@ -1081,7 +1081,7 @@ The optional FR-29, FR-33 and FR-63 extend UC-10, UC-12 and UC-21. Each use case
 **Main success flow:**
 
 1. **Developer:** Installs with pipx and signs in with the URL and token.
-2. **Developer:** Clones, commits, branches, pushes and pulls in the terminal UI.
+2. **Developer:** Clones, commits, branches, pushes and pulls with CLI commands; the terminal UI is for reviewing merge requests.
 3. **Developer:** Opens a merge request with one command.
 
 **Alternative flows:**
