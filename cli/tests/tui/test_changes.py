@@ -4,7 +4,7 @@ import asyncio
 
 from textual.widgets import Input, OptionList, Static
 
-from git2cli.localgit import GitCliRepo
+from git2cli.gitops import GitRepo
 from git2cli.ports import Change, GitError
 from git2cli.tui.app import Git2App
 from git2cli.tui.changes import ChangesScreen
@@ -34,11 +34,11 @@ def changes_of(app: Git2App) -> list[str]:
     return [str(options.get_option_at_index(i).prompt) for i in range(options.option_count)]
 
 
-def dirty_repo(tmp_path) -> GitCliRepo:
+def dirty_repo(tmp_path) -> GitRepo:
     repo = make_repo(tmp_path)
     (repo / "app.py").write_text("total = 2\n")
     (repo / "tax.py").write_text("rate = 18\n")
-    return GitCliRepo.discover(repo)
+    return GitRepo.discover(repo)
 
 
 async def test_opens_changes_with_top_bar_and_files(tmp_path):
@@ -149,14 +149,14 @@ async def test_git_error_is_shown_and_the_app_keeps_running(tmp_path):
 async def test_file_names_are_not_read_as_markup(tmp_path):
     repo = make_repo(tmp_path)
     (repo / "[bold]x[").write_text("y\n")
-    app = Git2App(local_repo=GitCliRepo.discover(repo))
+    app = Git2App(local_repo=GitRepo.discover(repo))
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
         assert changes_of(app) == ["[ ] A [bold]x["]
 
 
 async def test_r_reloads_changes_made_outside_the_app(tmp_path):
-    repo = GitCliRepo.discover(make_repo(tmp_path))
+    repo = GitRepo.discover(make_repo(tmp_path))
     app = Git2App(local_repo=repo)
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
@@ -181,7 +181,7 @@ async def test_outside_a_repository_says_so(tmp_path):
 async def test_diff_title_shows_a_markup_like_file_name_literally(tmp_path):
     repo = make_repo(tmp_path)
     (repo / "[red]x").write_text("y\n")
-    app = Git2App(local_repo=GitCliRepo.discover(repo))
+    app = Git2App(local_repo=GitRepo.discover(repo))
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
         # _border_title is what Textual renders; the public getter returns a str.
@@ -189,7 +189,7 @@ async def test_diff_title_shows_a_markup_like_file_name_literally(tmp_path):
 
 
 async def test_unstaging_a_rename_leaves_nothing_staged(tmp_path):
-    repo = GitCliRepo.discover(make_repo(tmp_path))
+    repo = GitRepo.discover(make_repo(tmp_path))
     git(repo.root, "mv", "app.py", "total.py")
     app = Git2App(local_repo=repo)
     async with app.run_test(size=SIZE) as pilot:
@@ -204,9 +204,9 @@ async def test_unstaging_a_rename_leaves_nothing_staged(tmp_path):
 
 
 class FailingRepo:
-    """A LocalRepo that is not GitCliRepo: the screen must still show its errors."""
+    """A LocalRepo that is not GitRepo: the screen must still show its errors."""
 
-    def __init__(self, inner: GitCliRepo) -> None:
+    def __init__(self, inner: GitRepo) -> None:
         self.inner, self.root, self.name = inner, inner.root, inner.name
 
     def status(self):
