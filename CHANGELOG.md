@@ -53,6 +53,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - dash: "New repository" page (`/new`) that opens the new repository on its push instructions, and a repository Settings tab whose delete needs the name typed back (FR-26); `createRepository` and `deleteRepository` in `@git2/api` (#61)
 - ui: the top bar's "git2 Dash" / "git2 Admin" links to the plane's home page (#61)
 - config: `GIT_SVC_GRPC_ADDR` (default `localhost:9090`) and `GIT2_EXTERNAL_URL` (clone URLs; default `http://localhost:8000` outside prod, required in prod) for git2 core (#57)
+- dash-api: repository access v0 (`docs/design/repo-access-v0.md`): a user's level is the highest of owner (`maintain`), a direct grant, a team grant and `internal` visibility (`read`); a repository without a `dash_api` row is private. `Access` (`NewAccess`) replaces the owner-only rule for every `/repos/{owner}/{repo}` route and is exported for the gateway; faults answer 503 (fail closed). A new repository gets a private row; deleting one drops its row and grants. Grants and visibility are set in a later PR, so who can read what does not change yet (#76)
 
 ### Changed
 - deps: git2-codeplane `v0.1.0` → `v0.4.0` in `go.mod`, for the code-browsing RPCs; the gateway is unchanged (#57)
@@ -63,6 +64,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - contracts: dash-api `FileDiff.patch` is an empty string, not null, when only the mode or the name changed (git2-codeplane ADR 0013 review) (#32)
 - docs: Project Plan v1.1: repository creation and deletion now in D-01, D-02, T-05, T-06, WBS-5.1, WBS-6.1 and WBS-17.2; effort distribution table in Section 3 (development, testing, documentation, project management)
 - docs: Requirements Specification replaced with the shortened, reviewed text from #33: FRs reworded as "The system shall … when …", one pipeline per pushed branch or tag (FR-51, US-03, UC-21), `runner_system_failure` (FR-61), paused runners take no new jobs (FR-67), backup encryption and container scope restored (NFR-05, NFR-35) (#55)
+- dash-api: `GET /api/repos?owner=…` for another owner reads `dash_api` with the access rule in the query and pages with a token of dash-api's own (`r1.…`); git-svc's page token, which names the last repository of its page, now reaches only the owner, whose list is git-svc's unfiltered. A row git-svc no longer knows is dropped from the page and from `dash_api` (#76)
 
 ### Fixed
 - gateway: a Git request is cut after 5 min with no byte moving either way (the contract's idle timeout), so a client that stops reading or sending no longer holds its connection and the git-svc stream open; works over HTTP/1.1 and HTTP/2 (git2-deploy#27)
@@ -77,3 +79,4 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - `004_auth_roles_teams.sql`: `auth_svc.roles` (fixed list: admin, user, maintainer, member), `users.role` (default `user`), `auth_svc.teams`, `auth_svc.team_members`
 - `005_auth_setup_token.sql`: `auth_svc.setup_token`, the hash of the one-time first-admin setup token
 - `006_ci_inbox_and_attempts.sql`: job attempts in `ci_svc.jobs` (`attempt`, `retry_of`, `idempotency_key`, `triggered_by`) for ci-svc's `RetryJob`, and `ci_svc.inbox` for events delivered to ci-svc's `EventSink` (git2-runner #16, ADR 0010) (#34)
+- `012_dash_api_repo_access.sql`: `dash_api` schema, `dash_api.repositories` (git-svc's `repo_id` and `owner_id`, `lower_name`, `visibility` `private` / `internal`) and `dash_api.repository_grants` (a user or a team, `read` / `write` / `maintain`, deleted with the repository) (#76)

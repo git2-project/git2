@@ -2,7 +2,6 @@ package dashapi
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -88,116 +87,72 @@ func TestListRepositoriesEmptyHasNoToken(t *testing.T) {
 	}
 }
 
-// Another owner's repositories the caller cannot read and an unknown owner
-// both answer an empty list (FR-97).
+// bobsRepos gives bob five repositories in git-svc: two ada can read
+// through grants, one internal, one private, and one without a dash_api row
+// (private too).
+func bobsRepos(h *harness) (notes, wiki, docs, secret, norow *gitv1.Repository) {
+	notes, wiki, docs = ownedBy(h.bob.ID, "notes"), ownedBy(h.bob.ID, "Wiki"), ownedBy(h.bob.ID, "docs")
+	secret, norow = ownedBy(h.bob.ID, "secret-plans"), ownedBy(h.bob.ID, "old-project")
+	h.repos.repos = append(h.repos.repos, notes, wiki, docs, secret, norow)
+	h.store.addRow(notes, VisibilityPrivate)
+	h.store.addRow(wiki, VisibilityInternal)
+	h.store.addRow(docs, VisibilityPrivate)
+	h.store.addRow(secret, VisibilityPrivate)
+	h.store.grantUser(notes, h.ada.ID, LevelRead)
+	team := uuid.Must(uuid.NewV7())
+	h.users.joinTeam(h.ada.ID, team)
+	h.store.grantTeam(docs, team, LevelWrite)
+	// A grant to someone else gives ada nothing.
+	h.store.grantUser(secret, h.addUser("carol", "carol@example.com").ID, LevelMaintain)
+	return notes, wiki, docs, secret, norow
+}
+
+// Another owner's list comes from dash_api with the access rule in the
+// query, never from git-svc's list, and an unknown owner's is empty (FR-97).
 func TestListRepositoriesOfAnotherOwner(t *testing.T) {
-	h := newHarness(t)
-	bobs := ownedBy(h.bob.ID, "notes")
-	calls := 0
-	h.repos.list = func(req *gitv1.ListRepositoriesRequest) (*gitv1.ListRepositoriesResponse, error) {
-		calls++
-		if req.GetOwnerId() != h.bob.ID.String() {
-			t.Errorf("owner_id = %s, want bob", req.GetOwnerId())
-		}
-		return &gitv1.ListRepositoriesResponse{Repositories: []*gitv1.Repository{bobs}}, nil
-	}
-
-	for _, path := range []string{"/api/repos?owner=bob", "/api/repos?owner=nobody"} {
-		rec := h.get(path, h.adaToken)
-		wantStatus(t, rec, http.StatusOK)
-		if n := names(t, decode(t, rec)); len(n) != 0 {
-			t.Errorf("%s: repositories = %v, want none", path, n)
-		}
-	}
-	if calls != 1 {
-		t.Fatalf("ListRepositories called %d times, want 1 (not for an unknown owner)", calls)
-	}
-
-	// With read access, bob's repository is listed under bob.
-	h = newHarness(t, withAccess(levelFunc(func(_, repoID, _ uuid.UUID) (Level, error) {
-		if repoID.String() == bobs.GetId() {
-			return LevelRead, nil
-		}
-		return LevelNone, nil
-	})))
-	other := ownedBy(h.bob.ID, "secret")
-	bobs.OwnerId = h.bob.ID.String()
+	h := newHarness(t, withRealAccess())
+	bobsRepos(h)
 	h.repos.list = func(*gitv1.ListRepositoriesRequest) (*gitv1.ListRepositoriesResponse, error) {
-		return &gitv1.ListRepositoriesResponse{Repositories: []*gitv1.Repository{bobs, other}, NextPageToken: "more"}, nil
+		t.Error("ListRepositories called for another owner")
+		return nil, status.Error(codes.Internal, "unexpected")
 	}
-	rec := h.get("/api/repos?owner=bob", h.adaToken)
+
+	rec := h.get("/api/repos?owner=Bob", h.adaToken)
 	wantStatus(t, rec, http.StatusOK)
 	body := decode(t, rec)
-	if n := names(t, body); strings.Join(n, ",") != "bob/notes" {
-		t.Fatalf("repositories = %v, want bob/notes", n)
+	if n := names(t, body); strings.Join(n, ",") != "bob/docs,bob/notes,bob/Wiki" {
+		t.Fatalf("repositories = %v, want docs, notes and Wiki by lower-cased name", n)
 	}
-	// "secret" was dropped, so git-svc's token, which could name it, is not
-	// passed on and the list ends here.
-	if tok, ok := body["next_page_token"]; ok {
-		t.Fatalf("next_page_token = %v, want none after a dropped repository", tok)
+	if _, ok := body["next_page_token"]; ok {
+		t.Fatalf("next_page_token = %v on the last page", body["next_page_token"])
+	}
+	if got := body["repositories"].([]any)[0].(map[string]any)["owner"]; !jsonEqual(got, map[string]any{"id": h.bob.ID.String(), "name": "bob", "kind": "user"}) {
+		t.Fatalf("owner = %v", got)
+	}
+
+	// Someone with no grant sees only the internal one; an unknown owner
+	// answers exactly what an owner with nothing readable would.
+	dave := h.token(h.addUser("dave", "dave@example.com"))
+	if n := names(t, decode(t, h.get("/api/repos?owner=bob", dave))); strings.Join(n, ",") != "bob/Wiki" {
+		t.Fatalf("dave's list = %v, want bob/Wiki", n)
+	}
+	rec = h.get("/api/repos?owner=nobody", h.adaToken)
+	wantStatus(t, rec, http.StatusOK)
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"repositories":[]}` {
+		t.Fatalf("unknown owner = %s", got)
 	}
 }
 
-// pagingRepos answers ListRepositories like git-svc: sorted by name, a page
-// of page_size, and a token that is base64url JSON naming the last
-// repository of the page (git-svc's repo/pagetoken.go).
-func pagingRepos(t *testing.T, repos []*gitv1.Repository) func(*gitv1.ListRepositoriesRequest) (*gitv1.ListRepositoriesResponse, error) {
-	return func(req *gitv1.ListRepositoriesRequest) (*gitv1.ListRepositoriesResponse, error) {
-		var mine []*gitv1.Repository
-		for _, r := range repos {
-			if r.GetOwnerId() == req.GetOwnerId() {
-				mine = append(mine, r)
-			}
-		}
-		start := 0
-		if tok := req.GetPageToken(); tok != "" {
-			b, err := base64.RawURLEncoding.DecodeString(tok)
-			var c struct{ N string }
-			if err != nil || json.Unmarshal(b, &c) != nil {
-				return nil, status.Error(codes.InvalidArgument, "page_token is invalid")
-			}
-			for start < len(mine) && strings.ToLower(mine[start].GetName()) <= c.N {
-				start++
-			}
-		}
-		end := min(start+int(req.GetPageSize()), len(mine))
-		resp := &gitv1.ListRepositoriesResponse{Repositories: mine[start:end]}
-		if end < len(mine) {
-			last := mine[end-1]
-			b, err := json.Marshal(map[string]string{"o": last.GetOwnerId(), "n": strings.ToLower(last.GetName()), "i": last.GetId()})
-			if err != nil {
-				t.Fatal(err)
-			}
-			resp.NextPageToken = base64.RawURLEncoding.EncodeToString(b)
-		}
-		return resp, nil
-	}
-}
+// Another owner's list pages with dash-api's own token, which names only a
+// repository the caller could read.
+func TestListRepositoriesOfAnotherOwnerPages(t *testing.T) {
+	h := newHarness(t, withRealAccess())
+	bobsRepos(h)
 
-// git-svc's page tokens name the last repository of its page, so one must
-// not reach a caller who cannot read that page: another owner's list is
-// empty with no token, byte for byte the same as an unknown owner's.
-func TestListRepositoriesTokenDoesNotLeakNames(t *testing.T) {
-	h := newHarness(t)
-	h.repos.list = pagingRepos(t, []*gitv1.Repository{
-		ownedBy(h.bob.ID, "alpha"), ownedBy(h.bob.ID, "beta"), ownedBy(h.bob.ID, "secret-plans"),
-	})
-
-	bobs := h.get("/api/repos?owner=bob&page_size=1", h.adaToken)
-	wantStatus(t, bobs, http.StatusOK)
-	nobody := h.get("/api/repos?owner=nobody&page_size=1", h.adaToken)
-	if got, want := bobs.Body.String(), nobody.Body.String(); got != want {
-		t.Fatalf("bob's list = %s, unknown owner's = %s; want the same", got, want)
-	}
-	if got := strings.TrimSpace(bobs.Body.String()); got != `{"repositories":[]}` {
-		t.Fatalf("body = %s, want an empty list with no token", got)
-	}
-
-	// bob pages through his own list with the same tokens.
 	var all []string
-	path := "/api/repos?page_size=1"
+	path := "/api/repos?owner=bob&page_size=1"
 	for range 5 {
-		rec := h.get(path, h.bobToken)
+		rec := h.get(path, h.adaToken)
 		wantStatus(t, rec, http.StatusOK)
 		body := decode(t, rec)
 		all = append(all, names(t, body)...)
@@ -205,10 +160,73 @@ func TestListRepositoriesTokenDoesNotLeakNames(t *testing.T) {
 		if tok == "" {
 			break
 		}
-		path = "/api/repos?page_size=1&page_token=" + tok
+		if !strings.HasPrefix(tok, readableTokenPrefix) {
+			t.Fatalf("token %q is not dash-api's", tok)
+		}
+		after, _ := decodeReadableToken(tok)
+		if after != "docs" && after != "notes" {
+			t.Fatalf("token names %q, want a repository ada can read", after)
+		}
+		path = "/api/repos?owner=bob&page_size=1&page_token=" + tok
 	}
-	if strings.Join(all, ",") != "bob/alpha,bob/beta,bob/secret-plans" {
-		t.Fatalf("bob's pages = %v", all)
+	if strings.Join(all, ",") != "bob/docs,bob/notes,bob/Wiki" {
+		t.Fatalf("pages = %v", all)
+	}
+
+	// A git-svc token, or anything else, is refused for another owner's list.
+	gitToken := base64.RawURLEncoding.EncodeToString([]byte(`{"n":"notes"}`))
+	for _, tok := range []string{gitToken, "r1.!!!", "r1." + base64.RawURLEncoding.EncodeToString([]byte(`{"a":""}`))} {
+		wantError(t, h.get("/api/repos?owner=bob&page_token="+tok, h.adaToken), http.StatusBadRequest, "page_token is invalid")
+	}
+}
+
+// A row git-svc no longer knows, or knows under another owner, is dropped
+// from the page and from dash_api.
+func TestListRepositoriesDropsStaleRows(t *testing.T) {
+	h := newHarness(t, withRealAccess())
+	_, wiki, _, _, _ := bobsRepos(h)
+	gone := ownedBy(h.bob.ID, "gone")
+	h.store.addRow(gone, VisibilityInternal)
+	moved := ownedBy(h.bob.ID, "moved")
+	h.store.addRow(moved, VisibilityInternal)
+	movedElsewhere := ownedBy(h.ada.ID, "moved")
+	movedElsewhere.Id = moved.GetId()
+	h.repos.repos = append(h.repos.repos, movedElsewhere)
+
+	rec := h.get("/api/repos?owner=bob", h.adaToken)
+	wantStatus(t, rec, http.StatusOK)
+	if n := names(t, decode(t, rec)); strings.Join(n, ",") != "bob/docs,bob/notes,bob/Wiki" {
+		t.Fatalf("repositories = %v", n)
+	}
+	for _, r := range []*gitv1.Repository{gone, moved} {
+		if _, ok := h.store.row(uuid.MustParse(r.GetId())); ok {
+			t.Errorf("row of %s is still in dash_api", r.GetName())
+		}
+	}
+	if _, ok := h.store.row(uuid.MustParse(wiki.GetId())); !ok {
+		t.Error("a live row was dropped")
+	}
+}
+
+// The caller's own list is git-svc's, unfiltered: the owner reads every
+// repository they own, rows or not, and pages with git-svc's tokens.
+func TestListRepositoriesOwnPassesGitSvcThrough(t *testing.T) {
+	h := newHarness(t, withRealAccess())
+	_, _, _, _, norow := bobsRepos(h)
+	h.repos.list = func(req *gitv1.ListRepositoriesRequest) (*gitv1.ListRepositoriesResponse, error) {
+		if req.GetOwnerId() != h.bob.ID.String() || req.GetPageToken() != "git-svc-token" {
+			t.Errorf("request = %v", req)
+		}
+		return &gitv1.ListRepositoriesResponse{Repositories: []*gitv1.Repository{norow}, NextPageToken: "git-svc-next"}, nil
+	}
+	rec := h.get("/api/repos?page_token=git-svc-token", h.bobToken)
+	wantStatus(t, rec, http.StatusOK)
+	body := decode(t, rec)
+	if n := names(t, body); strings.Join(n, ",") != "bob/old-project" {
+		t.Fatalf("repositories = %v", n)
+	}
+	if body["next_page_token"] != "git-svc-next" {
+		t.Fatalf("next_page_token = %v", body["next_page_token"])
 	}
 }
 
@@ -235,21 +253,25 @@ func TestListRepositoriesFaults(t *testing.T) {
 		}
 		wantError(t, h.get("/api/repos", h.adaToken), http.StatusServiceUnavailable, "git service unavailable")
 	})
-	t.Run("access check", func(t *testing.T) {
-		h := newHarness(t, withAccess(levelFunc(func(uuid.UUID, uuid.UUID, uuid.UUID) (Level, error) {
-			return LevelNone, errors.New("database down")
-		})))
-		h.repos.list = func(*gitv1.ListRepositoriesRequest) (*gitv1.ListRepositoriesResponse, error) {
-			return &gitv1.ListRepositoriesResponse{Repositories: []*gitv1.Repository{h.repo}}, nil
-		}
-		wantStatus(t, h.get("/api/repos", h.adaToken), http.StatusServiceUnavailable)
+	t.Run("dash_api", func(t *testing.T) {
+		h := newHarness(t, withRealAccess())
+		bobsRepos(h)
+		h.store.setFail(errors.New("database down"))
+		wantStatus(t, h.get("/api/repos?owner=bob", h.adaToken), http.StatusServiceUnavailable)
 	})
-	t.Run("bad id from git-svc", func(t *testing.T) {
-		h := newHarness(t)
-		h.repos.list = func(*gitv1.ListRepositoriesRequest) (*gitv1.ListRepositoriesResponse, error) {
-			return &gitv1.ListRepositoriesResponse{Repositories: []*gitv1.Repository{{Id: "x", OwnerId: h.ada.ID.String()}}}, nil
+	t.Run("teams", func(t *testing.T) {
+		h := newHarness(t, withRealAccess())
+		bobsRepos(h)
+		h.users.teamsFail = errors.New("database down")
+		wantStatus(t, h.get("/api/repos?owner=bob", h.adaToken), http.StatusServiceUnavailable)
+	})
+	t.Run("git-svc lookup", func(t *testing.T) {
+		h := newHarness(t, withRealAccess())
+		bobsRepos(h)
+		h.repos.get = func(*gitv1.GetRepositoryRequest) (*gitv1.GetRepositoryResponse, error) {
+			return nil, status.Error(codes.Unavailable, "down")
 		}
-		wantStatus(t, h.get("/api/repos", h.adaToken), http.StatusServiceUnavailable)
+		wantError(t, h.get("/api/repos?owner=bob", h.adaToken), http.StatusServiceUnavailable, "git service unavailable")
 	})
 }
 
@@ -381,4 +403,84 @@ func TestDeleteRepositoryGitErrors(t *testing.T) {
 		return nil, status.Error(codes.Unavailable, "down")
 	}
 	wantError(t, h.do(http.MethodDelete, repoPath(""), h.adaToken, ""), http.StatusServiceUnavailable, "git service unavailable")
+}
+
+// A new repository gets a private dash_api row under its lower-cased name;
+// a row left by a deleted repository with that name goes, with its grants.
+func TestCreateRepositoryRecordsRow(t *testing.T) {
+	h := newHarness(t, withRealAccess())
+	stale := ownedBy(h.ada.ID, "web-shop")
+	h.store.addRow(stale, VisibilityInternal)
+	h.store.grantUser(stale, h.bob.ID, LevelWrite)
+	var created *gitv1.Repository
+	h.repos.create = func(req *gitv1.CreateRepositoryRequest) (*gitv1.CreateRepositoryResponse, error) {
+		created = ownedBy(h.ada.ID, req.GetName())
+		return &gitv1.CreateRepositoryResponse{Repository: created}, nil
+	}
+
+	wantStatus(t, h.do(http.MethodPost, "/api/repos", h.adaToken, `{"name":"Web-Shop"}`), http.StatusCreated)
+	row, ok := h.store.row(uuid.MustParse(created.GetId()))
+	if !ok {
+		t.Fatal("no dash_api row")
+	}
+	if want := (RepoRow{ID: row.ID, OwnerID: h.ada.ID, LowerName: "web-shop", Visibility: VisibilityPrivate}); row != want {
+		t.Fatalf("row = %+v, want %+v", row, want)
+	}
+	if _, ok := h.store.row(uuid.MustParse(stale.GetId())); ok {
+		t.Fatal("the stale row is still there")
+	}
+	if ra, _ := h.store.RepoAccess(t.Context(), row.ID, h.bob.ID, nil); ra.Grant != LevelNone {
+		t.Fatalf("bob's grant = %v, want none: grants of the old repository must not carry over", ra.Grant)
+	}
+}
+
+// When the row cannot be written the repository still exists, private:
+// the create succeeds and only the owner can use it.
+func TestCreateRepositoryRowFault(t *testing.T) {
+	h := newHarness(t, withRealAccess())
+	var created *gitv1.Repository
+	h.repos.create = func(req *gitv1.CreateRepositoryRequest) (*gitv1.CreateRepositoryResponse, error) {
+		created = ownedBy(h.ada.ID, req.GetName())
+		h.repos.repos = append(h.repos.repos, created)
+		return &gitv1.CreateRepositoryResponse{Repository: created}, nil
+	}
+	h.store.setFail(errors.New("database down"))
+	wantStatus(t, h.do(http.MethodPost, "/api/repos", h.adaToken, `{"name":"web-shop"}`), http.StatusCreated)
+
+	h.store.setFail(nil)
+	wantStatus(t, h.get("/api/repos/ada/web-shop", h.adaToken), http.StatusOK)
+	wantError(t, h.get("/api/repos/ada/web-shop", h.bobToken), http.StatusNotFound, msgRepoNotFound)
+}
+
+// Deleting a repository drops its row and grants, also when git-svc had
+// already deleted it.
+func TestDeleteRepositoryForgetsRow(t *testing.T) {
+	for _, code := range []codes.Code{codes.OK, codes.NotFound} {
+		t.Run(code.String(), func(t *testing.T) {
+			h := newHarness(t, withRealAccess())
+			h.store.addRow(h.repo, VisibilityInternal)
+			h.store.grantUser(h.repo, h.bob.ID, LevelWrite)
+			h.repos.del = func(*gitv1.DeleteRepositoryRequest) (*gitv1.DeleteRepositoryResponse, error) {
+				if code != codes.OK {
+					return nil, status.Error(code, "gone")
+				}
+				return &gitv1.DeleteRepositoryResponse{}, nil
+			}
+			h.do(http.MethodDelete, repoPath(""), h.adaToken, "")
+			if _, ok := h.store.row(h.repoID); ok {
+				t.Fatal("row is still there")
+			}
+		})
+	}
+
+	// git-svc refusing keeps the row.
+	h := newHarness(t, withRealAccess())
+	h.store.addRow(h.repo, VisibilityInternal)
+	h.repos.del = func(*gitv1.DeleteRepositoryRequest) (*gitv1.DeleteRepositoryResponse, error) {
+		return nil, status.Error(codes.Unavailable, "down")
+	}
+	wantStatus(t, h.do(http.MethodDelete, repoPath(""), h.adaToken, ""), http.StatusServiceUnavailable)
+	if _, ok := h.store.row(h.repoID); !ok {
+		t.Fatal("row dropped although the repository still exists")
+	}
 }

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -41,6 +42,10 @@ type memUsers struct {
 	fail error
 	// emailLookups counts FindByEmail calls.
 	emailLookups int
+	// teams are each user's team memberships, for UserTeams.
+	teams map[uuid.UUID][]authsvc.UserTeam
+	// teamsFail, when set, is returned by UserTeams only.
+	teamsFail error
 }
 
 func (s *memUsers) find(match func(authsvc.User) bool) (authsvc.User, error) {
@@ -74,10 +79,164 @@ func (s *memUsers) FindByEmail(_ context.Context, email string) (authsvc.User, e
 	return s.find(func(u authsvc.User) bool { return u.Email == email })
 }
 
-func (s *memUsers) UserTeams(context.Context, uuid.UUID) ([]authsvc.UserTeam, error) {
+func (s *memUsers) UserTeams(_ context.Context, userID uuid.UUID) ([]authsvc.UserTeam, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return nil, s.fail
+	if s.fail != nil {
+		return nil, s.fail
+	}
+	if s.teamsFail != nil {
+		return nil, s.teamsFail
+	}
+	return s.teams[userID], nil
+}
+
+// joinTeam adds the user to a team, for team grants.
+func (s *memUsers) joinTeam(userID, teamID uuid.UUID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.teams == nil {
+		s.teams = map[uuid.UUID][]authsvc.UserTeam{}
+	}
+	s.teams[userID] = append(s.teams[userID], authsvc.UserTeam{TeamID: teamID, TeamName: "team", Role: authsvc.RoleMember})
+}
+
+// --- dash_api ---
+
+// memGrant is one row of dash_api.repository_grants.
+type memGrant struct {
+	repoID, userID, teamID uuid.UUID
+	level                  Level
+}
+
+// memStore is an in-memory RepoStore with the semantics of PostgresStore;
+// store_integration_test.go checks the real one against the same rules.
+type memStore struct {
+	mu     sync.Mutex
+	rows   map[uuid.UUID]RepoRow
+	grants []memGrant
+	// fail, when set, is returned by every call to simulate a database fault.
+	fail error
+}
+
+func newMemStore() *memStore { return &memStore{rows: map[uuid.UUID]RepoRow{}} }
+
+func (s *memStore) granted(g memGrant, repoID, userID uuid.UUID, teamIDs []uuid.UUID) bool {
+	if g.repoID != repoID {
+		return false
+	}
+	if g.userID != uuid.Nil {
+		return g.userID == userID
+	}
+	return slices.Contains(teamIDs, g.teamID)
+}
+
+func (s *memStore) RepoAccess(_ context.Context, repoID, userID uuid.UUID, teamIDs []uuid.UUID) (RepoAccess, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail != nil {
+		return RepoAccess{}, s.fail
+	}
+	row, ok := s.rows[repoID]
+	if !ok {
+		return RepoAccess{Visibility: VisibilityPrivate}, nil
+	}
+	ra := RepoAccess{Visibility: row.Visibility}
+	for _, g := range s.grants {
+		if s.granted(g, repoID, userID, teamIDs) {
+			ra.Grant = max(ra.Grant, g.level)
+		}
+	}
+	return ra, nil
+}
+
+func (s *memStore) ListReadable(_ context.Context, q ReadableQuery) ([]RepoRow, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail != nil {
+		return nil, s.fail
+	}
+	var out []RepoRow
+	for _, row := range s.rows {
+		if row.OwnerID != q.OwnerID || row.LowerName <= q.After {
+			continue
+		}
+		ok := row.Visibility == VisibilityInternal
+		for _, g := range s.grants {
+			ok = ok || s.granted(g, row.ID, q.UserID, q.TeamIDs)
+		}
+		if ok {
+			out = append(out, row)
+		}
+	}
+	slices.SortFunc(out, func(a, b RepoRow) int { return strings.Compare(a.LowerName, b.LowerName) })
+	return out[:min(len(out), q.Limit)], nil
+}
+
+func (s *memStore) PutRepository(_ context.Context, row RepoRow) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail != nil {
+		return s.fail
+	}
+	for id, old := range s.rows {
+		if old.OwnerID == row.OwnerID && old.LowerName == row.LowerName && id != row.ID {
+			s.dropLocked(id)
+		}
+	}
+	if _, ok := s.rows[row.ID]; !ok {
+		s.rows[row.ID] = row
+	}
+	return nil
+}
+
+func (s *memStore) DeleteRepository(_ context.Context, repoID uuid.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail != nil {
+		return s.fail
+	}
+	s.dropLocked(repoID)
+	return nil
+}
+
+// dropLocked deletes a row and, like ON DELETE CASCADE, its grants.
+func (s *memStore) dropLocked(repoID uuid.UUID) {
+	delete(s.rows, repoID)
+	s.grants = slices.DeleteFunc(s.grants, func(g memGrant) bool { return g.repoID == repoID })
+}
+
+// addRow records a git-svc repository in dash_api.
+func (s *memStore) addRow(repo *gitv1.Repository, vis Visibility) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id, owner := uuid.MustParse(repo.GetId()), uuid.MustParse(repo.GetOwnerId())
+	s.rows[id] = RepoRow{ID: id, OwnerID: owner, LowerName: strings.ToLower(repo.GetName()), Visibility: vis}
+}
+
+func (s *memStore) grantUser(repo *gitv1.Repository, userID uuid.UUID, l Level) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.grants = append(s.grants, memGrant{repoID: uuid.MustParse(repo.GetId()), userID: userID, level: l})
+}
+
+func (s *memStore) grantTeam(repo *gitv1.Repository, teamID uuid.UUID, l Level) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.grants = append(s.grants, memGrant{repoID: uuid.MustParse(repo.GetId()), teamID: teamID, level: l})
+}
+
+func (s *memStore) row(id uuid.UUID) (RepoRow, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.rows[id]
+	return r, ok
+}
+
+func (s *memStore) setFail(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fail = err
 }
 
 func (s *memUsers) setFail(err error) {
@@ -94,6 +253,8 @@ type fakeRepos struct {
 	repos []*gitv1.Repository
 	// find, when set, replaces the lookup in repos.
 	find func(*gitv1.FindRepositoryRequest) (*gitv1.FindRepositoryResponse, error)
+	// get, when set, replaces the lookup by id in repos.
+	get func(*gitv1.GetRepositoryRequest) (*gitv1.GetRepositoryResponse, error)
 	// list, create and del answer their RPCs; an unset one answers
 	// UNIMPLEMENTED.
 	list   func(*gitv1.ListRepositoriesRequest) (*gitv1.ListRepositoriesResponse, error)
@@ -120,6 +281,20 @@ func (f *fakeRepos) DeleteRepository(ctx context.Context, req *gitv1.DeleteRepos
 		return f.UnimplementedRepositoryServiceServer.DeleteRepository(ctx, req)
 	}
 	return f.del(req)
+}
+
+func (f *fakeRepos) GetRepository(_ context.Context, req *gitv1.GetRepositoryRequest) (*gitv1.GetRepositoryResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.get != nil {
+		return f.get(req)
+	}
+	for _, r := range f.repos {
+		if r.GetId() == req.GetId() {
+			return &gitv1.GetRepositoryResponse{Repository: r}, nil
+		}
+	}
+	return nil, status.Error(codes.NotFound, "repository not found")
 }
 
 func (f *fakeRepos) FindRepository(_ context.Context, req *gitv1.FindRepositoryRequest) (*gitv1.FindRepositoryResponse, error) {
@@ -230,6 +405,7 @@ type harness struct {
 	t       *testing.T
 	router  http.Handler
 	users   *memUsers
+	store   *memStore
 	repos   *fakeRepos
 	refs    *fakeRefs
 	commits *fakeCommits
@@ -247,6 +423,12 @@ type harnessOption func(*Deps)
 // withAccess replaces the v0 owner-only rule.
 func withAccess(a AccessChecker) harnessOption { return func(d *Deps) { d.Access = a } }
 
+// withRealAccess uses Access over the harness's store and teams, as cmd/git2
+// does.
+func withRealAccess() harnessOption {
+	return func(d *Deps) { d.Access = NewAccess(d.Store, d.Teams) }
+}
+
 func newHarness(t *testing.T, opts ...harnessOption) *harness {
 	t.Helper()
 	mr := miniredis.RunT(t)
@@ -256,6 +438,7 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 	h := &harness{
 		t:       t,
 		users:   &memUsers{},
+		store:   newMemStore(),
 		repos:   &fakeRepos{},
 		refs:    &fakeRefs{},
 		commits: &fakeCommits{},
@@ -296,6 +479,7 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 	deps := Deps{
 		Users:       h.users,
 		Teams:       h.users,
+		Store:       h.store,
 		Repos:       gitv1.NewRepositoryServiceClient(conn),
 		Refs:        gitv1.NewRefServiceClient(conn),
 		Commits:     gitv1.NewCommitServiceClient(conn),
