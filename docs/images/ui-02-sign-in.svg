@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="750" viewBox="0 0 1200 750">
+<rect x="0" y="0" width="1200" height="750" rx="4" fill="#f6f7f9"/>
+<rect x="0" y="0" width="1200" height="48" rx="0" fill="#ffffff"/>
+<line x1="0" y1="48" x2="1200" y2="48" stroke="#c9ced6" stroke-width="1"/>
+<rect x="20" y="12" width="24" height="24" rx="6" fill="#2f6fde"/>
+<text x="56" y="30" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="17" font-weight="bold" fill="#1f2933" text-anchor="start" xml:space="preserve">git2 Dash</text>
+<rect x="350" y="72" width="500" height="650" rx="8" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="600.0" y="118" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="22" font-weight="bold" fill="#1f2933" text-anchor="middle" xml:space="preserve">Sign in to git2</text>
+<rect x="380" y="140" width="440" height="34" rx="4" fill="#fde8e8"/>
+<text x="392" y="162" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#b42318" text-anchor="start" xml:space="preserve">Single sign-on failed: provider unavailable.</text>
+<circle cx="328" cy="157" r="12" fill="#f28c28" stroke="#ffffff" stroke-width="2"/>
+<text x="328" y="162" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle" xml:space="preserve">1</text>
+<rect x="380" y="200" width="440" height="36" rx="4" fill="#eceef1" stroke="#c9ced6" stroke-width="1"/>
+<rect x="382" y="202" width="218.0" height="32" rx="4" fill="#ffffff"/>
+<text x="490.0" y="223" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="middle" xml:space="preserve">git2 account</text>
+<text x="710.0" y="223" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#6b7480" text-anchor="middle" xml:space="preserve">Company directory (LDAP)</text>
+<circle cx="328" cy="218" r="12" fill="#f28c28" stroke="#ffffff" stroke-width="2"/>
+<text x="328" y="223" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle" xml:space="preserve">2</text>
+<text x="380" y="272" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#6b7480" text-anchor="start" xml:space="preserve">Email</text>
+<rect x="380" y="278" width="440" height="32" rx="4" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="390" y="299.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">deniz@bank.example</text>
+<text x="380" y="334" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#6b7480" text-anchor="start" xml:space="preserve">Password</text>
+<rect x="380" y="340" width="440" height="32" rx="4" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="390" y="361.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="start" xml:space="preserve">••••••••••</text>
+<rect x="380" y="392" width="440" height="36" rx="4" fill="#2f6fde"/>
+<text x="600.0" y="415.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle" xml:space="preserve">Sign in</text>
+<circle cx="328" cy="294" r="12" fill="#f28c28" stroke="#ffffff" stroke-width="2"/>
+<text x="328" y="299" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle" xml:space="preserve">3</text>
+<line x1="380" y1="462" x2="820" y2="462" stroke="#c9ced6" stroke-width="1"/>
+<rect x="580.0" y="452" width="40" height="20" rx="0" fill="#ffffff"/>
+<text x="600.0" y="467" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="12" font-weight="normal" fill="#6b7480" text-anchor="middle" xml:space="preserve">or</text>
+<rect x="380" y="490" width="440" height="36" rx="4" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="600.0" y="513.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="middle" xml:space="preserve">Sign in with Bank SSO</text>
+<rect x="380" y="538" width="440" height="36" rx="4" fill="#ffffff" stroke="#c9ced6" stroke-width="1"/>
+<text x="600.0" y="561.0" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#1f2933" text-anchor="middle" xml:space="preserve">Sign in with Azure AD</text>
+<circle cx="328" cy="508" r="12" fill="#f28c28" stroke="#ffffff" stroke-width="2"/>
+<text x="328" y="513" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle" xml:space="preserve">4</text>
+<rect x="380" y="610" width="440" height="56" rx="6" fill="#eceef1"/>
+<text x="600.0" y="634" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#1f2933" text-anchor="middle" xml:space="preserve">No sign-up here.</text>
+<text x="600.0" y="654" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="normal" fill="#6b7480" text-anchor="middle" xml:space="preserve">Ask an administrator for an account.</text>
+<circle cx="328" cy="638" r="12" fill="#f28c28" stroke="#ffffff" stroke-width="2"/>
+<text x="328" y="643" font-family="-apple-system, BlinkMacSystemFont, &apos;Segoe UI&apos;, Helvetica, Arial, sans-serif" font-size="13" font-weight="bold" fill="#ffffff" text-anchor="middle" xml:space="preserve">5</text>
+</svg>
