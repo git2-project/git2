@@ -8,6 +8,7 @@ requires-python = ">=3.11"
 # so a major release cannot break an installed git2 without a PR here.
 dependencies = [
     "filelock>=3.16,<5",
+    "gitpython>=3.2,<4",
     "httpx>=0.28,<0.30",
     "textual>=8.2,<9",
     "typer>=0.29,<1",
