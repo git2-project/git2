@@ -21,9 +21,13 @@ info:
     `403`, so its existence does not leak. `403` means the caller can read the repository
     but not perform the action.
 
-    Repository access has three levels, `read`, `write` and `manage`; `manage` covers
-    settings and deletion. They are separate from the instance roles of identity v0: the
-    instance `admin` role does not grant repository access.
+    Repository access has three levels, `read`, `write` and `maintain`; `maintain` covers
+    visibility, access grants and deletion. A user's level is the highest of: `maintain`
+    as the owner, a direct grant, a grant to one of their teams, and `read` on an
+    `internal` repository (`docs/design/repo-access-v0.md`). They are separate from the
+    instance roles of identity v0: the instance `admin` role does not grant repository
+    access. `Repository.permission` is the caller's level, so Dash hides what would fail
+    with `403`.
 
     **Limits.** Every request times out after 30 seconds. Request bodies are at most 64 KiB.
 
@@ -52,7 +56,7 @@ security:
   - bearer: []
 tags:
   - name: Repositories
-    description: Create, list, get and delete repositories (WBS-5.1, W2).
+    description: Create, list, get, change and delete repositories, and manage who can use them (WBS-5.1, W2; repository access v0).
   - name: Code browsing
     description: Branches, tags, directories, files and commits (WBS-6.1, W2-W3).
   - name: Merge requests
@@ -73,8 +77,9 @@ paths:
       summary: List the repositories of one owner
       description: |
         Repositories of one user or organization that the caller can read, sorted by name
-        (case-insensitive). Page tokens follow that order. A list across owners and a
-        "newest first" order wait for open question 3 (repository permissions).
+        (case-insensitive): owned, granted directly or through a team, or `internal`.
+        Page tokens follow that order. A list across owners and a "newest first" order are
+        not in v0.
       parameters:
         - name: owner
           in: query
@@ -106,6 +111,8 @@ paths:
                     clone_url: https://git2.example.com/ada/billing-service.git
                     created_at: "2026-10-20T09:12:00Z"
                     updated_at: "2026-10-20T09:12:00Z"
+                    visibility: internal
+                    permission: maintain
                   - id: 7a1c9d2f-4e3b-4a6c-8d9e-2f3a4b5c6d7e
                     owner: { id: 497f6eca-6276-4993-bfeb-53cbbbba6f08, name: ada, kind: user }
                     name: web-shop
@@ -115,6 +122,8 @@ paths:
                     clone_url: https://git2.example.com/ada/web-shop.git
                     created_at: "2026-10-20T09:12:00Z"
                     updated_at: "2026-10-20T09:12:00Z"
+                    visibility: internal
+                    permission: maintain
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -167,7 +176,36 @@ paths:
                 clone_url: https://git2.example.com/ada/billing-service.git
                 created_at: "2026-10-20T09:12:00Z"
                 updated_at: "2026-10-20T09:12:00Z"
+                visibility: internal
+                permission: write
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    patch:
+      tags: [Repositories]
+      operationId: updateRepository
+      summary: Change a repository's settings
+      description: |
+        Needs `maintain`. Only `visibility` can change in v0. The description and the
+        default branch are git-svc's, and `git.v1` has no `UpdateRepository` yet; they join
+        this request when it does. A missing field is left as it is, so `{}` returns the
+        repository unchanged. Making a repository `private` takes `read` away from everyone
+        who had it only through `internal`, on their next request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateRepositoryRequest" }
+            example: { visibility: internal }
+      responses:
+        "200":
+          description: The repository after the change.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Repository" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/Unavailable" }
     delete:
@@ -175,13 +213,161 @@ paths:
       operationId: deleteRepository
       summary: Delete a repository and its Git data
       description: |
-        Needs `manage` access to the repository (see open question 3). The instance
-        `admin` role from identity v0 does not grant it. Cannot be undone.
+        Needs `maintain`. The instance `admin` role from identity v0 does not grant it.
+        Dash asks for the name to be typed back first (FR-26). Cannot be undone; the
+        repository's grants are deleted with it.
       responses:
         "204": { description: Deleted. }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /repos/{owner}/{repo}/access:
+    parameters:
+      - $ref: "#/components/parameters/Owner"
+      - $ref: "#/components/parameters/Repo"
+    get:
+      tags: [Repositories]
+      operationId: getRepositoryAccess
+      summary: Who can use a repository
+      description: |
+        Needs `read`. The owner (always `maintain`), the visibility, and the grants to users
+        and teams, each sorted by name. Not paged. Grants to a user or team that no longer
+        exists are left out. A user's effective level is the highest of their own grant,
+        their teams' grants and the visibility.
+      responses:
+        "200":
+          description: The repository's access.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RepositoryAccess" }
+              example:
+                owner: { id: 497f6eca-6276-4993-bfeb-53cbbbba6f08, username: ada }
+                visibility: private
+                users:
+                  - user: { id: 0b9f2c1d-7e4a-4c3b-9a8d-5e6f7a8b9c0d, username: bob }
+                    level: write
+                teams:
+                  - team: { id: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f, name: platform }
+                    level: read
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /repos/{owner}/{repo}/access/users/{username}:
+    parameters:
+      - $ref: "#/components/parameters/Owner"
+      - $ref: "#/components/parameters/Repo"
+      - $ref: "#/components/parameters/Username"
+    put:
+      tags: [Repositories]
+      operationId: putUserGrant
+      summary: Give a user a level on a repository
+      description: |
+        Needs `maintain`. Adds the grant (`201`) or changes its level (`200`), so repeating
+        it is safe. The owner already has `maintain` and cannot be given a grant (`400`).
+        A disabled user can be given one; it counts again once they are enabled.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PutGrantRequest" }
+      responses:
+        "200":
+          description: The grant's level was changed (or was already this one).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserGrant" }
+        "201":
+          description: The grant was added.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserGrant" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: No such repository (or the caller cannot read it), or no such user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "user not found" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    delete:
+      tags: [Repositories]
+      operationId: deleteUserGrant
+      summary: Remove a user's grant
+      description: |
+        Needs `maintain`. The user keeps whatever their teams or the visibility give them.
+        The owner's `maintain` does not come from a grant and cannot be removed (`400`). A
+        maintainer may remove their own grant.
+      responses:
+        "204": { description: Removed. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: No such repository (or the caller cannot read it), no such user, or the user has no grant.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "grant not found" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /repos/{owner}/{repo}/access/teams/{team_id}:
+    parameters:
+      - $ref: "#/components/parameters/Owner"
+      - $ref: "#/components/parameters/Repo"
+      - $ref: "#/components/parameters/TeamID"
+    put:
+      tags: [Repositories]
+      operationId: putTeamGrant
+      summary: Give a team a level on a repository
+      description: |
+        Needs `maintain`. Every member of the team gets the level, whatever their team role.
+        Adds the grant (`201`) or changes its level (`200`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PutGrantRequest" }
+      responses:
+        "200":
+          description: The grant's level was changed (or was already this one).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamGrant" }
+        "201":
+          description: The grant was added.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamGrant" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: No such repository (or the caller cannot read it), or no such team.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "team not found" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    delete:
+      tags: [Repositories]
+      operationId: deleteTeamGrant
+      summary: Remove a team's grant
+      description: Needs `maintain`. Works for a team that has since been deleted too.
+      responses:
+        "204": { description: Removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: No such repository (or the caller cannot read it), or the team has no grant.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "grant not found" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   # --------------------------------------------------------------- Code browsing
@@ -1122,6 +1308,18 @@ components:
       required: true
       description: File relative to the repository root, without leading slash.
       schema: { type: string, minLength: 1, maxLength: 4096 }
+    Username:
+      name: username
+      in: path
+      required: true
+      description: A git2 username; matched case-insensitively.
+      schema: { type: string, minLength: 1, maxLength: 39 }
+    TeamID:
+      name: team_id
+      in: path
+      required: true
+      description: The team's ID from admin-api. Teams are addressed by ID because their names can change.
+      schema: { type: string, format: uuid }
     PageSize:
       name: page_size
       in: query
@@ -1152,7 +1350,7 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
-          example: { error: "manage access to the repository is required" }
+          example: { error: "maintain access to the repository is required" }
     Unavailable:
       description: |
         dash-api or a service behind it (git-svc, ci-svc, auth-svc, the database) failed or
@@ -1209,9 +1407,21 @@ components:
         id: { type: string, format: uuid }
         username: { $ref: "#/components/schemas/OwnerName" }
 
+    Visibility:
+      type: string
+      enum: [private, internal]
+      description: |
+        Who can read the repository besides its owner and grants: nobody (`private`) or
+        every signed-in user (`internal`). `public` (readable signed out) is not in v0.
+
+    Level:
+      type: string
+      enum: [read, write, maintain]
+      description: A repository access level; each includes the ones before it.
+
     Repository:
       type: object
-      required: [id, owner, name, full_name, default_branch, description, clone_url, created_at, updated_at]
+      required: [id, owner, name, full_name, default_branch, description, clone_url, created_at, updated_at, visibility, permission]
       properties:
         id: { type: string, description: git-svc repository ID. }
         owner: { $ref: "#/components/schemas/Owner" }
@@ -1221,7 +1431,14 @@ components:
         default_branch: { type: string, example: main }
         clone_url: { type: string, format: uri, example: "https://git2.example.com/ada/billing-service.git" }
         created_at: { type: string, format: date-time }
-        updated_at: { type: string, format: date-time, description: Metadata changes only; pushes do not change it. }
+        updated_at:
+          type: string
+          format: date-time
+          description: git-svc's metadata changes only; pushes and visibility changes do not change it.
+        visibility: { $ref: "#/components/schemas/Visibility" }
+        permission:
+          allOf: [{ $ref: "#/components/schemas/Level" }]
+          description: The caller's level on this repository; at least `read`, since otherwise it is not shown.
 
     CreateRepositoryRequest:
       type: object
@@ -1234,6 +1451,60 @@ components:
         name: { $ref: "#/components/schemas/RepoName" }
         description: { type: string, maxLength: 2000, default: "" }
         default_branch: { type: string, maxLength: 255, default: main }
+        visibility:
+          allOf: [{ $ref: "#/components/schemas/Visibility" }]
+          default: private
+
+    UpdateRepositoryRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        visibility: { $ref: "#/components/schemas/Visibility" }
+
+    TeamRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: platform }
+
+    UserGrant:
+      type: object
+      required: [user, level]
+      properties:
+        user: { $ref: "#/components/schemas/UserRef" }
+        level: { $ref: "#/components/schemas/Level" }
+
+    TeamGrant:
+      type: object
+      required: [team, level]
+      properties:
+        team: { $ref: "#/components/schemas/TeamRef" }
+        level: { $ref: "#/components/schemas/Level" }
+
+    RepositoryAccess:
+      type: object
+      required: [owner, visibility, users, teams]
+      properties:
+        owner:
+          allOf: [{ $ref: "#/components/schemas/UserRef" }]
+          description: Has `maintain`, which no grant can change.
+        visibility: { $ref: "#/components/schemas/Visibility" }
+        users:
+          type: array
+          description: Sorted by username.
+          items: { $ref: "#/components/schemas/UserGrant" }
+        teams:
+          type: array
+          description: Sorted by name (case-insensitive).
+          items: { $ref: "#/components/schemas/TeamGrant" }
+
+    PutGrantRequest:
+      type: object
+      required: [level]
+      additionalProperties: false
+      properties:
+        level: { $ref: "#/components/schemas/Level" }
 
     Branch:
       type: object

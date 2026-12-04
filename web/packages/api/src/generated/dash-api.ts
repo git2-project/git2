@@ -14,8 +14,9 @@ export interface paths {
         /**
          * List the repositories of one owner
          * @description Repositories of one user or organization that the caller can read, sorted by name
-         *     (case-insensitive). Page tokens follow that order. A list across owners and a
-         *     "newest first" order wait for open question 3 (repository permissions).
+         *     (case-insensitive): owned, granted directly or through a team, or `internal`.
+         *     Page tokens follow that order. A list across owners and a "newest first" order are
+         *     not in v0.
          */
         get: operations["listRepositories"];
         put?: never;
@@ -44,10 +45,111 @@ export interface paths {
         post?: never;
         /**
          * Delete a repository and its Git data
-         * @description Needs `manage` access to the repository (see open question 3). The instance
-         *     `admin` role from identity v0 does not grant it. Cannot be undone.
+         * @description Needs `maintain`. The instance `admin` role from identity v0 does not grant it.
+         *     Dash asks for the name to be typed back first (FR-26). Cannot be undone; the
+         *     repository's grants are deleted with it.
          */
         delete: operations["deleteRepository"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a repository's settings
+         * @description Needs `maintain`. Only `visibility` can change in v0. The description and the
+         *     default branch are git-svc's, and `git.v1` has no `UpdateRepository` yet; they join
+         *     this request when it does. A missing field is left as it is, so `{}` returns the
+         *     repository unchanged. Making a repository `private` takes `read` away from everyone
+         *     who had it only through `internal`, on their next request.
+         */
+        patch: operations["updateRepository"];
+        trace?: never;
+    };
+    "/repos/{owner}/{repo}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Who can use a repository
+         * @description Needs `read`. The owner (always `maintain`), the visibility, and the grants to users
+         *     and teams, each sorted by name. Not paged. Grants to a user or team that no longer
+         *     exists are left out. A user's effective level is the highest of their own grant,
+         *     their teams' grants and the visibility.
+         */
+        get: operations["getRepositoryAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{repo}/access/users/{username}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description A git2 username; matched case-insensitively. */
+                username: components["parameters"]["Username"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give a user a level on a repository
+         * @description Needs `maintain`. Adds the grant (`201`) or changes its level (`200`), so repeating
+         *     it is safe. The owner already has `maintain` and cannot be given a grant (`400`).
+         *     A disabled user can be given one; it counts again once they are enabled.
+         */
+        put: operations["putUserGrant"];
+        post?: never;
+        /**
+         * Remove a user's grant
+         * @description Needs `maintain`. The user keeps whatever their teams or the visibility give them.
+         *     The owner's `maintain` does not come from a grant and cannot be removed (`400`). A
+         *     maintainer may remove their own grant.
+         */
+        delete: operations["deleteUserGrant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{repo}/access/teams/{team_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description The team's ID from admin-api. Teams are addressed by ID because their names can change. */
+                team_id: components["parameters"]["TeamID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give a team a level on a repository
+         * @description Needs `maintain`. Every member of the team gets the level, whatever their team role.
+         *     Adds the grant (`201`) or changes its level (`200`).
+         */
+        put: operations["putTeamGrant"];
+        post?: never;
+        /**
+         * Remove a team's grant
+         * @description Needs `maintain`. Works for a team that has since been deleted too.
+         */
+        delete: operations["deleteTeamGrant"];
         options?: never;
         head?: never;
         patch?: never;
@@ -677,6 +779,17 @@ export interface components {
             id: string;
             username: components["schemas"]["OwnerName"];
         };
+        /**
+         * @description Who can read the repository besides its owner and grants: nobody (`private`) or
+         *     every signed-in user (`internal`). `public` (readable signed out) is not in v0.
+         * @enum {string}
+         */
+        Visibility: "private" | "internal";
+        /**
+         * @description A repository access level; each includes the ones before it.
+         * @enum {string}
+         */
+        Level: "read" | "write" | "maintain";
         Repository: {
             /** @description git-svc repository ID. */
             id: string;
@@ -696,9 +809,12 @@ export interface components {
             created_at: string;
             /**
              * Format: date-time
-             * @description Metadata changes only; pushes do not change it.
+             * @description git-svc's metadata changes only; pushes and visibility changes do not change it.
              */
             updated_at: string;
+            visibility: components["schemas"]["Visibility"];
+            /** @description The caller's level on this repository; at least `read`, since otherwise it is not shown. */
+            permission: components["schemas"]["Level"];
         };
         CreateRepositoryRequest: {
             /** @description Defaults to the caller. An organization needs create rights in it. */
@@ -708,6 +824,37 @@ export interface components {
             description: string;
             /** @default main */
             default_branch: string;
+            /** @default private */
+            visibility: components["schemas"]["Visibility"];
+        };
+        UpdateRepositoryRequest: {
+            visibility?: components["schemas"]["Visibility"];
+        };
+        TeamRef: {
+            /** Format: uuid */
+            id: string;
+            /** @example platform */
+            name: string;
+        };
+        UserGrant: {
+            user: components["schemas"]["UserRef"];
+            level: components["schemas"]["Level"];
+        };
+        TeamGrant: {
+            team: components["schemas"]["TeamRef"];
+            level: components["schemas"]["Level"];
+        };
+        RepositoryAccess: {
+            /** @description Has `maintain`, which no grant can change. */
+            owner: components["schemas"]["UserRef"];
+            visibility: components["schemas"]["Visibility"];
+            /** @description Sorted by username. */
+            users: components["schemas"]["UserGrant"][];
+            /** @description Sorted by name (case-insensitive). */
+            teams: components["schemas"]["TeamGrant"][];
+        };
+        PutGrantRequest: {
+            level: components["schemas"]["Level"];
         };
         Branch: {
             /** @example main */
@@ -988,7 +1135,7 @@ export interface components {
             content: {
                 /**
                  * @example {
-                 *       "error": "manage access to the repository is required"
+                 *       "error": "maintain access to the repository is required"
                  *     }
                  */
                 "application/json": components["schemas"]["Error"];
@@ -1044,6 +1191,10 @@ export interface components {
         DirPath: string;
         /** @description File relative to the repository root, without leading slash. */
         FilePath: string;
+        /** @description A git2 username; matched case-insensitively. */
+        Username: string;
+        /** @description The team's ID from admin-api. Teams are addressed by ID because their names can change. */
+        TeamID: string;
         PageSize: number;
         /** @description `next_page_token` of the previous page. Opaque. */
         PageToken: string;
@@ -1091,7 +1242,9 @@ export interface operations {
                      *           "default_branch": "main",
                      *           "clone_url": "https://git2.example.com/ada/billing-service.git",
                      *           "created_at": "2026-10-20T09:12:00Z",
-                     *           "updated_at": "2026-10-20T09:12:00Z"
+                     *           "updated_at": "2026-10-20T09:12:00Z",
+                     *           "visibility": "internal",
+                     *           "permission": "maintain"
                      *         },
                      *         {
                      *           "id": "7a1c9d2f-4e3b-4a6c-8d9e-2f3a4b5c6d7e",
@@ -1106,7 +1259,9 @@ export interface operations {
                      *           "default_branch": "main",
                      *           "clone_url": "https://git2.example.com/ada/web-shop.git",
                      *           "created_at": "2026-10-20T09:12:00Z",
-                     *           "updated_at": "2026-10-20T09:12:00Z"
+                     *           "updated_at": "2026-10-20T09:12:00Z",
+                     *           "visibility": "internal",
+                     *           "permission": "maintain"
                      *         }
                      *       ]
                      *     }
@@ -1192,7 +1347,9 @@ export interface operations {
                      *       "default_branch": "main",
                      *       "clone_url": "https://git2.example.com/ada/billing-service.git",
                      *       "created_at": "2026-10-20T09:12:00Z",
-                     *       "updated_at": "2026-10-20T09:12:00Z"
+                     *       "updated_at": "2026-10-20T09:12:00Z",
+                     *       "visibility": "internal",
+                     *       "permission": "write"
                      *     }
                      */
                     "application/json": components["schemas"]["Repository"];
@@ -1226,6 +1383,295 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updateRepository: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "visibility": "internal"
+                 *     }
+                 */
+                "application/json": components["schemas"]["UpdateRepositoryRequest"];
+            };
+        };
+        responses: {
+            /** @description The repository after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Repository"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getRepositoryAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The repository's access. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "owner": {
+                     *         "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+                     *         "username": "ada"
+                     *       },
+                     *       "visibility": "private",
+                     *       "users": [
+                     *         {
+                     *           "user": {
+                     *             "id": "0b9f2c1d-7e4a-4c3b-9a8d-5e6f7a8b9c0d",
+                     *             "username": "bob"
+                     *           },
+                     *           "level": "write"
+                     *         }
+                     *       ],
+                     *       "teams": [
+                     *         {
+                     *           "team": {
+                     *             "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+                     *             "name": "platform"
+                     *           },
+                     *           "level": "read"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RepositoryAccess"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    putUserGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description A git2 username; matched case-insensitively. */
+                username: components["parameters"]["Username"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutGrantRequest"];
+            };
+        };
+        responses: {
+            /** @description The grant's level was changed (or was already this one). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserGrant"];
+                };
+            };
+            /** @description The grant was added. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserGrant"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such repository (or the caller cannot read it), or no such user. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "user not found"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    deleteUserGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description A git2 username; matched case-insensitively. */
+                username: components["parameters"]["Username"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such repository (or the caller cannot read it), no such user, or the user has no grant. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "grant not found"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    putTeamGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description The team's ID from admin-api. Teams are addressed by ID because their names can change. */
+                team_id: components["parameters"]["TeamID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutGrantRequest"];
+            };
+        };
+        responses: {
+            /** @description The grant's level was changed (or was already this one). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamGrant"];
+                };
+            };
+            /** @description The grant was added. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamGrant"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such repository (or the caller cannot read it), or no such team. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "team not found"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    deleteTeamGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description The team's ID from admin-api. Teams are addressed by ID because their names can change. */
+                team_id: components["parameters"]["TeamID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such repository (or the caller cannot read it), or the team has no grant. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "grant not found"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };

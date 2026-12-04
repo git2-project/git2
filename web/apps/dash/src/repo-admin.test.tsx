@@ -20,6 +20,8 @@ const repository: Repository = {
   clone_url: "https://git2.example.com/ada/billing.git",
   created_at: when,
   updated_at: when,
+  visibility: "private",
+  permission: "maintain",
 };
 
 function json(body: unknown, status = 200) {

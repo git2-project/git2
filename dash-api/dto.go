@@ -28,6 +28,9 @@ type repositoryJSON struct {
 	CloneURL      string    `json:"clone_url"`
 	CreatedAt     time.Time `json:"created_at"`
 	UpdatedAt     time.Time `json:"updated_at"`
+	Visibility    string    `json:"visibility"`
+	// Permission is the caller's level, at least read.
+	Permission string `json:"permission"`
 }
 
 type userRefJSON struct {
@@ -129,7 +132,9 @@ type blobJSON struct {
 
 // --- conversions from git.v1 ---
 
-func toRepository(repo *gitv1.Repository, owner ownerJSON, externalURL string) repositoryJSON {
+// toRepository converts a git-svc repository; visibility comes from dash_api
+// and level is the caller's.
+func toRepository(repo *gitv1.Repository, owner ownerJSON, externalURL string, vis Visibility, level Level) repositoryJSON {
 	return repositoryJSON{
 		ID:            repo.GetId(),
 		Owner:         owner,
@@ -140,6 +145,8 @@ func toRepository(repo *gitv1.Repository, owner ownerJSON, externalURL string) r
 		CloneURL:      externalURL + "/" + owner.Name + "/" + repo.GetName() + ".git",
 		CreatedAt:     toTime(repo.GetCreatedAt()),
 		UpdatedAt:     toTime(repo.GetUpdatedAt()),
+		Visibility:    string(vis),
+		Permission:    level.String(),
 	}
 }
 

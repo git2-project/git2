@@ -31,6 +31,20 @@ func (l Level) String() string {
 	}
 }
 
+// ParseLevel reads a level of the contract and of repository_grants.level;
+// "none" is not one.
+func ParseLevel(s string) (Level, bool) {
+	switch s {
+	case "read":
+		return LevelRead, true
+	case "write":
+		return LevelWrite, true
+	case "maintain":
+		return LevelMaintain, true
+	}
+	return LevelNone, false
+}
+
 // AccessChecker returns a user's level on a repository. ownerID is the
 // repository's owner as git-svc reports it. An error means the level could
 // not be decided; callers answer 503 and never let the request through.
@@ -74,11 +88,7 @@ func (a *Access) Level(ctx context.Context, userID, repoID, ownerID uuid.UUID) (
 	if err != nil {
 		return LevelNone, err
 	}
-	level := ra.Grant
-	if ra.Visibility == VisibilityInternal {
-		level = max(level, LevelRead)
-	}
-	return level, nil
+	return ra.Level(), nil
 }
 
 // teamIDs lists the teams whose grants apply to the user. Grants of a team

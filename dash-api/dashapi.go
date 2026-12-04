@@ -31,14 +31,23 @@ type UserDirectory interface {
 	FindByEmail(ctx context.Context, email string) (authsvc.User, error)
 }
 
-// TeamReader lists a user's teams in auth-svc, for team grants.
+// TeamReader lists a user's teams in auth-svc, for team grants. It is all
+// Access needs, so the gateway can pass the same.
 type TeamReader interface {
 	UserTeams(ctx context.Context, userID uuid.UUID) ([]authsvc.UserTeam, error)
 }
 
+// TeamDirectory adds the lookup by id that team grants are managed with.
+// *authsvc.PostgresStore is the real one.
+type TeamDirectory interface {
+	TeamReader
+	// FindTeam returns authsvc.ErrTeamNotFound for an unknown team.
+	FindTeam(ctx context.Context, id uuid.UUID) (authsvc.Team, error)
+}
+
 type Deps struct {
 	Users UserDirectory
-	Teams TeamReader
+	Teams TeamDirectory
 
 	// git-svc's clients (git.v1). BundleService is left out on purpose:
 	// only backup-svc may call it.
@@ -91,10 +100,17 @@ func (h *Handler) Mount(r chi.Router) {
 		// level first (resolveRepo); each route then names the level it needs.
 		r.Route("/repos/{owner}/{repo}", func(r chi.Router) {
 			r.Use(h.resolveRepo)
-			read := requireLevel(LevelRead)
+			read, maintain := requireLevel(LevelRead), requireLevel(LevelMaintain)
 
 			r.With(read).Get("/", h.getRepository)
-			r.With(requireLevel(LevelMaintain)).Delete("/", h.deleteRepository)
+			r.With(maintain).Patch("/", h.updateRepository)
+			r.With(maintain).Delete("/", h.deleteRepository)
+
+			r.With(read).Get("/access", h.getAccess)
+			r.With(maintain).Put("/access/users/{username}", h.putUserGrant)
+			r.With(maintain).Delete("/access/users/{username}", h.deleteUserGrant)
+			r.With(maintain).Put("/access/teams/{team_id}", h.putTeamGrant)
+			r.With(maintain).Delete("/access/teams/{team_id}", h.deleteTeamGrant)
 
 			r.With(read).Get("/branches", h.listBranches)
 			r.With(read).Get("/tags", h.listTags)
