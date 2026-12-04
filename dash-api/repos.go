@@ -2,12 +2,14 @@ package dashapi
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
 	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
 	authsvc "github.com/git2-project/git2/auth-svc"
 	"github.com/git2-project/git2/internal/httpx"
+	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -43,15 +45,12 @@ type repositoryPageJSON struct {
 // listRepositories answers GET /repos: one owner's repositories that the
 // caller can read, sorted by name (FR-97). The owner defaults to the caller.
 //
-// Repositories the caller cannot read are dropped from git-svc's page. Its
-// next_page_token is passed on only when nothing was dropped: git-svc's
-// tokens are not encrypted and hold the lower-cased name of the last
-// repository on its page, so forwarding one after a drop would hand out
-// unreadable names one page at a time. When something was dropped the list
-// ends there. Under the owner-only rule that is exact: the caller's own list
-// pages normally, and another owner's list is empty with no token, the same
-// as an unknown owner's. A list of dash-api's own over the readable
-// repositories, with its own cursor, replaces this with repository access.
+// The caller's own list comes from git-svc as it is: the owner can read
+// every repository they own, so nothing is dropped, and git-svc's page token
+// may go to them. Another owner's list comes from dash_api, with the access
+// rule in the query and a page token of dash-api's own (listReadable).
+// git-svc's tokens are not encrypted and name the last repository of their
+// page, so one never reaches a caller for a list that was filtered.
 func (h *Handler) listRepositories(w http.ResponseWriter, r *http.Request) {
 	size, ok := pageSize(w, r)
 	if !ok {
@@ -65,24 +64,23 @@ func (h *Handler) listRepositories(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	owner := me
 	if name = strings.ToLower(name); name != "" && name != me.Username {
-		var err error
-		owner, err = h.deps.Users.FindByUsername(r.Context(), name)
+		owner, err := h.deps.Users.FindByUsername(r.Context(), name)
 		switch {
 		case errors.Is(err, authsvc.ErrNotFound):
 			httpx.JSON(w, http.StatusOK, repositoryPageJSON{Repositories: []repositoryJSON{}})
-			return
 		case err != nil:
 			writeUnavailable(w, r, "find owner", err)
-			return
+		default:
+			h.listReadable(w, r, me, owner, size)
 		}
+		return
 	}
 
 	ctx, cancel := rpcContext(r)
 	defer cancel()
 	resp, err := h.deps.Repos.ListRepositories(ctx, &gitv1.ListRepositoriesRequest{
-		OwnerId:   owner.ID.String(),
+		OwnerId:   me.ID.String(),
 		PageSize:  size,
 		PageToken: r.URL.Query().Get("page_token"),
 	})
@@ -90,28 +88,9 @@ func (h *Handler) listRepositories(w http.ResponseWriter, r *http.Request) {
 		writeGitError(w, r, err)
 		return
 	}
-
-	page := repositoryPageJSON{Repositories: []repositoryJSON{}}
-	dropped := false
+	page := repositoryPageJSON{Repositories: []repositoryJSON{}, NextPageToken: resp.GetNextPageToken()}
 	for _, repo := range resp.GetRepositories() {
-		id, ownerID, err := repoIDs(repo)
-		if err != nil {
-			writeUnavailable(w, r, "list repositories", err)
-			return
-		}
-		level, err := h.access.Level(r.Context(), me.ID, id, ownerID)
-		if err != nil {
-			writeUnavailable(w, r, "check repository access", err)
-			return
-		}
-		if level < LevelRead {
-			dropped = true
-			continue
-		}
-		page.Repositories = append(page.Repositories, toRepository(repo, userOwner(owner), h.deps.ExternalURL))
-	}
-	if !dropped {
-		page.NextPageToken = resp.GetNextPageToken()
+		page.Repositories = append(page.Repositories, toRepository(repo, userOwner(me), h.deps.ExternalURL))
 	}
 	httpx.JSON(w, http.StatusOK, page)
 }
@@ -153,7 +132,25 @@ func (h *Handler) createRepository(w http.ResponseWriter, r *http.Request) {
 		writeGitError(w, r, err)
 		return
 	}
+	h.recordRepository(r, resp.GetRepository())
 	httpx.JSON(w, http.StatusCreated, toRepository(resp.GetRepository(), userOwner(me), h.deps.ExternalURL))
+}
+
+// recordRepository adds the dash_api row of a repository git-svc has just
+// created, private. When that fails the repository exists without a row:
+// it counts as private, so only its owner can use it, and nothing becomes
+// readable by accident. The create still succeeds; the fault is logged.
+func (h *Handler) recordRepository(r *http.Request, repo *gitv1.Repository) {
+	id, ownerID, err := repoIDs(repo)
+	if err == nil {
+		err = h.deps.Store.PutRepository(r.Context(), RepoRow{
+			ID: id, OwnerID: ownerID, LowerName: strings.ToLower(repo.GetName()), Visibility: VisibilityPrivate,
+		})
+	}
+	if err != nil {
+		slog.ErrorContext(r.Context(), "record repository; it stays private until its row is written",
+			"repo_id", repo.GetId(), "err", err)
+	}
 }
 
 // deleteRepository answers DELETE /repos/{owner}/{repo}; the route needs
@@ -166,11 +163,23 @@ func (h *Handler) deleteRepository(w http.ResponseWriter, r *http.Request) {
 	_, err := h.deps.Repos.DeleteRepository(ctx, &gitv1.DeleteRepositoryRequest{Id: info.ID.String()})
 	switch status.Code(err) {
 	case codes.OK:
+		h.forgetRepository(r, info.ID)
 		w.WriteHeader(http.StatusNoContent)
 	case codes.NotFound:
 		// Deleted by another request since resolveRepo found it.
+		h.forgetRepository(r, info.ID)
 		httpx.Error(w, http.StatusNotFound, msgRepoNotFound)
 	default:
 		writeGitError(w, r, err)
+	}
+}
+
+// forgetRepository drops the dash_api row and its grants once git-svc has
+// deleted the repository. A row left behind is harmless: a new repository
+// with the same name gets a new id, PutRepository replaces the old row, and
+// listReadable drops rows git-svc no longer knows.
+func (h *Handler) forgetRepository(r *http.Request, id uuid.UUID) {
+	if err := h.deps.Store.DeleteRepository(r.Context(), id); err != nil {
+		slog.WarnContext(r.Context(), "forget deleted repository", "repo_id", id, "err", err)
 	}
 }
