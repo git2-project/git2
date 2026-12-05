@@ -65,6 +65,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - contracts: dash-api `FileDiff.patch` is an empty string, not null, when only the mode or the name changed (git2-codeplane ADR 0013 review) (#32)
 - docs: Project Plan v1.1: repository creation and deletion now in D-01, D-02, T-05, T-06, WBS-5.1, WBS-6.1 and WBS-17.2; effort distribution table in Section 3 (development, testing, documentation, project management)
 - docs: Requirements Specification replaced with the shortened, reviewed text from #33: FRs reworded as "The system shall … when …", one pipeline per pushed branch or tag (FR-51, US-03, UC-21), `runner_system_failure` (FR-61), paused runners take no new jobs (FR-67), backup encryption and container scope restored (NFR-05, NFR-35) (#55)
+- contracts: OIDC single sign-on v0, as drafts: provider settings in admin-api (`/api/admin/oidc-providers`) and the sign-in flow in auth-svc (`/api/auth/oidc/providers`, `…/{slug}/start`, `…/{slug}/callback`, `/api/auth/oidc/exchange`); the sign-in is bound to the browser by a short-lived cookie (login CSRF), `/exchange` returns `return_to`, issuers must be https, and accounts are created or linked only on a verified email and never linked automatically to an admin; design in `docs/design/oidc-v0.md`
 
 ### Fixed
 - gateway: a Git request is cut after 5 min with no byte moving either way (the contract's idle timeout), so a client that stops reading or sending no longer holds its connection and the git-svc stream open; works over HTTP/1.1 and HTTP/2 (git2-deploy#27)
