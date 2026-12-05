@@ -7,7 +7,7 @@ The two browser apps of git2, in one pnpm workspace:
 | `apps/dash/` | **Dash**, the developer plane. Served at `/` |
 | `apps/admin/` | **Admin**, the IT plane. Served at `/admin/` |
 | `packages/ui/` | Shared UI kit: theme, sign-in and registration pages, `AuthProvider`, `RequireAuth`, `AppShell` |
-| `packages/api/` | Client for the git2 API: auth calls, token storage, refresh on 401 |
+| `packages/api/` | Client for the git2 API: auth calls, token storage, refresh on 401, dash-api and admin-api calls with types generated from the contracts (`pnpm --filter @git2/api gen`) |
 
 React 18 + TypeScript + Vite. The apps compile to static files that the gateway serves; there is no Node in production. Packages are consumed as TypeScript source, so there is no build step for them.
 
