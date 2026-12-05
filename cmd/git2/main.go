@@ -1,12 +1,13 @@
 // Command git2 is the single binary that runs git2's control-plane services.
-// Today that is auth-svc; the other services mount on the same router as they
-// land.
+// Today that is auth-svc, admin-api and dash-api; the other services mount on
+// the same router as they land.
 package main
 
 import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -14,7 +15,10 @@ import (
 	"syscall"
 	"time"
 
+	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
+	adminapi "github.com/git2-project/git2/admin-api"
 	authsvc "github.com/git2-project/git2/auth-svc"
+	dashapi "github.com/git2-project/git2/dash-api"
 	"github.com/git2-project/git2/internal/cache"
 	"github.com/git2-project/git2/internal/config"
 	"github.com/git2-project/git2/internal/database"
@@ -23,6 +27,8 @@ import (
 	"github.com/git2-project/git2/internal/realip"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 )
 
 func main() {
@@ -80,11 +86,35 @@ func run(ctx context.Context, cfg *config.Config) error {
 		slog.Info("no admin yet: setup token taken from GIT2_SETUP_TOKEN", "expires_at", setup.ExpiresAt)
 	}
 
+	jwtMgr := authjwt.NewManager(cfg.JWTSecret, cfg.AccessTokenExpiry, cfg.RefreshTokenExpiry)
 	auth, err := authsvc.NewHandler(authsvc.Deps{
 		Users: store,
 		Setup: store,
-		JWT:   authjwt.NewManager(cfg.JWTSecret, cfg.AccessTokenExpiry, cfg.RefreshTokenExpiry),
+		JWT:   jwtMgr,
 		Redis: rdb,
+	})
+	if err != nil {
+		return err
+	}
+	admin := adminapi.NewHandler(adminapi.Deps{Users: store, Teams: store, JWT: jwtMgr, Redis: rdb})
+
+	// git-svc's gRPC port is reachable only on the instance's internal
+	// network, so plain gRPC, as in the gateway. NewClient dials on first use:
+	// git2 starts while git-svc is down, and Dash answers 503 until it is up.
+	gitConn, err := grpc.NewClient(cfg.GitSvcGRPCAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return fmt.Errorf("git-svc client: %w", err)
+	}
+	defer gitConn.Close()
+	dash, err := dashapi.NewHandler(dashapi.Deps{
+		Users:       store,
+		Teams:       store,
+		Repos:       gitv1.NewRepositoryServiceClient(gitConn),
+		Refs:        gitv1.NewRefServiceClient(gitConn),
+		Commits:     gitv1.NewCommitServiceClient(gitConn),
+		JWT:         jwtMgr,
+		Redis:       rdb,
+		ExternalURL: cfg.ExternalURL,
 	})
 	if err != nil {
 		return err
@@ -96,7 +126,11 @@ func run(ctx context.Context, cfg *config.Config) error {
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
-	r.Route("/api", auth.Mount)
+	r.Route("/api", func(r chi.Router) {
+		auth.Mount(r)
+		admin.Mount(r)
+		dash.Mount(r)
+	})
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.ServerPort,
