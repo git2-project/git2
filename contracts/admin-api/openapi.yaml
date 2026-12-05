@@ -338,11 +338,20 @@ paths:
       x-status: draft
       summary: Add an OIDC provider
       description: |
-        Before saving, git2 fetches `<issuer>/.well-known/openid-configuration`
-        and checks that its `issuer` equals the one given and that it has an
-        authorization and a token endpoint (FR-21). If not, nothing is saved
-        and the 400 says why. The client secret is stored encrypted with
-        `GIT2_SECRET_KEY`; without that key the answer is 503.
+        The issuer must be an https URL (OIDC Discovery §3); http is accepted
+        only when this instance's own `GIT2_EXTERNAL_URL` is http, for
+        development. Before saving, git2 fetches
+        `<issuer>/.well-known/openid-configuration` and checks that its
+        `issuer` equals the one given and that it has an authorization and a
+        token endpoint, under the same https rule (FR-21). If not, nothing is
+        saved and the 400 names the check that failed in a fixed sentence; it
+        never repeats what the issuer's host answered or the network error,
+        which go to the server log. The client secret is stored encrypted
+        with `GIT2_SECRET_KEY`; without that key the answer is 503.
+
+        Add only providers that verify email addresses: git2 trusts their
+        `email_verified` claim to create and link accounts
+        (docs/design/oidc-v0.md).
       requestBody:
         required: true
         content:
@@ -684,7 +693,11 @@ components:
       properties:
         slug: { $ref: '#/components/schemas/Slug' }
         display_name: { type: string, minLength: 1, maxLength: 100 }
-        issuer: { type: string, format: uri, maxLength: 2048 }
+        issuer:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: An https URL (http only on an instance whose `GIT2_EXTERNAL_URL` is http).
         client_id: { type: string, minLength: 1, maxLength: 255 }
         client_secret: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
         enabled: { type: boolean, default: true }
@@ -695,7 +708,11 @@ components:
       minProperties: 1
       properties:
         display_name: { type: string, minLength: 1, maxLength: 100 }
-        issuer: { type: string, format: uri, maxLength: 2048 }
+        issuer:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: An https URL (http only on an instance whose `GIT2_EXTERNAL_URL` is http).
         client_id: { type: string, minLength: 1, maxLength: 255 }
         client_secret: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
         enabled: { type: boolean }
