@@ -7,6 +7,8 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 ## [Unreleased]
 
 ### Added
+- web: Admin users screens (WBS-3.1): a section menu, the user list (search by username or email, role and status filters, paging), a new-user form, and a user page to change email and role, see teams, and disable or enable the account with a confirmation. Accounts without the admin role see an explanation instead of the pages
+- web: admin-api client in `@git2/api` (`listUsers`, `getUser`, `createUser`, `updateUser`) with types generated from `contracts/admin-api/openapi.yaml`; `User` carries the instance `role`
 - cli: terminal UI Changes screen, opened by `git2` inside a clone: changed files, colored diff, stage and unstage (`space`, `a`), commit with a summary (`c`, `ctrl+s`), one top bar, a heavy border on the focused pane, a message line with the result of each action, `?` for Textual's help panel, `j`/`k`, `a` that unstages all when everything is staged, tinted diff lines, a refusal in our words when nothing is staged, Git's own error text on failure, renames shown and unstaged as one change (`old → new`); Git runs behind the `LocalRepo` port (`git2cli/ports.py`, shared with gitops) in thread workers, never reading the terminal's stdin (WBS-14.2, #46)
 - cli: `git2cli.auth`: the credential file (`$XDG_CONFIG_HOME/git2/credentials.json`, 0600 in a 0700 directory, refused when others can read it, never the password), `login` / `logout`, and `SessionAuth`, an `httpx.Auth` that refreshes before expiry or once after a 401 and retries once, single-flight across requests, threads and processes (FR-10)
 - cli: `cli/` Python package `git2cli` with the `git2` command; no arguments opens the Textual terminal UI (an empty shell for now), `git2 --version`, Pilot tests, and a `cli` CI check with ruff, pytest and a pipx install (WBS-14.2)
@@ -69,6 +71,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 ### Fixed
 - gateway: a Git request is cut after 5 min with no byte moving either way (the contract's idle timeout), so a client that stops reading or sending no longer holds its connection and the git-svc stream open; works over HTTP/1.1 and HTTP/2 (git2-deploy#27)
 - git2 core: per-IP rate limits see the client behind the gateway: `X-Real-IP` is used only on connections from `TRUSTED_PROXY_CIDRS` (`internal/realip`), never from anyone else (git2-deploy B-02)
+- auth-svc: usernames that are top-level web paths (`admin`, `api`, `sign-in` and sixteen more, some reserved ahead of Dash routes) are refused for every new account: sign-up, first-admin setup and admin-api
 - auth-svc: `password_hash` stored as `text`; email and username enforced lowercase
 - auth-svc: `GET /api/auth/me` answers 503 on a database fault instead of 404
 - docs: Requirements Specification, Git Core: a push's `repo.pushed` event is written right after Git updates the refs, not in the same transaction (FR-04, US-03, UC-11); repository name and default-branch rules (FR-25, UC-10); Git sign-in with the password until PATs arrive in W6 (FR-27 note)
@@ -79,4 +82,5 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - `004_auth_roles_teams.sql`: `auth_svc.roles` (fixed list: admin, user, maintainer, member), `users.role` (default `user`), `auth_svc.teams`, `auth_svc.team_members`
 - `005_auth_setup_token.sql`: `auth_svc.setup_token`, the hash of the one-time first-admin setup token
 - `006_ci_inbox_and_attempts.sql`: job attempts in `ci_svc.jobs` (`attempt`, `retry_of`, `idempotency_key`, `triggered_by`) for ci-svc's `RetryJob`, and `ci_svc.inbox` for events delivered to ci-svc's `EventSink` (git2-runner #16, ADR 0010) (#34)
+- `007_ci_runner_health.sql`: `ci_svc.runners.health` and `ci_svc.jobs.container_stats` (with their times), the latest runner health report and job-container sample for monitoring in the console (git2-runner #51)
 - `012_dash_api_repo_access.sql`: `dash_api` schema, `dash_api.repositories` (git-svc's `repo_id` and `owner_id`, `lower_name`, `visibility` `private` / `internal`) and `dash_api.repository_grants` (a user or a team, `read` / `write` / `maintain`, deleted with the repository) (#76)
