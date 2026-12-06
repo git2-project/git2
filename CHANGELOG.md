@@ -81,3 +81,4 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - `005_auth_setup_token.sql`: `auth_svc.setup_token`, the hash of the one-time first-admin setup token
 - `006_ci_inbox_and_attempts.sql`: job attempts in `ci_svc.jobs` (`attempt`, `retry_of`, `idempotency_key`, `triggered_by`) for ci-svc's `RetryJob`, and `ci_svc.inbox` for events delivered to ci-svc's `EventSink` (git2-runner #16, ADR 0010) (#34)
 - `007_ci_runner_health.sql`: `ci_svc.runners.health` and `ci_svc.jobs.container_stats` (with their times), the latest runner health report and job-container sample for monitoring in the console (git2-runner #51)
+- `013_ci_artifacts.sql`: `ci_svc.artifacts`, one row per stored job artifact (job, name, bucket key under `ci/`, size, SHA-256, expiry), for ci-svc's `UploadArtifact`, `ListArtifacts` and `DownloadArtifact` (git2-runner #21)
