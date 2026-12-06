@@ -5,14 +5,14 @@ This directory holds no `.proto` files on purpose. The contract of ci-svc lives 
 | | |
 |---|---|
 | Source | [`app/proto/ci/v1/`](https://github.com/git2-project/git2-runner/tree/main/app/proto/ci/v1) in git2-runner |
-| Pinned version | none yet; the first tag will be `app/v0.1.0` |
+| Pinned version | `v0.0.0-20261206084810-95e6ae8af33f` (main at `95e6ae8`) until the first tag, `app/v0.1.0` |
 | Protobuf package | `ci.v1` |
 | Owner | Pipelines lane (Osman Akıncı) |
 | Reference for humans | [`docs/api/`](https://github.com/git2-project/git2-runner/tree/main/docs/api) in git2-runner |
 
 ## What it contains
 
-- `pipeline.proto`: `PipelineService` (`TriggerPipeline`, `GetPipeline`, `ListPipelines`, `CancelPipeline`, `RetryJob`, `GetJob`, `StreamJobLog`, `ValidateConfig`), for dash-api and the event relay.
+- `pipeline.proto`: `PipelineService` (`TriggerPipeline`, `GetPipeline`, `ListPipelines`, `CancelPipeline`, `RetryJob`, `GetJob`, `StreamJobLog`, `ValidateConfig`, `ListArtifacts`, `DownloadArtifact`), for dash-api and the event relay. dash-api's pipeline routes use it from `CI_SVC_GRPC_ADDR`.
 - `runner_admin.proto`: `RunnerAdminService` (registration tokens, list, pause, delete runners; monitoring: `Runner.health`, `ListRunningJobs`, `GetOverview`), for admin-api.
 - `monitoring.proto`: `RunnerHealth` and `ContainerStats`, what runners report about their Docker hosts and job containers.
 - `secret.proto`: `SecretService` (write-only CI secrets per instance or repository), for admin-api and dash-api.

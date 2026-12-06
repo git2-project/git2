@@ -16,6 +16,7 @@ import (
 	"time"
 
 	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
+	civ1 "github.com/git2-project/git2-runner/app/gen/go/ci/v1"
 	adminapi "github.com/git2-project/git2/admin-api"
 	authsvc "github.com/git2-project/git2/auth-svc"
 	dashapi "github.com/git2-project/git2/dash-api"
@@ -106,6 +107,18 @@ func run(ctx context.Context, cfg *config.Config) error {
 		return fmt.Errorf("git-svc client: %w", err)
 	}
 	defer gitConn.Close()
+	// ci-svc is optional: without CI_SVC_GRPC_ADDR the instance has no CI and
+	// dash-api's pipeline routes say so. Its internal port is on the instance
+	// network too, and ci-svc checks no permissions: dash-api does.
+	var pipelines civ1.PipelineServiceClient
+	if cfg.CiSvcGRPCAddr != "" {
+		ciConn, err := grpc.NewClient(cfg.CiSvcGRPCAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		if err != nil {
+			return fmt.Errorf("ci-svc client: %w", err)
+		}
+		defer ciConn.Close()
+		pipelines = civ1.NewPipelineServiceClient(ciConn)
+	}
 	// Repository access lives in dash-api's own schema, dash_api; teams come
 	// from auth-svc (docs/design/repo-access-v0.md).
 	dashStore := dashapi.NewPostgresStore(db)
@@ -117,6 +130,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 		Repos:       gitv1.NewRepositoryServiceClient(gitConn),
 		Refs:        gitv1.NewRefServiceClient(gitConn),
 		Commits:     gitv1.NewCommitServiceClient(gitConn),
+		Pipelines:   pipelines,
 		JWT:         jwtMgr,
 		Redis:       rdb,
 		ExternalURL: cfg.ExternalURL,
