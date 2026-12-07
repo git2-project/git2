@@ -67,7 +67,7 @@ tags:
   - name: Notifications
     description: Draft (WBS-9.1, W5)
   - name: Pipelines
-    description: Pipelines, jobs, live job logs and artifacts (WBS-10.5, M3), from ci-svc's ci.v1. Retry and cancel need `write`.
+    description: Pipelines, jobs, live job logs and artifacts (WBS-10.5, M3), from ci-svc's ci.v1. Run, retry and cancel need `write`.
 
 paths:
   # ---------------------------------------------------------------- Repositories
@@ -1325,6 +1325,48 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/CIUnavailable" }
+    post:
+      tags: [Pipelines]
+      operationId: runPipeline
+      summary: Run a pipeline on a branch or tag
+      description: |
+        Needs `write` (FR-60). Starts a manual pipeline for the newest commit of `ref`, read
+        from git-svc at the time of the call. A `.git2-ci.yml` that is invalid still makes a
+        pipeline: it has no jobs, status `failed`, and `error_message` says what is wrong.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RunPipelineRequest" }
+      responses:
+        "201":
+          description: The new pipeline.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Pipeline" }
+        "200":
+          description: "The pipeline this `Idempotency-Key` already made."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Pipeline" }
+        "400":
+          description: "`ref` is not a full ref name or does not exist, or `Idempotency-Key` is malformed."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "ref does not exist" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "The commit has no `.git2-ci.yml`, or the `Idempotency-Key` was used for another request."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "the commit has no .git2-ci.yml" }
+        "503": { $ref: "#/components/responses/CIUnavailable" }
 
   /repos/{owner}/{repo}/pipelines/{id}:
     parameters:
@@ -2259,6 +2301,13 @@ components:
       type: string
       description: Why a job failed (FR-61).
       enum: [script_failure, timeout, runner_lost, image_pull_failure, runner_system_failure]
+
+    RunPipelineRequest:
+      type: object
+      required: [ref]
+      additionalProperties: false
+      properties:
+        ref: { type: string, maxLength: 255, description: "Full name of the branch or tag.", examples: [refs/heads/main] }
 
     PipelineSummary:
       type: object

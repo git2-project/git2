@@ -717,7 +717,13 @@ export interface paths {
          */
         get: operations["listPipelines"];
         put?: never;
-        post?: never;
+        /**
+         * Run a pipeline on a branch or tag
+         * @description Needs `write` (FR-60). Starts a manual pipeline for the newest commit of `ref`, read
+         *     from git-svc at the time of the call. A `.git2-ci.yml` that is invalid still makes a
+         *     pipeline: it has no jobs, status `failed`, and `error_message` says what is wrong.
+         */
+        post: operations["runPipeline"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1401,6 +1407,13 @@ export interface components {
          * @enum {string}
          */
         FailureReason: "script_failure" | "timeout" | "runner_lost" | "image_pull_failure" | "runner_system_failure";
+        RunPipelineRequest: {
+            /**
+             * @description Full name of the branch or tag.
+             * @example refs/heads/main
+             */
+            ref: string;
+        };
         PipelineSummary: {
             /** Format: uuid */
             id: string;
@@ -3560,6 +3573,81 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["CIUnavailable"];
+        };
+    };
+    runPipeline: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Make one per click and send it again when the request is repeated, so a repeat
+                 *     never starts a second run. Without it every request runs.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunPipelineRequest"];
+            };
+        };
+        responses: {
+            /** @description The pipeline this `Idempotency-Key` already made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pipeline"];
+                };
+            };
+            /** @description The new pipeline. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pipeline"];
+                };
+            };
+            /** @description `ref` is not a full ref name or does not exist, or `Idempotency-Key` is malformed. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "ref does not exist"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The commit has no `.git2-ci.yml`, or the `Idempotency-Key` was used for another request. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "the commit has no .git2-ci.yml"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["CIUnavailable"];
         };
     };

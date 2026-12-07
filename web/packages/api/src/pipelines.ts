@@ -45,6 +45,19 @@ export function getPipeline(name: RepoName, id: string, signal?: AbortSignal): P
   return getJSON(url(pipelinePath(name, id)), signal);
 }
 
+// runPipeline starts a pipeline for the newest commit of a branch or tag
+// (a full ref name, such as refs/heads/main); it needs write access. See
+// retryPipeline for idempotencyKey.
+export async function runPipeline(name: RepoName, ref: string, idempotencyKey: string): Promise<Pipeline> {
+  const res = await request(url(repoPath(name, "/pipelines")), {
+    method: "POST",
+    auth: true,
+    body: { ref },
+    headers: { "Idempotency-Key": idempotencyKey },
+  });
+  return (await res.json()) as Pipeline;
+}
+
 // cancelPipeline needs write access. Running jobs may still show running
 // for a few seconds, until their runner has stopped them.
 export async function cancelPipeline(name: RepoName, id: string): Promise<Pipeline> {

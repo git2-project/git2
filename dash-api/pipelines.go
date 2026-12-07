@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
 	civ1 "github.com/git2-project/git2-runner/app/gen/go/ci/v1"
 	authsvc "github.com/git2-project/git2/auth-svc"
 	"github.com/git2-project/git2/internal/httpx"
@@ -380,6 +381,13 @@ func idempotencyKey(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return "dash-api:" + authsvc.UserID(r.Context()).String() + ":" + k, true
 }
 
+const msgFullRef = "ref must be a full ref name, such as refs/heads/main"
+
+// isFullRef: ci-svc keeps pipelines under full branch and tag names.
+func isFullRef(ref string) bool {
+	return strings.HasPrefix(ref, "refs/heads/") || strings.HasPrefix(ref, "refs/tags/")
+}
+
 func printableASCII(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] < 0x21 || s[i] > 0x7e {
@@ -403,8 +411,8 @@ func (h *Handler) listPipelines(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if ref != "" && !strings.HasPrefix(ref, "refs/heads/") && !strings.HasPrefix(ref, "refs/tags/") {
-		httpx.Error(w, http.StatusBadRequest, "ref must be a full ref name, such as refs/heads/main")
+	if ref != "" && !isFullRef(ref) {
+		httpx.Error(w, http.StatusBadRequest, msgFullRef)
 		return
 	}
 	token, ok := queryParam(w, r, "page_token", maxPageTokenLen)
@@ -459,6 +467,69 @@ func (h *Handler) cancelPipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.writePipeline(w, r, http.StatusOK, resp.GetPipeline())
+}
+
+type runPipelineBody struct {
+	// Ref is the branch or tag to run, as a full ref name.
+	Ref string `json:"ref"`
+}
+
+// runPipeline answers POST …/pipelines (write, FR-60): a manual pipeline
+// for the newest commit of a branch or tag, started by the caller.
+// dash-api reads that commit from git-svc first, since TriggerPipeline
+// needs it. 201 with the pipeline, or 200 when the Idempotency-Key already
+// made it.
+func (h *Handler) runPipeline(w http.ResponseWriter, r *http.Request) {
+	var body runPipelineBody
+	if err := httpx.DecodeJSON(w, r, &body); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if len(body.Ref) > maxRefLen || !isFullRef(body.Ref) {
+		httpx.Error(w, http.StatusBadRequest, msgFullRef)
+		return
+	}
+	key, ok := idempotencyKey(w, r)
+	if !ok {
+		return
+	}
+	repoID := repoFrom(r.Context()).ID.String()
+	ctx, cancel := rpcContext(r)
+	defer cancel()
+	commits, err := h.deps.Commits.ListCommits(ctx, &gitv1.ListCommitsRequest{RepositoryId: repoID, Ref: body.Ref, PageSize: 1})
+	switch code := status.Code(err); {
+	case code == codes.NotFound || code == codes.InvalidArgument || (err == nil && len(commits.GetCommits()) == 0):
+		httpx.Error(w, http.StatusBadRequest, "ref does not exist")
+		return
+	case err != nil:
+		writeGitError(w, r, err)
+		return
+	}
+	resp, err := h.deps.Pipelines.TriggerPipeline(ctx, &civ1.TriggerPipelineRequest{
+		RepositoryId:   repoID,
+		Ref:            body.Ref,
+		CommitSha:      commits.GetCommits()[0].GetSha(),
+		Trigger:        civ1.PipelineTrigger_PIPELINE_TRIGGER_MANUAL,
+		TriggeredById:  authsvc.UserID(r.Context()).String(),
+		IdempotencyKey: key,
+	})
+	switch status.Code(err) {
+	case codes.OK:
+	case codes.NotFound:
+		httpx.Error(w, http.StatusConflict, "the commit has no .git2-ci.yml")
+		return
+	case codes.AlreadyExists:
+		httpx.Error(w, http.StatusConflict, "Idempotency-Key was used for another request")
+		return
+	default:
+		writeCIError(w, r, err)
+		return
+	}
+	code := http.StatusOK
+	if resp.GetCreated() {
+		code = http.StatusCreated
+	}
+	h.writePipeline(w, r, code, resp.GetPipeline())
 }
 
 // retryPipeline answers POST …/pipelines/{id}/retry (write, FR-60): a new

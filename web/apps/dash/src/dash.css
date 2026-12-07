@@ -1212,3 +1212,23 @@ a.g2-button.g2-primary:hover {
     display: none;
   }
 }
+
+.dash-pipelines-toolbar {
+  justify-content: space-between;
+}
+
+.dash-run-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dash-run-form select {
+  padding: 7px 10px;
+  font: inherit;
+  color: var(--g2-text);
+  background: var(--g2-bg);
+  border: 1px solid var(--g2-border);
+  border-radius: 6px;
+}

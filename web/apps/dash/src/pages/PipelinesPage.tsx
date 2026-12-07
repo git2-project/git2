@@ -1,10 +1,12 @@
-import { ApiError, listPipelines, type Pipeline, type RepoName } from "@git2/api";
-import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { duration, isFinal, refName, stageStatus, StatusBadge, StatusIcon } from "../components/PipelineBits";
+import { ApiError, listBranches, listPipelines, runPipeline, type Pipeline, type RepoName } from "@git2/api";
+import { useRef, useState, type FormEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { canWrite, duration, isFinal, newKey, refName, stageStatus, StatusBadge, StatusIcon } from "../components/PipelineBits";
 import { ErrorView, Loading } from "../components/Status";
+import { formError } from "../lib/errors";
 import { fullDate, timeAgo } from "../lib/format";
 import { commitLink, pipelineLink, pipelinesLink, shortId, shortSha } from "../lib/paths";
+import { useApi } from "../lib/useApi";
 import { usePolled } from "../lib/usePolled";
 import { useRepo } from "../repo/RepoContext";
 
@@ -13,9 +15,10 @@ const POLL_MS = 5000;
 
 // PipelinesPage lists a repository's pipelines, newest first (FR-58),
 // optionally of one ref (?ref=refs/heads/main). The first page refreshes
-// itself while a pipeline on it runs; older pages load on demand.
+// itself while a pipeline on it runs; older pages load on demand. Write
+// access adds Run pipeline (FR-60).
 export function PipelinesPage() {
-  const { name } = useRepo();
+  const { name, repository } = useRepo();
   const [search] = useSearchParams();
   const ref = search.get("ref") ?? "";
 
@@ -51,16 +54,27 @@ export function PipelinesPage() {
     );
   };
 
+  const writer = canWrite(repository);
   return (
     <section className="dash-page">
-      {ref && (
-        <div className="dash-toolbar">
-          <span>
-            Pipelines of <code>{refName(ref)}</code>{" "}
-            <Link to={pipelinesLink(name)} className="g2-muted">
-              (show all)
-            </Link>
-          </span>
+      {(ref || writer) && (
+        <div className="dash-toolbar dash-pipelines-toolbar">
+          {ref ? (
+            <span>
+              Pipelines of <code>{refName(ref)}</code>{" "}
+              <Link to={pipelinesLink(name)} className="g2-muted">
+                (show all)
+              </Link>
+            </span>
+          ) : (
+            <span />
+          )}
+          {writer && (
+            <RunPipeline
+              name={name}
+              initial={ref.startsWith("refs/heads/") ? refName(ref) : repository.default_branch}
+            />
+          )}
         </div>
       )}
       {pipelines.length === 0 ? (
@@ -116,5 +130,79 @@ function PipelineRow({ name, pipeline: p }: { name: RepoName; pipeline: Pipeline
         ))}
       </ol>
     </li>
+  );
+}
+
+// RunPipeline starts a pipeline on a branch's newest commit and opens it.
+// The branch list is loaded when the form opens. One Idempotency-Key per
+// click, so a repeated request starts nothing new.
+function RunPipeline({ name, initial }: { name: RepoName; initial: string }) {
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <button type="button" className="g2-button g2-primary" onClick={() => setOpen(true)}>
+        Run pipeline
+      </button>
+    );
+  }
+  return <RunPipelineForm name={name} initial={initial} onCancel={() => setOpen(false)} />;
+}
+
+function RunPipelineForm({ name, initial, onCancel }: { name: RepoName; initial: string; onCancel: () => void }) {
+  const navigate = useNavigate();
+  const branches = useApi((signal) => listBranches(name, { pageSize: 100, signal }), [name]);
+  const [branch, setBranch] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const key = useRef<string | null>(null);
+
+  const names = branches.status === "ok" ? branches.data.branches.map((b) => b.name) : [];
+  const options = branch && !names.includes(branch) ? [branch, ...names] : names;
+
+  async function onSubmit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      key.current ??= newKey();
+      const p = await runPipeline(name, `refs/heads/${branch}`, key.current);
+      key.current = null;
+      navigate(pipelineLink(name, p.id));
+    } catch (err) {
+      setError(formError(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="dash-run-form" onSubmit={onSubmit}>
+      <label htmlFor="run-branch">Branch</label>
+      <select
+        id="run-branch"
+        value={branch}
+        onChange={(e) => {
+          setBranch(e.target.value);
+          key.current = null;
+        }}
+        disabled={branches.status === "loading"}
+      >
+        {options.map((n) => (
+          <option key={n} value={n}>
+            {n}
+          </option>
+        ))}
+      </select>
+      <button type="submit" className="g2-button g2-primary" disabled={busy || branch === ""}>
+        {busy ? "Starting…" : "Run"}
+      </button>
+      <button type="button" className="g2-button" onClick={onCancel} disabled={busy}>
+        Cancel
+      </button>
+      {error && (
+        <span className="dash-inline-error" role="alert">
+          {error}
+        </span>
+      )}
+    </form>
   );
 }

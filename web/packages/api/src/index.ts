@@ -61,6 +61,7 @@ export {
   listPipelines,
   retryJob,
   retryPipeline,
+  runPipeline,
 } from "./pipelines";
 export type {
   Artifact,

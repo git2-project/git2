@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
 	civ1 "github.com/git2-project/git2-runner/app/gen/go/ci/v1"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -432,6 +433,73 @@ func TestRetryPipeline(t *testing.T) {
 		return nil, status.Error(codes.NotFound, "the commit has no .git2-ci.yml")
 	}
 	wantError(t, h.do(http.MethodPost, path, h.adaToken, ""), http.StatusConflict, "the commit has no .git2-ci.yml")
+}
+
+func TestRunPipeline(t *testing.T) {
+	h := newHarness(t)
+	var listed *gitv1.ListCommitsRequest
+	h.commits.listCommits = func(req *gitv1.ListCommitsRequest) (*gitv1.ListCommitsResponse, error) {
+		listed = req
+		if req.GetRef() == "refs/heads/gone" {
+			return nil, status.Error(codes.NotFound, "ref not found")
+		}
+		return &gitv1.ListCommitsResponse{Commits: []*gitv1.Commit{commit(sha2, "Add invoices")}}, nil
+	}
+	var got *civ1.TriggerPipelineRequest
+	h.ci.trigger = func(req *civ1.TriggerPipelineRequest) (*civ1.TriggerPipelineResponse, error) {
+		got = req
+		n := testPipeline(h.repoID, req.GetTriggeredById())
+		n.Trigger, n.Status, n.Stages, n.CommitSha = civ1.PipelineTrigger_PIPELINE_TRIGGER_MANUAL, civ1.PipelineStatus_PIPELINE_STATUS_PENDING, nil, req.GetCommitSha()
+		return &civ1.TriggerPipelineResponse{Pipeline: n, Created: true}, nil
+	}
+	path := repoPath("/pipelines")
+
+	rec := h.do(http.MethodPost, path, h.adaToken, `{"ref":"refs/heads/main"}`)
+	wantStatus(t, rec, http.StatusCreated)
+	if listed.GetRef() != "refs/heads/main" || listed.GetPageSize() != 1 || listed.GetRepositoryId() != h.repoID.String() {
+		t.Fatalf("ListCommits got %v", listed)
+	}
+	if got.GetRef() != "refs/heads/main" || got.GetCommitSha() != sha2 || got.GetTrigger() != civ1.PipelineTrigger_PIPELINE_TRIGGER_MANUAL ||
+		got.GetTriggeredById() != h.ada.ID.String() || !strings.HasPrefix(got.GetIdempotencyKey(), "dash-api:"+h.ada.ID.String()+":") {
+		t.Fatalf("TriggerPipeline got %v", got)
+	}
+	if body := decode(t, rec); body["commit_sha"] != sha2 || body["trigger"] != "manual" {
+		t.Fatalf("pipeline = %v", body)
+	}
+
+	for _, tc := range []struct{ body, msg string }{
+		{`{"ref":"main"}`, msgFullRef},
+		{`{}`, msgFullRef},
+		{`{"ref":"refs/heads/main","sha":"x"}`, "invalid request body"},
+		{`{"ref":"refs/heads/gone"}`, "ref does not exist"},
+	} {
+		wantError(t, h.do(http.MethodPost, path, h.adaToken, tc.body), http.StatusBadRequest, tc.msg)
+	}
+
+	// An empty branch, a commit without .git2-ci.yml, git-svc down.
+	h.commits.listCommits = func(*gitv1.ListCommitsRequest) (*gitv1.ListCommitsResponse, error) {
+		return &gitv1.ListCommitsResponse{}, nil
+	}
+	wantError(t, h.do(http.MethodPost, path, h.adaToken, `{"ref":"refs/heads/main"}`), http.StatusBadRequest, "ref does not exist")
+	h.commits.listCommits = func(*gitv1.ListCommitsRequest) (*gitv1.ListCommitsResponse, error) {
+		return &gitv1.ListCommitsResponse{Commits: []*gitv1.Commit{commit(sha2, "x")}}, nil
+	}
+	h.ci.trigger = func(*civ1.TriggerPipelineRequest) (*civ1.TriggerPipelineResponse, error) {
+		return nil, status.Error(codes.NotFound, "no .git2-ci.yml")
+	}
+	wantError(t, h.do(http.MethodPost, path, h.adaToken, `{"ref":"refs/tags/v1.0.0"}`), http.StatusConflict, "the commit has no .git2-ci.yml")
+	h.commits.listCommits = func(*gitv1.ListCommitsRequest) (*gitv1.ListCommitsResponse, error) {
+		return nil, status.Error(codes.Unavailable, "down")
+	}
+	wantError(t, h.do(http.MethodPost, path, h.adaToken, `{"ref":"refs/heads/main"}`), http.StatusServiceUnavailable, "git service unavailable")
+}
+
+func TestRunPipelineNeedsWrite(t *testing.T) {
+	h := newHarness(t, withRealAccess())
+	h.store.addRow(h.repo, VisibilityPrivate)
+	h.store.grantUser(h.repo, h.bob.ID, LevelRead)
+	wantError(t, h.do(http.MethodPost, repoPath("/pipelines"), h.bobToken, `{"ref":"refs/heads/main"}`),
+		http.StatusForbidden, "write access to the repository is required")
 }
 
 func TestGetAndRetryJob(t *testing.T) {

@@ -150,6 +150,7 @@ func (h *Handler) Mount(r chi.Router) {
 			r.Group(func(r chi.Router) {
 				r.Use(h.requireCI)
 				r.With(read).Get("/pipelines", h.listPipelines)
+				r.With(write).Post("/pipelines", h.runPipeline)
 				r.With(read).Get("/pipelines/{id}", h.getPipeline)
 				r.With(write).Post("/pipelines/{id}/cancel", h.cancelPipeline)
 				r.With(write).Post("/pipelines/{id}/retry", h.retryPipeline)

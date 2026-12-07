@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { downloadArtifact, followJobLog, listPipelines, retryJob, retryPipeline } from "./index";
+import { downloadArtifact, followJobLog, listPipelines, retryJob, retryPipeline, runPipeline } from "./index";
 import { saveTokens } from "./tokens";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -64,6 +64,14 @@ describe("pipeline client", () => {
     init = fetchMock.mock.calls[1][1];
     expect((init?.headers as Record<string, string>)["Idempotency-Key"]).toBe("click-2");
     expect((init?.headers as Record<string, string>)["Authorization"]).toBe("Bearer a1");
+
+    fetchMock.mockResolvedValueOnce(json({ id: "p3" }, 201));
+    await runPipeline(repo, "refs/heads/main", "click-3");
+    expect(calledURL(2).pathname).toBe("/api/repos/ada/billing/pipelines");
+    init = fetchMock.mock.calls[2][1];
+    expect(init?.method).toBe("POST");
+    expect(init?.body).toBe('{"ref":"refs/heads/main"}');
+    expect((init?.headers as Record<string, string>)["Idempotency-Key"]).toBe("click-3");
   });
 
   it("names a download from an unquoted Content-Disposition", async () => {
