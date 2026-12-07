@@ -39,6 +39,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - contracts: `git.v1` reference pinned to git2-codeplane `v0.2.0`: `RefService` and `CommitService` for dash-api's code-browsing endpoints, push events over smart HTTP (#15)
 - contracts: `events.v1` reference pinned to git2-codeplane `v0.3.0` (`contracts/events/`): `EventSink.Deliver`, through which a relay pushes its outbox events to the subscribed services; git-svc's relay is the first (#38)
 - contracts: `git.v1` at git2-codeplane `v0.4.0`: `CommitService.GetArchive`, a commit's files as a tar archive for CI jobs, and `BundleService` (`ListAllRepositories`, `CreateBundle`, `RestoreBundle`), whole repositories as Git bundles for backup-svc and `git2ctl restore` (#52)
+- contracts: `git.v1` at git2-codeplane `v0.5.0`: `DiffService.CompareRefs`, the commits and changes a merge request would bring, and `OperationService` (`CheckMerge`, `MergeBranches`), checking and doing a merge commit, squash or fast-forward, for dash-api's merge request endpoints; a merge writes `RepositoryPushed` like a push (git2-codeplane ADR 0017, #78)
 - docs: Dash requirements in the Requirements Specification: code browser, repository list and empty repositories (FR-30, FR-31, FR-97, FR-98), merge requests, issues and pipelines (#16)
 - docs: Platform and Backup requirements in the Requirements Specification: gateway header trust, Git route and client IP (FR-02, FR-03, FR-05, FR-99), container hardening (NFR-35), backup settings from `git2.yaml`, retention and snapshot deletion (FR-65, FR-76, FR-100) (#23)
 - docs: identity v0 design (roles, teams, first-admin setup) in `docs/design/identity-v0.md`
@@ -57,6 +58,8 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - config: `GIT_SVC_GRPC_ADDR` (default `localhost:9090`) and `GIT2_EXTERNAL_URL` (clone URLs; default `http://localhost:8000` outside prod, required in prod) for git2 core (#57)
 
 ### Changed
+- deps: git2-codeplane `v0.4.0` → `v0.5.0` in `go.mod`, for the merge request RPCs; nothing calls them yet (#78)
+- contracts: `git.v1` and `events.v1` references pinned to git2-codeplane `v0.5.0`; `events.v1` is unchanged, and the RPCs that were already there changed only in comments (page tokens are encoded, not encrypted) (#78)
 - deps: git2-codeplane `v0.1.0` → `v0.4.0` in `go.mod`, for the code-browsing RPCs; the gateway is unchanged (#57)
 - contracts: `git.v1` and `events.v1` references pinned to git2-codeplane `v0.4.0`; `events.v1` is unchanged (#52)
 - contracts: `git.v1` reference pinned to git2-codeplane `v0.3.0`; git-svc's events are now delivered over `events.v1.EventSink` (#38)
