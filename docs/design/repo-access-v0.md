@@ -142,7 +142,7 @@ Below `read` the gateway answers `404`, as it does today. A reader who pushes ge
 **The repository list** (`GET /api/repos`) returns only repositories the caller can read: owned, granted directly or through a team, or `internal`. It takes two paths:
 
 - **The caller's own list** comes from git-svc's `ListRepositories` as it is. The owner can read every repository they own, so nothing is filtered, git-svc's page token may go to them, and repositories without a row are listed too.
-- **Another owner's list** comes from `dash_api.repositories`, with the access rule in the query, sorted by `lower_name`, and with a page token of dash-api's own (the last name of the page, which the caller could read). git-svc's `GetRepository` fills in each row. A row git-svc no longer knows is dropped from the page and from `dash_api`.
+- **Another owner's list** comes from `dash_api.repositories`, with the access rule in the query, sorted by `lower_name` byte-wise (`COLLATE "C"`, git-svc's order for the owner's own list), and with a page token of dash-api's own (the last name of the page, which the caller could read). git-svc's `GetRepository` fills in each row. A row git-svc does not know, or knows under another owner, is left out of the page and logged; the row and its grants stay, so a wrong `NOT_FOUND` cannot cost a repository its grants. Only `DELETE /repos/{owner}/{repo}` drops a row.
 
 git-svc's page tokens are base64url JSON naming the last repository of their page, not encrypted (git2-codeplane, 29 Nov version note), so one never reaches a caller for a list that was filtered. The rule is then written twice, in `Level` and in the list query; a Postgres test checks that both agree for every case.
 

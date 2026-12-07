@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -58,10 +59,11 @@ func decodeReadableToken(s string) (string, bool) {
 // listReadable answers GET /repos?owner=… for an owner other than the
 // caller: the owner's repositories the caller can read, from dash_api, with
 // the access rule in the query (RepoStore.ListReadable). git-svc fills in
-// each repository. A row git-svc no longer knows (the repository was
-// deleted and its row left behind) is dropped from the page and from
-// dash_api, so a page may be shorter than page_size while next_page_token
-// is still set.
+// each repository. A row git-svc does not know, or knows under another
+// owner, is left out of the page and logged, so a page may be shorter than
+// page_size while next_page_token is still set. The row and its grants
+// stay: a leftover row is harmless (see forgetRepository), and a wrong
+// NOT_FOUND from git-svc must not cost the repository its grants.
 func (h *Handler) listReadable(w http.ResponseWriter, r *http.Request, me, owner authsvc.User, size int32) {
 	after, ok := decodeReadableToken(r.URL.Query().Get("page_token"))
 	if !ok {
@@ -93,7 +95,8 @@ func (h *Handler) listReadable(w http.ResponseWriter, r *http.Request, me, owner
 	}
 	for i, repo := range repos {
 		if repo == nil {
-			h.forgetRepository(r, rows[i].ID)
+			slog.WarnContext(r.Context(), "list repositories: git-svc does not know a dash_api row under this owner; skipped",
+				"repo_id", rows[i].ID, "owner_id", rows[i].OwnerID)
 			continue
 		}
 		ra := RepoAccess{Visibility: rows[i].Visibility, Grant: rows[i].Grant}

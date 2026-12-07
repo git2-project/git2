@@ -182,9 +182,10 @@ func TestListRepositoriesOfAnotherOwnerPages(t *testing.T) {
 	}
 }
 
-// A row git-svc no longer knows, or knows under another owner, is dropped
-// from the page and from dash_api.
-func TestListRepositoriesDropsStaleRows(t *testing.T) {
+// A row git-svc does not know, or knows under another owner, is left out of
+// the page, but the row stays in dash_api: a wrong NOT_FOUND from git-svc
+// must not cost a repository its grants.
+func TestListRepositoriesSkipsStaleRows(t *testing.T) {
 	h := newHarness(t, withRealAccess())
 	_, wiki, _, _, _ := bobsRepos(h)
 	gone := ownedBy(h.bob.ID, "gone")
@@ -200,13 +201,10 @@ func TestListRepositoriesDropsStaleRows(t *testing.T) {
 	if n := names(t, decode(t, rec)); strings.Join(n, ",") != "bob/docs,bob/notes,bob/Wiki" {
 		t.Fatalf("repositories = %v", n)
 	}
-	for _, r := range []*gitv1.Repository{gone, moved} {
-		if _, ok := h.store.row(uuid.MustParse(r.GetId())); ok {
-			t.Errorf("row of %s is still in dash_api", r.GetName())
+	for _, r := range []*gitv1.Repository{gone, moved, wiki} {
+		if _, ok := h.store.row(uuid.MustParse(r.GetId())); !ok {
+			t.Errorf("row of %s was dropped from dash_api", r.GetName())
 		}
-	}
-	if _, ok := h.store.row(uuid.MustParse(wiki.GetId())); !ok {
-		t.Error("a live row was dropped")
 	}
 }
 

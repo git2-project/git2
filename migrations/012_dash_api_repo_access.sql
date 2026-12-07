@@ -10,11 +10,13 @@ CREATE SCHEMA IF NOT EXISTS dash_api;
 -- git-svc's; lower_name is the repository name lower-cased, so another
 -- owner's list can be read and paged here, by name, with the access rule in
 -- the query. git.v1 has no rename or transfer, so owner_id and lower_name
--- never change. A repository without a row counts as private.
+-- never change. A repository without a row counts as private. lower_name
+-- sorts byte-wise (COLLATE "C"), as git-svc sorts the owner's own list, so
+-- both lists come out in the same order whatever the database collation.
 CREATE TABLE IF NOT EXISTS dash_api.repositories (
     repo_id    UUID        PRIMARY KEY,
     owner_id   UUID        NOT NULL,
-    lower_name TEXT        NOT NULL,
+    lower_name TEXT        COLLATE "C" NOT NULL,
     visibility TEXT        NOT NULL DEFAULT 'private',
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
