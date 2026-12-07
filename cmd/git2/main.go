@@ -123,17 +123,20 @@ func run(ctx context.Context, cfg *config.Config) error {
 	// from auth-svc (docs/design/repo-access-v0.md).
 	dashStore := dashapi.NewPostgresStore(db)
 	dash, err := dashapi.NewHandler(dashapi.Deps{
-		Users:       store,
-		Teams:       store,
-		Store:       dashStore,
-		Access:      dashapi.NewAccess(dashStore, store),
-		Repos:       gitv1.NewRepositoryServiceClient(gitConn),
-		Refs:        gitv1.NewRefServiceClient(gitConn),
-		Commits:     gitv1.NewCommitServiceClient(gitConn),
-		Pipelines:   pipelines,
-		JWT:         jwtMgr,
-		Redis:       rdb,
-		ExternalURL: cfg.ExternalURL,
+		Users:         store,
+		Teams:         store,
+		Store:         dashStore,
+		MergeRequests: dashStore,
+		Access:        dashapi.NewAccess(dashStore, store),
+		Repos:         gitv1.NewRepositoryServiceClient(gitConn),
+		Refs:          gitv1.NewRefServiceClient(gitConn),
+		Commits:       gitv1.NewCommitServiceClient(gitConn),
+		Diffs:         gitv1.NewDiffServiceClient(gitConn),
+		Operations:    gitv1.NewOperationServiceClient(gitConn),
+		Pipelines:     pipelines,
+		JWT:           jwtMgr,
+		Redis:         rdb,
+		ExternalURL:   cfg.ExternalURL,
 	})
 	if err != nil {
 		return err

@@ -558,6 +558,9 @@ type harness struct {
 	refs    *fakeRefs
 	commits *fakeCommits
 	ci      *fakePipelines
+	diffs   *fakeDiffs
+	ops     *fakeOps
+	mrs     *memMRStore
 	jwt     *authjwt.Manager
 
 	ada, bob           authsvc.User
@@ -595,6 +598,9 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 		refs:    &fakeRefs{},
 		commits: &fakeCommits{},
 		ci:      newFakePipelines(),
+		diffs:   &fakeDiffs{},
+		ops:     &fakeOps{},
+		mrs:     newMemMRStore(),
 		jwt:     authjwt.NewManager("test-secret-that-is-at-least-32-chars", time.Minute, time.Hour),
 	}
 	h.ada = h.addUser("ada", "ada@example.com")
@@ -620,6 +626,8 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 	gitv1.RegisterRefServiceServer(srv, h.refs)
 	gitv1.RegisterCommitServiceServer(srv, h.commits)
 	civ1.RegisterPipelineServiceServer(srv, h.ci)
+	gitv1.RegisterDiffServiceServer(srv, h.diffs)
+	gitv1.RegisterOperationServiceServer(srv, h.ops)
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
 	conn, err := grpc.NewClient("passthrough:///bufnet",
@@ -631,16 +639,19 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 	t.Cleanup(func() { _ = conn.Close() })
 
 	deps := Deps{
-		Users:       h.users,
-		Teams:       h.users,
-		Store:       h.store,
-		Repos:       gitv1.NewRepositoryServiceClient(conn),
-		Refs:        gitv1.NewRefServiceClient(conn),
-		Commits:     gitv1.NewCommitServiceClient(conn),
-		Pipelines:   civ1.NewPipelineServiceClient(conn),
-		JWT:         h.jwt,
-		Redis:       rdb,
-		ExternalURL: testExternalURL + "/",
+		Users:         h.users,
+		Teams:         h.users,
+		Store:         h.store,
+		Repos:         gitv1.NewRepositoryServiceClient(conn),
+		Refs:          gitv1.NewRefServiceClient(conn),
+		Commits:       gitv1.NewCommitServiceClient(conn),
+		Pipelines:     civ1.NewPipelineServiceClient(conn),
+		Diffs:         gitv1.NewDiffServiceClient(conn),
+		Operations:    gitv1.NewOperationServiceClient(conn),
+		MergeRequests: h.mrs,
+		JWT:           h.jwt,
+		Redis:         rdb,
+		ExternalURL:   testExternalURL + "/",
 	}
 	for _, o := range opts {
 		o(&deps)

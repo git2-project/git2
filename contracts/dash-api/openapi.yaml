@@ -6,9 +6,10 @@ info:
   description: |
     Contract v0 (WBS-1.1). Owner: Dash lane (Bilge Bostanbaşı).
 
-    **Status.** Operations tagged `Repositories`, `Code browsing` and `Pipelines` are
-    complete for v0. Operations marked `x-status: draft` only fix the shape of later work
-    (merge requests, issues) and will change.
+    **Status.** Operations tagged `Repositories`, `Code browsing`, `Merge requests` and
+    `Pipelines` are complete for v0, except merge request comments. Operations marked
+    `x-status: draft` only fix the shape of later work (merge request comments, issues)
+    and will change.
 
     **Authentication.** Every operation needs `Authorization: Bearer <access token>` from
     auth-svc (`POST /api/auth/login`). The gateway checks the token (valid, not expired,
@@ -60,7 +61,7 @@ tags:
   - name: Code browsing
     description: Branches, tags, directories, files and commits (WBS-6.1, W2-W3).
   - name: Merge requests
-    description: Draft (WBS-8.2, W4)
+    description: Compare branches; open, list, close, reopen, approve and merge merge requests (WBS-8.2, M3), with git-svc's DiffService and OperationService. Changes need `write`. Comments are a draft (FR-40).
   - name: Issues
     description: Draft (WBS-9.1, W5)
   - name: Notifications
@@ -758,7 +759,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
-  # ------------------------------------------------------ Merge requests (draft)
+  # ------------------------------------------------------------------ Merge requests
   /repos/{owner}/{repo}/compare:
     parameters:
       - $ref: "#/components/parameters/Owner"
@@ -766,18 +767,37 @@ paths:
     get:
       tags: [Merge requests]
       operationId: compareRefs
-      summary: Diff between two refs, for the "new merge request" page
-      x-status: draft
+      summary: Compare two refs
+      description: |
+        What `head` would bring to `base` (git-svc's `CompareRefs`, the three-dot diff of
+        `git diff base...head`): the commits `head` has and `base` lacks, and the changes from
+        their merge base to `head`. For the "new merge request" preview (FR-38). Computed on
+        every call; nothing is stored.
       parameters:
-        - { name: base, in: query, required: true, schema: { type: string } }
-        - { name: head, in: query, required: true, schema: { type: string } }
+        - name: base
+          in: query
+          required: true
+          description: The ref the changes would be merged into. A branch, a tag, a full ref name or a full commit SHA.
+          schema: { type: string, minLength: 1, maxLength: 255, examples: [main] }
+        - name: head
+          in: query
+          required: true
+          description: The ref whose changes are compared. Same forms as `base`.
+          schema: { type: string, minLength: 1, maxLength: 255, examples: [feature/invoices] }
       responses:
         "200":
-          description: Commits and file changes from base to head.
+          description: The comparison. `ahead_by` is 0 when `base` already has every commit of `head`.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Diff" }
+              schema: { $ref: "#/components/schemas/Comparison" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`base` and `head` have no common history."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /repos/{owner}/{repo}/merge-requests:
@@ -788,7 +808,7 @@ paths:
       tags: [Merge requests]
       operationId: listMergeRequests
       summary: List merge requests
-      x-status: draft
+      description: Newest first (FR-44). Open ones by default.
       parameters:
         - { name: state, in: query, schema: { type: string, enum: [open, merged, closed, all], default: open } }
         - $ref: "#/components/parameters/PageSize"
@@ -800,33 +820,50 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [merge_requests]
                 properties:
                   merge_requests: { type: array, items: { $ref: "#/components/schemas/MergeRequest" } }
                   next_page_token: { $ref: "#/components/schemas/NextPageToken" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/Unavailable" }
     post:
       tags: [Merge requests]
       operationId: createMergeRequest
       summary: Create merge request
-      x-status: draft
+      description: |
+        Needs `write` (FR-38). The source branch must have commits the target branch lacks,
+        and only one open merge request may exist for a source and target branch. Numbers
+        count up per repository and are never reused.
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [title, source_branch, target_branch]
-              properties:
-                title: { type: string, maxLength: 255 }
-                description: { type: string }
-                source_branch: { type: string }
-                target_branch: { type: string }
+            schema: { $ref: "#/components/schemas/CreateMergeRequestRequest" }
       responses:
         "201":
           description: Created.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MergeRequest" }
+        "400":
+          description: The title is empty or too long, a branch is missing, not a branch name, does not exist, or both are the same.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "source_branch or target_branch does not exist" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: |
+            The branches have no common history, the source has no commits the target
+            lacks, or an open merge request for these branches exists.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "an open merge request for these branches exists" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /repos/{owner}/{repo}/merge-requests/{number}:
@@ -838,14 +875,48 @@ paths:
       tags: [Merge requests]
       operationId: getMergeRequest
       summary: Get merge request
-      x-status: draft
+      description: |
+        The merge request with its approvals, whether it can be merged now (open ones only,
+        asked of git-svc on every call) and the newest pipeline of its source branch.
       responses:
         "200":
           description: The merge request.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/MergeRequest" }
-        "404": { $ref: "#/components/responses/NotFound" }
+              schema: { $ref: "#/components/schemas/MergeRequestDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/MergeRequestNotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    patch:
+      tags: [Merge requests]
+      operationId: updateMergeRequest
+      summary: Change, close or reopen a merge request
+      description: |
+        Needs `write`. Only the fields sent change. `state` closes (`closed`) or reopens
+        (`open`); a merged merge request keeps its state.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateMergeRequestRequest" }
+      responses:
+        "200":
+          description: The merge request after the change.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MergeRequestDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/MergeRequestNotFound" }
+        "409":
+          description: |
+            The merge request is merged, it changed meanwhile, or reopening it would make a
+            second open merge request for the same branches.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "another open merge request has the same branches" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /repos/{owner}/{repo}/merge-requests/{number}/diff:
@@ -856,14 +927,29 @@ paths:
     get:
       tags: [Merge requests]
       operationId: getMergeRequestDiff
-      summary: Get merge request diff
-      x-status: draft
+      summary: Get merge request commits and changes
+      description: |
+        An open or closed merge request is compared live, target branch to source branch, so
+        a push to the source shows at once (FR-39). A merged one is compared between the
+        commits saved at the merge, so it keeps its diff after the source branch is deleted.
       responses:
         "200":
-          description: Changes of the merge request.
+          description: Commits and changes of the merge request.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Diff" }
+              schema: { $ref: "#/components/schemas/Comparison" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: No such repository or merge request, or a branch of the merge request no longer exists.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "a branch of this merge request no longer exists" }
+        "409":
+          description: The branches no longer have a common history.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /repos/{owner}/{repo}/merge-requests/{number}/comments:
@@ -919,17 +1005,45 @@ paths:
       tags: [Merge requests]
       operationId: approveMergeRequest
       summary: Approve merge request
-      x-status: draft
+      description: |
+        Needs `write` (FR-41). Approves the source branch's current commit; approving again
+        after a push moves the approval to the new commit. Authors cannot approve their own
+        merge request. Approvals do not block merging yet: required approvals come with
+        branch rules (FR-36).
       responses:
-        "204": { description: Approved by the caller. }
+        "200":
+          description: The merge request with the caller's approval.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MergeRequestDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403":
+          description: The caller cannot write to the repository, or is the merge request's author.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "you cannot approve your own merge request" }
+        "404": { $ref: "#/components/responses/MergeRequestNotFound" }
+        "409":
+          description: The merge request is not open, or a branch of it no longer exists.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "503": { $ref: "#/components/responses/Unavailable" }
     delete:
       tags: [Merge requests]
       operationId: unapproveMergeRequest
       summary: Withdraw approval
-      x-status: draft
+      description: Needs `write`. Withdrawing without an approval is not an error.
       responses:
-        "204": { description: The caller's approval was withdrawn. }
+        "200":
+          description: The merge request without the caller's approval.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MergeRequestDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/MergeRequestNotFound" }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /repos/{owner}/{repo}/merge-requests/{number}/merge:
@@ -941,27 +1055,35 @@ paths:
       tags: [Merge requests]
       operationId: mergeMergeRequest
       summary: Merge a merge request
-      x-status: draft
+      description: |
+        Needs `write` (FR-42). git-svc merges the source branch into the target branch with
+        the chosen strategy, only if the source is still at `sha`. A failed pipeline does not
+        block the merge; Dash warns (FR-59).
+
+        If the answer is lost (`503`), the merge may have happened: the next `GET` of the merge
+        request tells, and shows it merged if it was. Sending the same request again is safe:
+        it never merges twice.
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [strategy]
-              properties:
-                strategy: { type: string, enum: [merge_commit, squash, fast_forward] }
+            schema: { $ref: "#/components/schemas/MergeRequestMerge" }
       responses:
         "200":
           description: Merged.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/MergeRequest" }
+              schema: { $ref: "#/components/schemas/MergeRequestDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/MergeRequestNotFound" }
         "409":
-          description: Conflicts, failed pipeline, missing approvals or branch protection block the merge.
+          description: The merge was refused; `reason` says why (FR-43).
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Error" }
+              schema: { $ref: "#/components/schemas/MergeRefusal" }
+              example: { error: "the source branch has new commits; review them first", reason: source_moved }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   # -------------------------------------------------------------- Issues (draft)
@@ -1163,7 +1285,7 @@ paths:
         "204": { description: Marked as read. }
         "503": { $ref: "#/components/responses/Unavailable" }
 
-  # ----------------------------------------------------------- Pipelines (draft)
+  # ------------------------------------------------------------------------ Pipelines
   /repos/{owner}/{repo}/pipelines:
     parameters:
       - $ref: "#/components/parameters/Owner"
@@ -1600,6 +1722,12 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: "repository not found" }
+    MergeRequestNotFound:
+      description: No such repository, or no such merge request in it.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "merge request not found" }
 
     CIUnavailable:
       description: |
@@ -1895,32 +2023,143 @@ components:
             Null for binary files and when `truncated` is true. An empty string when only the
             mode or the name changed (a rename without edits), since there are no hunks.
 
-    Diff:
+    Comparison:
       type: object
-      x-status: draft
+      description: What a head ref brings to a base ref (git-svc's `CompareRefs`).
+      required: [base_sha, head_sha, merge_base_sha, ahead_by, behind_by, commits, commits_truncated, stats, files, files_truncated]
       properties:
-        base_sha: { type: string }
-        head_sha: { type: string }
-        commits: { type: array, items: { $ref: "#/components/schemas/Commit" } }
+        base_sha: { type: string, description: Commit the base pointed to. }
+        head_sha: { type: string, description: Commit the head pointed to. }
+        merge_base_sha: { type: string, description: Best common ancestor; the changes are measured from it. }
+        ahead_by: { type: integer, description: Commits the head has and the base lacks. }
+        behind_by: { type: integer, description: Commits the base has and the head lacks. Above 0, a fast-forward is not possible. }
+        commits: { type: array, items: { $ref: "#/components/schemas/Commit" }, description: "The commits of `ahead_by`, newest first, at most 250." }
+        commits_truncated: { type: boolean, description: More than 250 commits; only the newest 250 are listed. }
         stats: { $ref: "#/components/schemas/DiffStats" }
-        files: { type: array, items: { $ref: "#/components/schemas/FileDiff" } }
+        files:
+          type: array
+          items: { $ref: "#/components/schemas/FileDiff" }
+          description: Changed files from the merge base to the head, by path, at most 300; as in `CommitDetail`.
+        files_truncated: { type: boolean, description: More than 300 files changed; the rest are left out. }
+
+    MergeRequestState:
+      type: string
+      enum: [open, closed, merged]
+
+    MergeStrategy:
+      type: string
+      enum: [merge_commit, squash, fast_forward]
+      description: |
+        `merge_commit` adds a commit with both branches as parents. `squash` adds one commit
+        with all the changes on the target branch; its author is the merge request's author
+        and its committer the merging user. `fast_forward` moves the target branch to the
+        source commit and needs a target branch the source branch contains.
 
     MergeRequest:
       type: object
-      x-status: draft
+      required: [number, title, description, state, author, source_branch, target_branch, created_at, updated_at, closed_at, closed_by, merged_at, merged_by, merge_strategy, merge_commit_sha]
       properties:
-        number: { type: integer }
-        title: { type: string }
-        description: { type: string }
-        state: { type: string, enum: [open, merged, closed] }
-        author: { $ref: "#/components/schemas/UserRef" }
-        source_branch: { type: string }
-        target_branch: { type: string }
-        approvals: { type: array, items: { $ref: "#/components/schemas/UserRef" } }
-        mergeable: { type: boolean }
-        pipeline: { oneOf: [{ $ref: "#/components/schemas/PipelineSummary" }, { type: "null" }] }
+        number: { type: integer, minimum: 1, description: "Per repository, shown as `!12`." }
+        title: { type: string, minLength: 1, maxLength: 255 }
+        description: { type: string, description: Markdown. }
+        state: { $ref: "#/components/schemas/MergeRequestState" }
+        author: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }], description: Null when the account is gone. }
+        source_branch: { type: string, description: Branch name, without `refs/heads/`. }
+        target_branch: { type: string, description: Branch name, without `refs/heads/`. }
         created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        closed_at: { type: [string, "null"], format: date-time, description: Set while closed. }
+        closed_by: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
         merged_at: { type: [string, "null"], format: date-time }
+        merged_by: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        merge_strategy: { oneOf: [{ $ref: "#/components/schemas/MergeStrategy" }, { type: "null" }] }
+        merge_commit_sha:
+          type: [string, "null"]
+          description: |
+            The target branch's commit after the merge: the merge or squash commit, or the
+            source commit after a fast-forward. Null before the merge, and when dash-api
+            finished a merge whose answer was lost.
+
+    MergeRequestDetail:
+      allOf:
+        - $ref: "#/components/schemas/MergeRequest"
+        - type: object
+          required: [approvals, merge_status, pipeline]
+          properties:
+            approvals: { type: array, items: { $ref: "#/components/schemas/Approval" }, description: Oldest first. }
+            merge_status:
+              oneOf: [{ $ref: "#/components/schemas/MergeStatus" }, { type: "null" }]
+              description: Whether it can be merged now. Null unless open.
+            pipeline:
+              oneOf: [{ $ref: "#/components/schemas/PipelineSummary" }, { type: "null" }]
+              description: The newest pipeline of the source branch (FR-59). Null without CI, without pipelines, or while ci-svc is unreachable.
+
+    Approval:
+      type: object
+      required: [user, sha, created_at]
+      properties:
+        user: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }] }
+        sha: { type: string, description: The source commit that was approved. Older than `merge_status.source_sha` after a push. }
+        created_at: { type: string, format: date-time }
+
+    MergeStatus:
+      type: object
+      description: git-svc's `CheckMerge` of the branches as they are now (FR-43).
+      required: [status, mergeable, can_fast_forward, source_sha, target_sha, conflicts, conflicts_truncated]
+      properties:
+        status:
+          type: string
+          enum: [clean, conflicts, already_merged, unrelated, missing_branch]
+          description: |
+            `already_merged`: the target branch has every change of the source branch.
+            `unrelated`: no common history. `missing_branch`: the source or target branch
+            was deleted.
+        mergeable: { type: boolean, description: "`status` is `clean`." }
+        can_fast_forward: { type: boolean }
+        source_sha: { type: [string, "null"], description: "The commit to send as `sha` when merging." }
+        target_sha: { type: [string, "null"] }
+        conflicts: { type: array, items: { type: string }, description: Paths with conflicts. }
+        conflicts_truncated: { type: boolean }
+
+    CreateMergeRequestRequest:
+      type: object
+      required: [title, source_branch, target_branch]
+      additionalProperties: false
+      properties:
+        title: { type: string, minLength: 1, maxLength: 255, description: Trimmed. }
+        description: { type: string }
+        source_branch: { type: string, minLength: 1, maxLength: 255, description: "Branch name, without `refs/heads/`." }
+        target_branch: { type: string, minLength: 1, maxLength: 255, description: "Branch name, without `refs/heads/`." }
+
+    UpdateMergeRequestRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title: { type: string, minLength: 1, maxLength: 255 }
+        description: { type: string }
+        state: { type: string, enum: [open, closed] }
+
+    MergeRequestMerge:
+      type: object
+      required: [strategy, sha]
+      additionalProperties: false
+      properties:
+        strategy: { $ref: "#/components/schemas/MergeStrategy" }
+        sha:
+          type: string
+          pattern: "^([0-9a-f]{40}|[0-9a-f]{64})$"
+          description: "The source commit the user reviewed, `merge_status.source_sha`. The merge is refused if the source branch has moved."
+        message: { type: string, description: "Commit message; empty for the default. Ignored by `fast_forward`." }
+
+    MergeRefusal:
+      type: object
+      required: [error, reason]
+      properties:
+        error: { type: string }
+        reason:
+          type: string
+          enum: [not_open, missing_branch, source_moved, target_moved, conflicts, already_merged, unrelated, fast_forward_impossible]
+          description: "`target_moved`: the target branch kept changing during the merge; try again."
 
     DiffPosition:
       type: object

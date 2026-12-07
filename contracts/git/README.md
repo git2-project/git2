@@ -45,17 +45,17 @@ The decisions behind these RPCs (ref rules, limits, ordering, and what is left o
 
 ## Merge requests
 
-`DiffService` and `OperationService` back dash-api's merge request endpoints (draft in [`contracts/dash-api/`](../dash-api/README.md)):
+`DiffService` and `OperationService` back dash-api's merge request endpoints ([`contracts/dash-api/`](../dash-api/README.md)):
 
 | dash-api | git-svc RPC |
 |---|---|
 | `GET …/compare?base&head` | `DiffService.CompareRefs` |
-| `GET …/merge-requests/{number}/diff` | `DiffService.CompareRefs`, with the target branch as `base` and the source branch as `head` |
-| `MergeRequest.mergeable` and the merge box | `OperationService.CheckMerge` |
+| `GET …/merge-requests/{number}/diff` | `DiffService.CompareRefs`, with the target branch as `base` and the source branch as `head`; once merged, with the commits saved at the merge |
+| `MergeRequestDetail.merge_status`, approvals (the approved commit) and the merge box | `OperationService.CheckMerge` |
 | `POST …/merge-requests/{number}/merge` | `OperationService.MergeBranches` |
 
 - `CompareRefs` is the three-dot diff (`git diff base...head`): the commits after the merge base and the changes from it, at most 250 commits and with `GetCommit`'s file limits. Nothing is stored; every call reads the refs' current commits. `head_sha` and `merge_base_sha` fix the diff, so inline comments can be anchored to them (FR-40).
-- git-svc does not decide who may merge. dash-api checks the user's role, the target branch's rules and the approvals before it calls `MergeBranches` (FR-36). A merge does not run the push hook, so branch rules that git-svc applies to pushes (WBS-7.1) do not cover merges.
+- git-svc does not decide who may merge. dash-api checks the user's level before it calls `MergeBranches` (`write` in v0); the target branch's rules and required approvals come with FR-36. A merge does not run the push hook, so branch rules that git-svc applies to pushes (WBS-7.1) do not cover merges.
 - `MergeBranches` needs `expected_source_sha`, the source commit the reviewers saw (for example `CheckMergeResponse.source_sha`); if the source has moved, nothing is merged. A target that moved is merged again against its new tip.
 - A merge that is not possible is a `MergeStatus` from `CheckMerge` (`CONFLICTS`, `ALREADY_MERGED`, `UNRELATED`), and `FAILED_PRECONDITION` with a `MergeError` detail (the reason, the current SHAs, the conflicting files) from `MergeBranches`. `ABORTED` means the target kept moving; nothing changed and the call may be retried. ADR 0017 maps both to dash-api's `409`.
 - Calling `MergeBranches` again with the same request is safe: a merge that already happened answers `MERGE_ERROR_REASON_ALREADY_MERGED`.

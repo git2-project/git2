@@ -1,8 +1,9 @@
 // Package dashapi is git2's Dash plane API (contracts/dash-api):
-// repositories, code browsing and pipelines. Repository content lives in
-// git-svc (git.v1, contracts/git), pipelines in ci-svc (ci.v1,
-// contracts/ci), users and teams in auth-svc. Neither git-svc, ci-svc nor
-// the gateway checks repository access, so dash-api checks it on every call
+// repositories, code browsing, merge requests and pipelines. Repository
+// content lives in git-svc (git.v1, contracts/git), pipelines in ci-svc
+// (ci.v1, contracts/ci), users and teams in auth-svc; dash_api keeps
+// access grants and merge requests. Neither git-svc, ci-svc nor the gateway
+// checks repository access, so dash-api checks it on every call
 // (docs/design/repo-access-v0.md).
 package dashapi
 
@@ -56,6 +57,9 @@ type Deps struct {
 	Repos   gitv1.RepositoryServiceClient
 	Refs    gitv1.RefServiceClient
 	Commits gitv1.CommitServiceClient
+	// Diffs and Operations back merge requests (git-svc v0.5.0).
+	Diffs      gitv1.DiffServiceClient
+	Operations gitv1.OperationServiceClient
 
 	// Pipelines is ci-svc's PipelineService (ci.v1). Nil means the instance
 	// has no CI: the pipeline routes answer 503.
@@ -63,6 +67,9 @@ type Deps struct {
 
 	// Store is dash-api's own schema, dash_api: visibility and grants.
 	Store RepoStore
+	// MergeRequests is dash_api's merge requests and approvals;
+	// *PostgresStore is both.
+	MergeRequests MRStore
 	// Access decides a user's level on a repository; cmd/git2 passes
 	// NewAccess(Store, Teams). Nil means only the owner may use a
 	// repository, which only tests rely on.
@@ -82,9 +89,10 @@ type Handler struct {
 }
 
 func NewHandler(deps Deps) (*Handler, error) {
-	if deps.Users == nil || deps.Teams == nil || deps.Store == nil || deps.Repos == nil || deps.Refs == nil ||
-		deps.Commits == nil || deps.JWT == nil || deps.Redis == nil || deps.ExternalURL == "" {
-		return nil, errors.New("dashapi: Users, Teams, Store, Repos, Refs, Commits, JWT, Redis and ExternalURL are required")
+	if deps.Users == nil || deps.Teams == nil || deps.Store == nil || deps.MergeRequests == nil ||
+		deps.Repos == nil || deps.Refs == nil || deps.Commits == nil || deps.Diffs == nil || deps.Operations == nil ||
+		deps.JWT == nil || deps.Redis == nil || deps.ExternalURL == "" {
+		return nil, errors.New("dashapi: Users, Teams, Store, MergeRequests, Repos, Refs, Commits, Diffs, Operations, JWT, Redis and ExternalURL are required")
 	}
 	deps.ExternalURL = strings.TrimSuffix(deps.ExternalURL, "/")
 	access := deps.Access
@@ -125,6 +133,17 @@ func (h *Handler) Mount(r chi.Router) {
 			r.With(read).Get("/raw", h.getRaw)
 			r.With(read).Get("/commits", h.listCommits)
 			r.With(read).Get("/commits/{sha}", h.getCommit)
+
+			// Merge requests (WBS-8.2, part 1).
+			r.With(read).Get("/compare", h.compare)
+			r.With(read).Get("/merge-requests", h.listMergeRequests)
+			r.With(write).Post("/merge-requests", h.createMergeRequest)
+			r.With(read).Get("/merge-requests/{number}", h.getMergeRequest)
+			r.With(write).Patch("/merge-requests/{number}", h.updateMergeRequest)
+			r.With(read).Get("/merge-requests/{number}/diff", h.getMergeRequestDiff)
+			r.With(write).Post("/merge-requests/{number}/approvals", h.approve)
+			r.With(write).Delete("/merge-requests/{number}/approvals", h.unapprove)
+			r.With(write).Post("/merge-requests/{number}/merge", h.merge)
 
 			// Pipelines (WBS-10.5). Each route also checks that the pipeline
 			// or job in the URL belongs to this repository.
