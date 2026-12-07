@@ -165,6 +165,36 @@ describe("pipeline list", () => {
     expect(url.searchParams.get("ref")).toBe("refs/heads/main");
   });
 
+  it("runs a pipeline on a branch", async () => {
+    const branch = (name: string) => ({
+      name,
+      commit: { sha: sha("a"), title: "x", committed_at: when },
+      default: name === "main",
+      protected: false,
+    });
+    on("/api/repos/ada/billing/pipelines", { pipelines: [] });
+    on("/api/repos/ada/billing/branches", { branches: [branch("main"), branch("feature")] });
+    on("/api/repos/ada/billing/pipelines", () => json({ ...pipeline, id: "p9" }, 201), "POST");
+    renderAt("/ada/billing/pipelines");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Run pipeline" }));
+    await screen.findByRole("option", { name: "feature" });
+    expect(screen.getByLabelText("Branch")).toHaveValue("main");
+    await userEvent.selectOptions(screen.getByLabelText("Branch"), "feature");
+    await userEvent.click(screen.getByRole("button", { name: "Run" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/ada/billing/pipelines/p9"));
+    const [, init] = calls("/api/repos/ada/billing/pipelines", "POST")[0];
+    expect(init?.body).toBe('{"ref":"refs/heads/feature"}');
+    expect((init?.headers as Record<string, string>)["Idempotency-Key"]).toMatch(/.+/);
+  });
+
+  it("hides Run pipeline below write access", async () => {
+    on("/api/repos/ada/billing/pipelines", { pipelines: [pipeline] });
+    renderAt("/ada/billing/pipelines", "read");
+    await screen.findByRole("link", { name: "Pipeline p1aaaaaa" });
+    expect(screen.queryByRole("button", { name: "Run pipeline" })).not.toBeInTheDocument();
+  });
+
   it("explains an empty list", async () => {
     on("/api/repos/ada/billing/pipelines", { pipelines: [] });
     renderAt("/ada/billing/pipelines");
