@@ -1062,7 +1062,8 @@ paths:
 
         If the answer is lost (`503`), the merge may have happened: the next `GET` of the merge
         request tells, and shows it merged if it was. Sending the same request again is safe:
-        it never merges twice.
+        it never merges twice, and once the merge request is merged at that `sha` it answers
+        `200` with the merged merge request.
       requestBody:
         required: true
         content:

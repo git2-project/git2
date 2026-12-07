@@ -689,7 +689,9 @@ func mergeRefused(w http.ResponseWriter, reason, msg string) {
 // It checks first (CheckMerge), records the attempt (StartMerge), then asks
 // git-svc to merge. If the answer is lost, the attempt stays recorded and
 // the next read of the merge request finishes it (see writeDetail). git-svc
-// never merges twice: a repeated call answers ALREADY_MERGED.
+// never merges twice: a repeated call answers ALREADY_MERGED. A repeat after
+// the merge request is merged answers 200 if it names the merged source
+// commit, and not_open otherwise.
 func (h *Handler) merge(w http.ResponseWriter, r *http.Request) {
 	var body mergeBody
 	if err := httpx.DecodeJSON(w, r, &body); err != nil {
@@ -707,6 +709,12 @@ func (h *Handler) merge(w http.ResponseWriter, r *http.Request) {
 	}
 	mr, ok := h.loadMergeRequest(w, r)
 	if !ok {
+		return
+	}
+	if mr.State == mrMerged && mr.SourceSHA == body.SHA {
+		// The same merge again: it finished, but its answer was lost on
+		// the way back. A repeat is safe, so it answers as the first did.
+		h.writeDetail(w, r, http.StatusOK, mr)
 		return
 	}
 	if mr.State != mrOpen {

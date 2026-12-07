@@ -1009,6 +1009,30 @@ func TestMergeRepeatedAfterLostAnswer(t *testing.T) {
 	}
 }
 
+// A repeat after a merge that finished, whose answer the client never got,
+// answers 200 with the merged merge request and does not merge again. A
+// different source commit is still refused.
+func TestMergeRepeatedAfterMerged(t *testing.T) {
+	h := newHarness(t)
+	h.seedMR(h.ada.ID, "feature", "main")
+	h.checkAnswers(gitv1.MergeStatus_MERGE_STATUS_CLEAN, true)
+	h.ops.merge = func(*gitv1.MergeBranchesRequest) (*gitv1.MergeBranchesResponse, error) {
+		return &gitv1.MergeBranchesResponse{OldTargetSha: sha2, NewTargetSha: mergeSHA}, nil
+	}
+	body := `{"strategy":"merge_commit","sha":"` + sha1 + `"}`
+	wantStatus(t, h.do(http.MethodPost, mrPath("1", "/merge"), h.adaToken, body), http.StatusOK)
+
+	rec := h.do(http.MethodPost, mrPath("1", "/merge"), h.adaToken, body)
+	wantStatus(t, rec, http.StatusOK)
+	if got := decodeInto[mergeRequestDetailJSON](t, rec); got.State != mrMerged || *got.MergeCommitSHA != mergeSHA {
+		t.Fatalf("repeat: %+v", got.mergeRequestJSON)
+	}
+	if n := len(h.ops.mergeCalls()); n != 1 {
+		t.Fatalf("%d merges, want 1", n)
+	}
+	wantRefusal(t, h.do(http.MethodPost, mrPath("1", "/merge"), h.adaToken, `{"strategy":"merge_commit","sha":"`+sha2+`"}`), "not_open")
+}
+
 // If recording the merge fails, the attempt stays for the next read.
 func TestMergeSaveFails(t *testing.T) {
 	h := newHarness(t)
