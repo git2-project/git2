@@ -796,6 +796,15 @@ a.g2-button.g2-primary:hover {
   gap: 8px;
 }
 
+.dash-settings {
+  display: grid;
+  gap: 32px;
+}
+
+.dash-secret-name {
+  font: 600 14px var(--dash-mono);
+}
+
 .dash-danger-zone {
   padding: 16px;
   border: 1px solid var(--g2-error-text);

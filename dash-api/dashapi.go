@@ -64,6 +64,10 @@ type Deps struct {
 	// Pipelines is ci-svc's PipelineService (ci.v1). Nil means the instance
 	// has no CI: the pipeline routes answer 503.
 	Pipelines civ1.PipelineServiceClient
+	// Secrets is ci-svc's SecretService, for a repository's CI secrets
+	// (FR-62). Nil means the instance has no CI: the secret routes answer
+	// 503.
+	Secrets civ1.SecretServiceClient
 
 	// Store is dash-api's own schema, dash_api: visibility and grants.
 	Store RepoStore
@@ -159,6 +163,15 @@ func (h *Handler) Mount(r chi.Router) {
 				r.With(read).Get("/jobs/{id}/log", h.streamJobLog)
 				r.With(read).Get("/jobs/{id}/artifacts", h.listArtifacts)
 				r.With(read).Get("/jobs/{id}/artifacts/{name}", h.downloadArtifact)
+			})
+
+			// CI secrets (FR-62): write-only values, for whoever may change
+			// the repository's settings.
+			r.Group(func(r chi.Router) {
+				r.Use(h.requireSecrets, maintain)
+				r.Get("/ci/secrets", h.listSecrets)
+				r.Put("/ci/secrets/{name}", h.putSecret)
+				r.Delete("/ci/secrets/{name}", h.deleteSecret)
 			})
 		})
 	})

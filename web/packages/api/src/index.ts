@@ -101,3 +101,5 @@ export type {
   MergeStrategy,
   UpdateMergeRequestRequest,
 } from "./mergeRequests";
+export { deleteCISecret, listCISecrets, putCISecret } from "./secrets";
+export type { CISecret, CISecretPage } from "./secrets";

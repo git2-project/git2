@@ -558,6 +558,7 @@ type harness struct {
 	refs    *fakeRefs
 	commits *fakeCommits
 	ci      *fakePipelines
+	secrets *fakeSecrets
 	diffs   *fakeDiffs
 	ops     *fakeOps
 	mrs     *memMRStore
@@ -576,7 +577,7 @@ type harnessOption func(*Deps)
 func withAccess(a AccessChecker) harnessOption { return func(d *Deps) { d.Access = a } }
 
 // withoutCI leaves ci-svc out, as on an instance without CI.
-func withoutCI() harnessOption { return func(d *Deps) { d.Pipelines = nil } }
+func withoutCI() harnessOption { return func(d *Deps) { d.Pipelines, d.Secrets = nil, nil } }
 
 // withRealAccess uses Access over the harness's store and teams, as cmd/git2
 // does.
@@ -598,6 +599,7 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 		refs:    &fakeRefs{},
 		commits: &fakeCommits{},
 		ci:      newFakePipelines(),
+		secrets: newFakeSecrets(),
 		diffs:   &fakeDiffs{},
 		ops:     &fakeOps{},
 		mrs:     newMemMRStore(),
@@ -626,6 +628,7 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 	gitv1.RegisterRefServiceServer(srv, h.refs)
 	gitv1.RegisterCommitServiceServer(srv, h.commits)
 	civ1.RegisterPipelineServiceServer(srv, h.ci)
+	civ1.RegisterSecretServiceServer(srv, h.secrets)
 	gitv1.RegisterDiffServiceServer(srv, h.diffs)
 	gitv1.RegisterOperationServiceServer(srv, h.ops)
 	go func() { _ = srv.Serve(lis) }()
@@ -646,6 +649,7 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 		Refs:          gitv1.NewRefServiceClient(conn),
 		Commits:       gitv1.NewCommitServiceClient(conn),
 		Pipelines:     civ1.NewPipelineServiceClient(conn),
+		Secrets:       civ1.NewSecretServiceClient(conn),
 		Diffs:         gitv1.NewDiffServiceClient(conn),
 		Operations:    gitv1.NewOperationServiceClient(conn),
 		MergeRequests: h.mrs,

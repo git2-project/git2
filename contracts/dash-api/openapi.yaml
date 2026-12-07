@@ -68,6 +68,8 @@ tags:
     description: Draft (WBS-9.1, W5)
   - name: Pipelines
     description: Pipelines, jobs, live job logs and artifacts (WBS-10.5, M3), from ci-svc's ci.v1. Run, retry and cancel need `write`.
+  - name: CI secrets
+    description: A repository's CI secrets (FR-62), from ci-svc's SecretService. Values are write-only. Needs `maintain`.
 
 paths:
   # ---------------------------------------------------------------- Repositories
@@ -1641,6 +1643,99 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
 
+  # ------------------------------------------------------------------ CI secrets
+  /repos/{owner}/{repo}/ci/secrets:
+    parameters:
+      - $ref: "#/components/parameters/Owner"
+      - $ref: "#/components/parameters/Repo"
+    get:
+      tags: [CI secrets]
+      operationId: listCISecrets
+      summary: List a repository's CI secrets
+      description: |
+        Needs `maintain`. Names and dates only, sorted by name: no call ever returns a value.
+        Every job of the repository gets each secret as an environment variable, and its value
+        is `[MASKED]` in job logs. An instance secret with the same name is overridden.
+      parameters:
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+      responses:
+        "200":
+          description: One page of secrets.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secrets]
+                properties:
+                  secrets: { type: array, items: { $ref: "#/components/schemas/CISecret" } }
+                  next_page_token: { $ref: "#/components/schemas/NextPageToken" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/CIUnavailable" }
+  /repos/{owner}/{repo}/ci/secrets/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Owner"
+      - $ref: "#/components/parameters/Repo"
+      - name: name
+        in: path
+        required: true
+        description: |
+          An environment variable name: 1–100 characters from `A-Z 0-9 _`, not starting with a
+          digit, `CI_` or `GIT2_`. ci-svc checks the rules.
+        schema: { type: string, pattern: "^[A-Z_][A-Z0-9_]*$", maxLength: 100, examples: [DEPLOY_TOKEN] }
+    put:
+      tags: [CI secrets]
+      operationId: putCISecret
+      summary: Add a CI secret or replace its value
+      description: |
+        Needs `maintain`. Adds the secret (`201`) or replaces its value (`200`), so repeating it
+        is safe. Jobs that start afterwards get the new value; running jobs keep theirs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PutCISecretRequest" }
+      responses:
+        "200":
+          description: The value was replaced.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CISecret" }
+        "201":
+          description: The secret was added.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CISecret" }
+        "400":
+          description: "`value` is missing, or ci-svc refused the name or the value. Its message names the field and the rule and is safe to show."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "name: names starting with \"CI_\" or \"GIT2_\" are reserved for git2" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/CIUnavailable" }
+    delete:
+      tags: [CI secrets]
+      operationId: deleteCISecret
+      summary: Delete a CI secret
+      description: Needs `maintain`. Jobs that start afterwards no longer get it.
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: No such repository (or the caller cannot read it), or no such secret.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "secret not found" }
+        "503": { $ref: "#/components/responses/CIUnavailable" }
+
 components:
   securitySchemes:
     bearer:
@@ -2379,6 +2474,23 @@ components:
           properties:
             pipeline: { $ref: "#/components/schemas/PipelineSummary" }
 
+    CISecret:
+      type: object
+      description: A CI secret's metadata. The value is never returned.
+      required: [name, created_at, updated_at]
+      properties:
+        name: { type: string, examples: [DEPLOY_TOKEN] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time, description: When the value was last set. }
+    PutCISecretRequest:
+      type: object
+      additionalProperties: false
+      required: [value]
+      properties:
+        value:
+          type: string
+          minLength: 1
+          description: 1 byte to 32 KiB of UTF-8 without NUL. Multi-line values (SSH keys) work.
     Artifact:
       type: object
       required: [name, size, sha256, created_at, expires_at]

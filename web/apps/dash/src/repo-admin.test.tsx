@@ -1,5 +1,5 @@
 import type { Repository } from "@git2/api";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -150,6 +150,7 @@ describe("new repository", () => {
 describe("repository settings", () => {
   it("deletes only after the name is typed back", async () => {
     answer = (method, path) => {
+      if (path === "/api/repos/ada/billing/ci/secrets") return json({ secrets: [] });
       if (path !== "/api/repos/ada/billing") return json({ error: "not found" }, 404);
       return method === "DELETE" ? new Response(null, { status: 204 }) : json(repository);
     };
@@ -174,13 +175,125 @@ describe("repository settings", () => {
   });
 
   it("explains a refusal and stays on the page", async () => {
-    answer = (method) =>
-      method === "DELETE" ? json({ error: "maintain access to the repository is required" }, 403) : json(repository);
+    answer = (method, path) =>
+      path.endsWith("/ci/secrets")
+        ? json({ secrets: [] })
+        : method === "DELETE"
+          ? json({ error: "maintain access to the repository is required" }, 403)
+          : json(repository);
     renderAt("/ada/billing/settings");
 
     await userEvent.type(await screen.findByLabelText(/to confirm/), "billing");
     await userEvent.click(screen.getByRole("button", { name: "Delete repository" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Maintain access to the repository is required.");
     expect(screen.getByRole("button", { name: "Delete repository" })).toBeEnabled();
+  });
+});
+
+describe("CI secrets", () => {
+  const secretsPath = "/api/repos/ada/billing/ci/secrets";
+  const at = (name: string) => ({ name, created_at: when, updated_at: when });
+
+  // stored answers the secret routes from a map, like ci-svc.
+  function stored(names: string[], put?: (name: string, value: string) => Response) {
+    const secrets = new Set(names);
+    answer = (method, path, body) => {
+      if (path === "/api/repos/ada/billing") return json(repository);
+      if (method === "GET" && path === secretsPath)
+        return json({ secrets: [...secrets].sort().map(at) });
+      const name = decodeURIComponent(path.slice(secretsPath.length + 1));
+      if (method === "PUT") {
+        const value = (body as { value: string }).value;
+        if (put) return put(name, value);
+        const created = !secrets.has(name);
+        secrets.add(name);
+        return json(at(name), created ? 201 : 200);
+      }
+      if (method === "DELETE") {
+        if (!secrets.delete(name)) return json({ error: "secret not found" }, 404);
+        return new Response(null, { status: 204 });
+      }
+      return json({ error: "not found" }, 404);
+    };
+  }
+
+  it("lists names only and adds a secret", async () => {
+    stored(["DEPLOY_TOKEN"]);
+    renderAt("/ada/billing/settings");
+
+    const list = await screen.findByRole("list", { name: "CI secrets" });
+    expect(within(list).getByText("DEPLOY_TOKEN")).toBeInTheDocument();
+
+    const save = screen.getByRole("button", { name: "Save secret" });
+    expect(save).toBeDisabled();
+    // Names are upper case: typing lower case is turned into it.
+    await userEvent.type(screen.getByLabelText("Name"), "registry_token");
+    expect(screen.getByLabelText("Name")).toHaveValue("REGISTRY_TOKEN");
+    await userEvent.type(screen.getByLabelText("Value"), "line 1{Enter}line 2");
+    await userEvent.click(save);
+
+    expect(await screen.findByRole("status")).toHaveTextContent("REGISTRY_TOKEN added.");
+    const [[, init]] = calls("PUT", `${secretsPath}/REGISTRY_TOKEN`);
+    expect(JSON.parse(String(init?.body))).toEqual({ value: "line 1\nline 2" });
+    // The form is cleared, so the value is not left on screen.
+    expect(screen.getByLabelText("Value")).toHaveValue("");
+    expect(await within(list).findByText("REGISTRY_TOKEN")).toBeInTheDocument();
+  });
+
+  it("updates a secret with a new value", async () => {
+    stored(["DEPLOY_TOKEN"]);
+    renderAt("/ada/billing/settings");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Update DEPLOY_TOKEN" }));
+    expect(screen.getByLabelText("Name")).toHaveValue("DEPLOY_TOKEN");
+    expect(screen.getByLabelText("Value")).toHaveFocus();
+    await userEvent.type(screen.getByLabelText("Value"), "new");
+    await userEvent.click(screen.getByRole("button", { name: "Save secret" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("DEPLOY_TOKEN updated.");
+  });
+
+  it("deletes only after a second click", async () => {
+    stored(["API_KEY", "DEPLOY_TOKEN"]);
+    renderAt("/ada/billing/settings");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Delete API_KEY" }));
+    expect(screen.getByText(/Jobs that start afterwards no longer get it/)).toBeInTheDocument();
+    expect(calls("DELETE", `${secretsPath}/API_KEY`)).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("API_KEY")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Delete API_KEY" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("API_KEY deleted.");
+    expect(calls("DELETE", `${secretsPath}/API_KEY`)).toHaveLength(1);
+    const list = screen.getByRole("list", { name: "CI secrets" });
+    await vi.waitFor(() => expect(within(list).queryByText("API_KEY")).not.toBeInTheDocument());
+  });
+
+  it("shows ci-svc's reason for a refused name", async () => {
+    stored([], () => json({ error: 'name: names starting with "CI_" or "GIT2_" are reserved for git2' }, 400));
+    renderAt("/ada/billing/settings");
+
+    await userEvent.type(await screen.findByLabelText("Name"), "CI_TOKEN");
+    await userEvent.type(screen.getByLabelText("Value"), "x");
+    await userEvent.click(screen.getByRole("button", { name: "Save secret" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent('Name: names starting with "CI_" or "GIT2_" are reserved for git2.');
+    // The value stays, so the name can be fixed without typing it again.
+    expect(screen.getByLabelText("Value")).toHaveValue("x");
+  });
+
+  it("says when the instance has no CI", async () => {
+    answer = (_, path) =>
+      path === secretsPath ? json({ error: "pipelines are not available on this instance" }, 503) : json(repository);
+    renderAt("/ada/billing/settings");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/CI secrets are unavailable/);
+  });
+
+  it("is not shown to someone without maintain", async () => {
+    answer = (_, path) => (path === "/api/repos/ada/billing" ? json({ ...repository, permission: "write" }) : json({ secrets: [] }));
+    renderAt("/ada/billing/settings");
+    await screen.findByRole("button", { name: "Delete repository" });
+    expect(screen.queryByRole("heading", { name: "CI secrets" })).not.toBeInTheDocument();
+    expect(calls("GET", secretsPath)).toHaveLength(0);
   });
 });

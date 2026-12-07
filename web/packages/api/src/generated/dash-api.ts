@@ -966,6 +966,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/repos/{owner}/{repo}/ci/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List a repository's CI secrets
+         * @description Needs `maintain`. Names and dates only, sorted by name: no call ever returns a value.
+         *     Every job of the repository gets each secret as an environment variable, and its value
+         *     is `[MASKED]` in job logs. An instance secret with the same name is overridden.
+         */
+        get: operations["listCISecrets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{repo}/ci/secrets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /**
+                 * @description An environment variable name: 1–100 characters from `A-Z 0-9 _`, not starting with a
+                 *     digit, `CI_` or `GIT2_`. ci-svc checks the rules.
+                 */
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Add a CI secret or replace its value
+         * @description Needs `maintain`. Adds the secret (`201`) or replaces its value (`200`), so repeating it
+         *     is safe. Jobs that start afterwards get the new value; running jobs keep theirs.
+         */
+        put: operations["putCISecret"];
+        post?: never;
+        /**
+         * Delete a CI secret
+         * @description Needs `maintain`. Jobs that start afterwards no longer get it.
+         */
+        delete: operations["deleteCISecret"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1482,6 +1542,22 @@ export interface components {
         };
         JobDetail: components["schemas"]["Job"] & {
             pipeline: components["schemas"]["PipelineSummary"];
+        };
+        /** @description A CI secret's metadata. The value is never returned. */
+        CISecret: {
+            /** @example DEPLOY_TOKEN */
+            name: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When the value was last set.
+             */
+            updated_at: string;
+        };
+        PutCISecretRequest: {
+            /** @description 1 byte to 32 KiB of UTF-8 without NUL. Multi-line values (SSH keys) work. */
+            value: string;
         };
         Artifact: {
             /** @example artifacts.tar.gz */
@@ -4010,6 +4086,146 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    listCISecrets: {
+        parameters: {
+            query?: {
+                page_size?: components["parameters"]["PageSize"];
+                /** @description `next_page_token` of the previous page. Opaque. */
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of secrets. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        secrets: components["schemas"]["CISecret"][];
+                        next_page_token?: components["schemas"]["NextPageToken"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["CIUnavailable"];
+        };
+    };
+    putCISecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /**
+                 * @description An environment variable name: 1–100 characters from `A-Z 0-9 _`, not starting with a
+                 *     digit, `CI_` or `GIT2_`. ci-svc checks the rules.
+                 */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutCISecretRequest"];
+            };
+        };
+        responses: {
+            /** @description The value was replaced. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CISecret"];
+                };
+            };
+            /** @description The secret was added. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CISecret"];
+                };
+            };
+            /** @description `value` is missing, or ci-svc refused the name or the value. Its message names the field and the rule and is safe to show. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "name: names starting with \"CI_\" or \"GIT2_\" are reserved for git2"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["CIUnavailable"];
+        };
+    };
+    deleteCISecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /**
+                 * @description An environment variable name: 1–100 characters from `A-Z 0-9 _`, not starting with a
+                 *     digit, `CI_` or `GIT2_`. ci-svc checks the rules.
+                 */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such repository (or the caller cannot read it), or no such secret. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "secret not found"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["CIUnavailable"];
         };
     };
 }

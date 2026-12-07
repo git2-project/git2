@@ -110,7 +110,10 @@ func run(ctx context.Context, cfg *config.Config) error {
 	// ci-svc is optional: without CI_SVC_GRPC_ADDR the instance has no CI and
 	// dash-api's pipeline routes say so. Its internal port is on the instance
 	// network too, and ci-svc checks no permissions: dash-api does.
-	var pipelines civ1.PipelineServiceClient
+	var (
+		pipelines civ1.PipelineServiceClient
+		secrets   civ1.SecretServiceClient
+	)
 	if cfg.CiSvcGRPCAddr != "" {
 		ciConn, err := grpc.NewClient(cfg.CiSvcGRPCAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 		if err != nil {
@@ -118,6 +121,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 		}
 		defer ciConn.Close()
 		pipelines = civ1.NewPipelineServiceClient(ciConn)
+		secrets = civ1.NewSecretServiceClient(ciConn)
 	}
 	// Repository access lives in dash-api's own schema, dash_api; teams come
 	// from auth-svc (docs/design/repo-access-v0.md).
@@ -134,6 +138,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 		Diffs:         gitv1.NewDiffServiceClient(gitConn),
 		Operations:    gitv1.NewOperationServiceClient(gitConn),
 		Pipelines:     pipelines,
+		Secrets:       secrets,
 		JWT:           jwtMgr,
 		Redis:         rdb,
 		ExternalURL:   cfg.ExternalURL,

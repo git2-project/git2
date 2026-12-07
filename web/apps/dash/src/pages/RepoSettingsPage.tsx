@@ -1,12 +1,14 @@
 import { deleteRepository } from "@git2/api";
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
+import { CISecrets } from "../components/CISecrets";
 import { formError } from "../lib/errors";
 import { useRepo } from "../repo/RepoContext";
 
-// RepoSettingsPage holds the repository's settings. For now only deletion,
-// which needs the name typed back (FR-26); dash-api checks maintain access.
-// Settings → Access comes with repository access (docs/design/repo-access-v0.md).
+// RepoSettingsPage holds the repository's settings: CI secrets (FR-62), for
+// maintainers only, and deletion, which needs the name typed back (FR-26).
+// dash-api checks maintain access for both. Settings → Access comes with
+// repository access (docs/design/repo-access-v0.md).
 export function RepoSettingsPage() {
   const { name, repository } = useRepo();
   const navigate = useNavigate();
@@ -30,7 +32,8 @@ export function RepoSettingsPage() {
   }
 
   return (
-    <section className="dash-page dash-narrow">
+    <section className="dash-page dash-narrow dash-settings">
+      {repository.permission === "maintain" && <CISecrets repo={name} />}
       <form className="dash-form dash-danger-zone" onSubmit={onDelete} noValidate>
         <h2>Delete this repository</h2>
         <p>
