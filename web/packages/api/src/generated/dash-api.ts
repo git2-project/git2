@@ -1205,7 +1205,7 @@ export interface components {
             merge_base_sha: string;
             /** @description Commits the head has and the base lacks. */
             ahead_by: number;
-            /** @description Commits the base has and the head lacks. Above 0 */
+            /** @description Commits the base has and the head lacks. Above 0, a fast-forward is not possible. */
             behind_by: number;
             /** @description The commits of `ahead_by`, newest first, at most 250. */
             commits: components["schemas"]["Commit"][];
@@ -1236,9 +1236,9 @@ export interface components {
             state: components["schemas"]["MergeRequestState"];
             /** @description Null when the account is gone. */
             author: components["schemas"]["UserRef"] | null;
-            /** @description Branch name */
+            /** @description Branch name, without `refs/heads/`. */
             source_branch: string;
-            /** @description Branch name */
+            /** @description Branch name, without `refs/heads/`. */
             target_branch: string;
             /** Format: date-time */
             created_at: string;

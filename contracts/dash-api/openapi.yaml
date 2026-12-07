@@ -2075,7 +2075,7 @@ components:
         head_sha: { type: string, description: Commit the head pointed to. }
         merge_base_sha: { type: string, description: Best common ancestor; the changes are measured from it. }
         ahead_by: { type: integer, description: Commits the head has and the base lacks. }
-        behind_by: { type: integer, description: Commits the base has and the head lacks. Above 0, a fast-forward is not possible. }
+        behind_by: { type: integer, description: "Commits the base has and the head lacks. Above 0, a fast-forward is not possible." }
         commits: { type: array, items: { $ref: "#/components/schemas/Commit" }, description: "The commits of `ahead_by`, newest first, at most 250." }
         commits_truncated: { type: boolean, description: More than 250 commits; only the newest 250 are listed. }
         stats: { $ref: "#/components/schemas/DiffStats" }
@@ -2107,8 +2107,8 @@ components:
         description: { type: string, description: Markdown. }
         state: { $ref: "#/components/schemas/MergeRequestState" }
         author: { oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }], description: Null when the account is gone. }
-        source_branch: { type: string, description: Branch name, without `refs/heads/`. }
-        target_branch: { type: string, description: Branch name, without `refs/heads/`. }
+        source_branch: { type: string, description: "Branch name, without `refs/heads/`." }
+        target_branch: { type: string, description: "Branch name, without `refs/heads/`." }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         closed_at: { type: [string, "null"], format: date-time, description: Set while closed. }
