@@ -75,3 +75,28 @@ export type {
   PipelineSummary,
   Stage,
 } from "./pipelines";
+export {
+  approveMergeRequest,
+  compareRefs,
+  createMergeRequest,
+  getMergeRequest,
+  getMergeRequestDiff,
+  listMergeRequests,
+  mergeMergeRequest,
+  unapproveMergeRequest,
+  updateMergeRequest,
+} from "./mergeRequests";
+export type {
+  Approval,
+  Comparison,
+  CreateMergeRequestRequest,
+  MergeRefusalReason,
+  MergeRequest,
+  MergeRequestDetail,
+  MergeRequestMerge,
+  MergeRequestPage,
+  MergeRequestState,
+  MergeStatus,
+  MergeStrategy,
+  UpdateMergeRequestRequest,
+} from "./mergeRequests";

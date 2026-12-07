@@ -57,3 +57,26 @@ export function jobLink(name: RepoName, id: string): string {
 export function shortId(id: string): string {
   return id.slice(0, 8);
 }
+
+// mergeRequestsLink lists merge requests: open ones, or those of state.
+export function mergeRequestsLink(name: RepoName, state?: string): string {
+  const base = `${repoHome(name)}/merge-requests`;
+  return state && state !== "open" ? `${base}?state=${encodeURIComponent(state)}` : base;
+}
+
+export type MergeRequestTab = "overview" | "commits" | "changes";
+
+export function mergeRequestLink(name: RepoName, number: number, tab: MergeRequestTab = "overview"): string {
+  const base = `${repoHome(name)}/merge-requests/${number}`;
+  return tab === "overview" ? base : `${base}?tab=${tab}`;
+}
+
+// newMergeRequestLink opens the new merge request page, with the branches
+// chosen when given.
+export function newMergeRequestLink(name: RepoName, source?: string, target?: string): string {
+  const params = new URLSearchParams();
+  if (source) params.set("source", source);
+  if (target) params.set("target", target);
+  const qs = params.toString();
+  return `${repoHome(name)}/merge-requests/new${qs ? `?${qs}` : ""}`;
+}
