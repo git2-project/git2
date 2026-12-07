@@ -2,7 +2,7 @@ import { getRepository } from "@git2/api";
 import { useMemo, useState } from "react";
 import { Link, Outlet, useLocation, useParams } from "react-router-dom";
 import { Await } from "../components/Status";
-import { commitsLink, repoHome, settingsLink } from "../lib/paths";
+import { commitsLink, pipelinesLink, repoHome, settingsLink } from "../lib/paths";
 import { useApi } from "../lib/useApi";
 import { RepoContext } from "./RepoContext";
 
@@ -28,6 +28,7 @@ export function RepoLayout() {
             <RepoTabs
               home={repoHome(name)}
               commits={commitsLink(name, repository.default_branch)}
+              pipelines={pipelinesLink(name)}
               settings={settingsLink(name)}
             />
           </header>
@@ -39,18 +40,31 @@ export function RepoLayout() {
 }
 
 // RepoTabs: Code is active on the home, tree and blob pages, Commits on the
-// history and on a single commit, Settings on the settings page. Settings
-// shows for everyone until the repository carries the caller's permission;
-// dash-api refuses what the caller may not do.
-function RepoTabs({ home, commits, settings }: { home: string; commits: string; settings: string }) {
+// history and on a single commit, Pipelines on pipelines and jobs, Settings
+// on the settings page. Settings shows for everyone until the repository
+// carries the caller's permission; dash-api refuses what the caller may not
+// do.
+function RepoTabs({
+  home,
+  commits,
+  pipelines,
+  settings,
+}: {
+  home: string;
+  commits: string;
+  pipelines: string;
+  settings: string;
+}) {
   const { pathname } = useLocation();
   const rest = pathname.slice(home.length);
   const tab =
     rest.startsWith("/commits/") || rest.startsWith("/commit/")
       ? "commits"
-      : rest === "/settings" || rest.startsWith("/settings/")
-        ? "settings"
-        : "code";
+      : rest === "/pipelines" || rest.startsWith("/pipelines/") || rest.startsWith("/jobs/")
+        ? "pipelines"
+        : rest === "/settings" || rest.startsWith("/settings/")
+          ? "settings"
+          : "code";
   const current = (t: string) => (tab === t ? "page" : undefined);
   return (
     <nav className="dash-tabs" aria-label="Repository">
@@ -59,6 +73,9 @@ function RepoTabs({ home, commits, settings }: { home: string; commits: string; 
       </Link>
       <Link to={commits} aria-current={current("commits")}>
         Commits
+      </Link>
+      <Link to={pipelines} aria-current={current("pipelines")}>
+        Pipelines
       </Link>
       <Link to={settings} aria-current={current("settings")}>
         Settings

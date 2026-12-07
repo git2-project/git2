@@ -38,3 +38,22 @@ export function settingsLink(name: RepoName): string {
 export function shortSha(sha: string): string {
   return sha.slice(0, 7);
 }
+
+// pipelinesLink lists pipelines, of one full ref name when given.
+export function pipelinesLink(name: RepoName, ref?: string): string {
+  const base = `${repoHome(name)}/pipelines`;
+  return ref ? `${base}?ref=${encodeURIComponent(ref)}` : base;
+}
+
+export function pipelineLink(name: RepoName, id: string): string {
+  return `${repoHome(name)}/pipelines/${encodeURIComponent(id)}`;
+}
+
+export function jobLink(name: RepoName, id: string): string {
+  return `${repoHome(name)}/jobs/${encodeURIComponent(id)}`;
+}
+
+// shortId shows a pipeline's UUID as its first 8 characters.
+export function shortId(id: string): string {
+  return id.slice(0, 8);
+}

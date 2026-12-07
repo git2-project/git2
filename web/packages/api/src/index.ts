@@ -51,3 +51,27 @@ export type {
   Tree,
   TreeEntry,
 } from "./repos";
+export {
+  cancelPipeline,
+  downloadArtifact,
+  followJobLog,
+  getJob,
+  getPipeline,
+  listArtifacts,
+  listPipelines,
+  retryJob,
+  retryPipeline,
+} from "./pipelines";
+export type {
+  Artifact,
+  FailureReason,
+  FollowLogOptions,
+  Job,
+  JobDetail,
+  JobStatus,
+  Pipeline,
+  PipelinePage,
+  PipelineStatus,
+  PipelineSummary,
+  Stage,
+} from "./pipelines";

@@ -1,0 +1,120 @@
+import { ApiError, listPipelines, type Pipeline, type RepoName } from "@git2/api";
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { duration, isFinal, refName, stageStatus, StatusBadge, StatusIcon } from "../components/PipelineBits";
+import { ErrorView, Loading } from "../components/Status";
+import { fullDate, timeAgo } from "../lib/format";
+import { commitLink, pipelineLink, pipelinesLink, shortId, shortSha } from "../lib/paths";
+import { usePolled } from "../lib/usePolled";
+import { useRepo } from "../repo/RepoContext";
+
+// While a pipeline on the first page runs, the page asks again this often.
+const POLL_MS = 5000;
+
+// PipelinesPage lists a repository's pipelines, newest first (FR-58),
+// optionally of one ref (?ref=refs/heads/main). The first page refreshes
+// itself while a pipeline on it runs; older pages load on demand.
+export function PipelinesPage() {
+  const { name } = useRepo();
+  const [search] = useSearchParams();
+  const ref = search.get("ref") ?? "";
+
+  const first = usePolled(
+    (signal) => listPipelines(name, { ref: ref || undefined, signal }),
+    [name, ref],
+    (page) => (page.pipelines.some((p) => !isFinal(p.status)) ? POLL_MS : null),
+  );
+  const [older, setOlder] = useState<{ ref: string; pipelines: Pipeline[]; next?: string } | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<ApiError | null>(null);
+
+  if (first.state.status === "loading") return <Loading />;
+  if (first.state.status === "error") return <ErrorView error={first.state.error} />;
+
+  const page = first.state.data;
+  const extra = older?.ref === ref ? older : null;
+  const pipelines = [...page.pipelines, ...(extra?.pipelines ?? [])];
+  const next = extra ? extra.next : (page.next_page_token ?? undefined);
+
+  const loadMore = () => {
+    setLoadingMore(true);
+    setMoreError(null);
+    listPipelines(name, { ref: ref || undefined, pageToken: next }).then(
+      (p) => {
+        setOlder({ ref, pipelines: [...(extra?.pipelines ?? []), ...p.pipelines], next: p.next_page_token ?? undefined });
+        setLoadingMore(false);
+      },
+      (err: unknown) => {
+        setMoreError(err instanceof ApiError ? err : new ApiError(0, String(err)));
+        setLoadingMore(false);
+      },
+    );
+  };
+
+  return (
+    <section className="dash-page">
+      {ref && (
+        <div className="dash-toolbar">
+          <span>
+            Pipelines of <code>{refName(ref)}</code>{" "}
+            <Link to={pipelinesLink(name)} className="g2-muted">
+              (show all)
+            </Link>
+          </span>
+        </div>
+      )}
+      {pipelines.length === 0 ? (
+        <div className="dash-empty">
+          <h2>No pipelines yet</h2>
+          <p className="g2-muted">
+            A push starts a pipeline when the commit has a <code>.git2-ci.yml</code> file.
+          </p>
+        </div>
+      ) : (
+        <ul className="dash-list">
+          {pipelines.map((p) => (
+            <PipelineRow key={p.id} name={name} pipeline={p} />
+          ))}
+        </ul>
+      )}
+      {moreError && <ErrorView error={moreError} />}
+      {loadingMore && <Loading />}
+      {!loadingMore && next && (
+        <button type="button" className="g2-button" onClick={loadMore}>
+          Load more
+        </button>
+      )}
+    </section>
+  );
+}
+
+function PipelineRow({ name, pipeline: p }: { name: RepoName; pipeline: Pipeline }) {
+  const took = duration(p.started_at, p.finished_at);
+  const by = p.triggered_by?.username;
+  return (
+    <li className="dash-list-row dash-pipeline-row">
+      <div className="dash-pipeline-main">
+        <StatusBadge status={p.status} />
+        <Link to={pipelineLink(name, p.id)} className="dash-repo-name">
+          Pipeline {shortId(p.id)}
+        </Link>
+        <p className="g2-muted">
+          <Link to={pipelinesLink(name, p.ref)}>{refName(p.ref)}</Link> ·{" "}
+          <Link to={commitLink(name, p.commit_sha)} className="dash-sha">
+            {shortSha(p.commit_sha)}
+          </Link>{" "}
+          · {p.trigger === "manual" ? "run" : "pushed"}
+          {by ? ` by ${by}` : ""} <span title={fullDate(p.created_at)}>{timeAgo(p.created_at)}</span>
+          {took ? ` · ${took}` : ""}
+        </p>
+      </div>
+      <ol className="dash-stage-dots" aria-label="Stages">
+        {p.stages.map((s) => (
+          <li key={s.name}>
+            <StatusIcon status={stageStatus(s)} title={`${s.name}: ${stageStatus(s)}`} />
+          </li>
+        ))}
+      </ol>
+    </li>
+  );
+}

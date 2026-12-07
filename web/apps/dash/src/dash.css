@@ -809,3 +809,221 @@ a.g2-button.g2-primary:hover {
   color: var(--g2-error-bg);
   background: var(--g2-error-text);
 }
+
+/* Pipelines and jobs (WBS-10.5) */
+
+.dash-ci-icon,
+.dash-ci-badge {
+  color: var(--g2-muted);
+}
+
+.dash-ci-success {
+  color: var(--dash-add-text);
+}
+
+.dash-ci-failed {
+  color: var(--dash-del-text);
+}
+
+.dash-ci-running,
+.dash-ci-pending {
+  color: var(--g2-primary);
+}
+
+.dash-ci-icon {
+  display: inline-block;
+  width: 1.2em;
+  text-align: center;
+  font-weight: 700;
+}
+
+.dash-ci-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}
+
+.dash-pipeline-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+
+.dash-pipeline-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.dash-pipeline-main p {
+  flex-basis: 100%;
+}
+
+.dash-stage-dots {
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dash-stages {
+  display: flex;
+  gap: 16px;
+  margin: 16px 0;
+  padding: 0 0 8px;
+  overflow-x: auto;
+  list-style: none;
+}
+
+.dash-stage {
+  flex: 0 0 220px;
+}
+
+.dash-stage h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  text-transform: capitalize;
+}
+
+.dash-stage ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dash-job-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  color: var(--g2-text);
+  text-decoration: none;
+  background: var(--g2-surface);
+  border: 1px solid var(--g2-border);
+  border-radius: var(--g2-radius);
+}
+
+.dash-job-card:hover {
+  border-color: var(--g2-primary);
+}
+
+.dash-job-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dash-job-time {
+  font-size: 12px;
+}
+
+.dash-job-reason {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--dash-del-text);
+}
+
+.dash-log-box {
+  margin: 16px 0;
+  border: 1px solid var(--g2-border);
+  border-radius: var(--g2-radius);
+  overflow: hidden;
+}
+
+.dash-log-toolbar {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 12px;
+  font-size: 13px;
+  background: var(--g2-surface);
+  border-bottom: 1px solid var(--g2-border);
+}
+
+/* The log keeps a dark terminal look in both themes, as job output is
+   written for terminals. */
+.dash-log {
+  max-height: 70vh;
+  margin: 0;
+  padding: 8px 0;
+  overflow: auto;
+  font: 13px/1.5 var(--dash-mono);
+  color: #d6dbe1;
+  background: #0f1216;
+}
+
+.dash-log-line {
+  display: flex;
+  padding-right: 12px;
+}
+
+.dash-log-line:hover {
+  background: rgb(255 255 255 / 0.04);
+}
+
+.dash-log-line > span:last-child {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.dash-log-n {
+  flex: 0 0 4em;
+  padding-right: 12px;
+  color: #6b7480;
+  text-align: right;
+  user-select: none;
+}
+
+.dash-ansi-bold { font-weight: 700; }
+.dash-ansi-dim { opacity: 0.7; }
+.dash-ansi-italic { font-style: italic; }
+.dash-ansi-underline { text-decoration: underline; }
+.dash-ansi-30 { color: #6e7681; }
+.dash-ansi-31 { color: #ff7b72; }
+.dash-ansi-32 { color: #3fb950; }
+.dash-ansi-33 { color: #d29922; }
+.dash-ansi-34 { color: #58a6ff; }
+.dash-ansi-35 { color: #bc8cff; }
+.dash-ansi-36 { color: #39c5cf; }
+.dash-ansi-37 { color: #d6dbe1; }
+.dash-ansi-90 { color: #8b949e; }
+.dash-ansi-91 { color: #ffa198; }
+.dash-ansi-92 { color: #56d364; }
+.dash-ansi-93 { color: #e3b341; }
+.dash-ansi-94 { color: #79c0ff; }
+.dash-ansi-95 { color: #d2a8ff; }
+.dash-ansi-96 { color: #56d4dd; }
+.dash-ansi-97 { color: #ffffff; }
+.dash-ansi-40 { background: #484f58; }
+.dash-ansi-41 { background: #b62324; }
+.dash-ansi-42 { background: #238636; }
+.dash-ansi-43 { background: #9e6a03; }
+.dash-ansi-44 { background: #1f6feb; }
+.dash-ansi-45 { background: #8957e5; }
+.dash-ansi-46 { background: #1b7c83; }
+.dash-ansi-47 { background: #b1bac4; }
+.dash-ansi-100 { background: #6e7681; }
+.dash-ansi-101 { background: #da3633; }
+.dash-ansi-102 { background: #2ea043; }
+.dash-ansi-103 { background: #bb8009; }
+.dash-ansi-104 { background: #388bfd; }
+.dash-ansi-105 { background: #a371f7; }
+.dash-ansi-106 { background: #2b9aa0; }
+.dash-ansi-107 { background: #d6dbe1; }
+
+.dash-artifacts h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}

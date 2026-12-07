@@ -5,7 +5,10 @@ import { dashIntro } from "./intro";
 import { BlobPage } from "./pages/BlobPage";
 import { CommitPage } from "./pages/CommitPage";
 import { CommitsPage } from "./pages/CommitsPage";
+import { JobPage } from "./pages/JobPage";
 import { NewRepositoryPage } from "./pages/NewRepositoryPage";
+import { PipelinePage } from "./pages/PipelinePage";
+import { PipelinesPage } from "./pages/PipelinesPage";
 import { RepoListPage } from "./pages/RepoListPage";
 import { RepoSettingsPage } from "./pages/RepoSettingsPage";
 import { TreePage } from "./pages/TreePage";
@@ -46,6 +49,9 @@ export function App() {
             <Route path="blob/:ref/*" element={<BlobPage />} />
             <Route path="commits/:ref" element={<CommitsPage />} />
             <Route path="commit/:sha" element={<CommitPage />} />
+            <Route path="pipelines" element={<PipelinesPage />} />
+            <Route path="pipelines/:id" element={<PipelinePage />} />
+            <Route path="jobs/:id" element={<JobPage />} />
             <Route path="settings" element={<RepoSettingsPage />} />
           </Route>
         </Route>
