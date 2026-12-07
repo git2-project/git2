@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { JobPage } from "./pages/JobPage";
 import { PipelinePage } from "./pages/PipelinePage";
-import { PipelinesPage } from "./pages/PipelinesPage";
+import { IDLE_POLL_MS, PipelinesPage } from "./pages/PipelinesPage";
 import { RepoLayout } from "./repo/RepoLayout";
 
 vi.mock("@git2/ui", () => ({ useAuth: () => ({ user: { username: "ada" } }) }));
@@ -199,6 +199,20 @@ describe("pipeline list", () => {
     on("/api/repos/ada/billing/pipelines", { pipelines: [] });
     renderAt("/ada/billing/pipelines");
     expect(await screen.findByText("No pipelines yet")).toBeInTheDocument();
+  });
+
+  it("shows a new pipeline without a reload when nothing was running", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let n = 0;
+      on("/api/repos/ada/billing/pipelines", () => json({ pipelines: n++ === 0 ? [] : [pipeline] }));
+      renderAt("/ada/billing/pipelines");
+      expect(await screen.findByText("No pipelines yet")).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(IDLE_POLL_MS);
+      expect(await screen.findByRole("link", { name: /Pipeline p1aaaaaa/ })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says when the instance has no CI", async () => {

@@ -10,12 +10,15 @@ import { useApi } from "../lib/useApi";
 import { usePolled } from "../lib/usePolled";
 import { useRepo } from "../repo/RepoContext";
 
-// While a pipeline on the first page runs, the page asks again this often.
+// While a pipeline on the first page runs, the page asks again this often;
+// otherwise less often, so that a new push's pipeline still shows up.
 const POLL_MS = 5000;
+export const IDLE_POLL_MS = 10_000;
 
 // PipelinesPage lists a repository's pipelines, newest first (FR-58),
 // optionally of one ref (?ref=refs/heads/main). The first page refreshes
-// itself while a pipeline on it runs; older pages load on demand. Write
+// itself, often while a pipeline on it runs and now and then otherwise, so a
+// new pipeline appears without a reload; older pages load on demand. Write
 // access adds Run pipeline (FR-60).
 export function PipelinesPage() {
   const { name, repository } = useRepo();
@@ -25,7 +28,7 @@ export function PipelinesPage() {
   const first = usePolled(
     (signal) => listPipelines(name, { ref: ref || undefined, signal }),
     [name, ref],
-    (page) => (page.pipelines.some((p) => !isFinal(p.status)) ? POLL_MS : null),
+    (page) => (page.pipelines.some((p) => !isFinal(p.status)) ? POLL_MS : IDLE_POLL_MS),
   );
   const [older, setOlder] = useState<{ ref: string; pipelines: Pipeline[]; next?: string } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
