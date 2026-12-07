@@ -159,6 +159,37 @@ func TestPostgresListMatchesLevel(t *testing.T) {
 	}
 }
 
+// ListReadable sorts and pages names byte-wise, as git-svc sorts the
+// owner's own list (lower(name) COLLATE "C"), whatever the database's
+// collation. Under en_US these names would sort a1 aa a_b ab a-c a.d.
+func TestPostgresListSortsLikeGitSvc(t *testing.T) {
+	f := newPGFixture(t)
+	want := []string{"a-c", "a.d", "a1", "a_b", "aa", "ab"}
+	for _, i := range []int{4, 2, 5, 0, 3, 1} {
+		f.repo(want[i], VisibilityInternal)
+	}
+	user := uuid.Must(uuid.NewV7())
+
+	var got []string
+	after := ""
+	for range len(want) + 1 {
+		rows, err := f.store.ListReadable(t.Context(), ReadableQuery{OwnerID: f.owner, UserID: user, After: after, Limit: 4})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) == 0 {
+			break
+		}
+		for _, r := range rows {
+			got = append(got, r.LowerName)
+		}
+		after = rows[len(rows)-1].LowerName
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("pages = %v, want %v", got, want)
+	}
+}
+
 // PutRepository replaces a stale row with the same owner and name, grants
 // included, and is idempotent; DeleteRepository cascades to grants.
 func TestPostgresPutAndDeleteRepository(t *testing.T) {

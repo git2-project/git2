@@ -177,7 +177,7 @@ func (h *Handler) deleteRepository(w http.ResponseWriter, r *http.Request) {
 // forgetRepository drops the dash_api row and its grants once git-svc has
 // deleted the repository. A row left behind is harmless: a new repository
 // with the same name gets a new id, PutRepository replaces the old row, and
-// listReadable drops rows git-svc no longer knows.
+// listReadable skips rows git-svc does not know.
 func (h *Handler) forgetRepository(r *http.Request, id uuid.UUID) {
 	if err := h.deps.Store.DeleteRepository(r.Context(), id); err != nil {
 		slog.WarnContext(r.Context(), "forget deleted repository", "repo_id", id, "err", err)
