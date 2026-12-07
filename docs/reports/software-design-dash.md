@@ -44,16 +44,16 @@ flowchart LR
     dash["dash-api"]
     auth["auth-svc<br/>users, teams, tokens"]
   end
+  pg[("PostgreSQL<br/>schema dash_api")]
   gitsvc["git-svc<br/>git.v1"]
   ci["ci-svc<br/>ci.v1, port 9090"]
-  pg[("PostgreSQL<br/>schema dash_api")]
   redis[("Redis")]
   browser -- "REST + SSE, bearer token" --> gw
   gw --> dash
   dash -- "Go calls in process" --> auth
+  dash -- "SQL" --> pg
   dash -- "gRPC" --> gitsvc
   dash -- "gRPC (M3)" --> ci
-  dash --> pg
   auth --> redis
   gw -. "Git routes: same Access rule (#71)" .-> pg
 ```
@@ -284,7 +284,7 @@ sequenceDiagram
 ```
 
 - **`sha` is the commit the reviewer saw.** A push after the page loaded makes the merge fail with `SOURCE_MOVED`; it never merges unseen code.
-- **A merge whose answer was lost is finished later.** git-svc may merge and then the answer, or PostgreSQL's save, may be lost. The MR stays open with the attempt recorded. The next read gets `ALREADY_MERGED` from `CheckMerge` with the source still at the recorded commit, and dash-api marks the MR merged. Without a recorded attempt, `ALREADY_MERGED` only says why the MR cannot be merged: `CheckMerge` compares files, not commits, so it is no proof that this MR was merged. A repeated merge request ends the same way and never makes a second commit.
+- **A merge whose answer was lost is finished later.** git-svc may merge and then the answer, or PostgreSQL's save, may be lost. The MR stays open with the attempt recorded. The next read gets `ALREADY_MERGED` from `CheckMerge` with the source still at the recorded commit, and dash-api marks the MR merged. Without a recorded attempt, `ALREADY_MERGED` only says why the MR cannot be merged: `CheckMerge` compares files, not commits, so it is no proof that this MR was merged. A repeated merge request ends the same way and never makes a second commit; once the MR is merged at that `sha`, the repeat answers `200` with the merged MR.
 - **A failed pipeline warns and does not block** (FR-59).
 - **Branch rules come later.** Required approvals and allowed mergers wait for the branch rules of WBS-7.1. Until then a merge needs `write`, and approvals are recorded and shown (FR-41). The author cannot approve their own MR.
 
@@ -292,6 +292,7 @@ An MR's states:
 
 ```mermaid
 stateDiagram-v2
+  direction LR
   [*] --> open: POST (write)
   open --> closed: PATCH state=closed
   closed --> open: PATCH state=open, if no other open MR has the same branches
