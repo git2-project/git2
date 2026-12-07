@@ -4,7 +4,7 @@ This is the Dash lane's section of the Software Design Report (WBS-18.6, due 7 D
 
 - **Author:** Bilge Bostanbaşı (Dash owner).
 - **Editor:** Abdullah Akcan.
-- **What it describes:** the design as built in git2 on 7 Dec 2026. That covers `dev/main` and the open PRs #76 and #81. The pipeline and merge request parts are being built for the M3 demo on 11 Dec; each is marked where it appears.
+- **What it describes:** the design as built in git2 on 7 Dec 2026. That covers `dev/main` and the open PRs #76 and #81. The pipeline and merge request parts are built for the M3 demo on 11 Dec and wait for review; each is marked (M3) where it appears.
 - **Requirements it meets** (Requirements Specification):
   - FR-16, FR-25, FR-26, FR-30 to FR-32, FR-38 to FR-49, FR-56 to FR-60, FR-97 and FR-98;
   - UC-10, UC-12, UC-16 to UC-20 and UC-22.
@@ -28,8 +28,8 @@ Out of scope here: git-svc (Git core), ci-svc (CI lane), auth-svc (Identity) and
 | 2.2 | Dash and Admin shells, shared sign-in | Merged (#8) |
 | 6.1 | Repository list, create and delete; code browser | Merged (#32, #57, #61) |
 | 6.1, FR-16 | Repository access v0 | Design merged (#56); code in review (#76, #81) |
-| 10.5 | Pipeline list, pipeline graph, job log | Being built for M3 |
-| 8.2 | MRs: open, diff, approve, merge | Part 1 being built for M3; inline comments follow |
+| 10.5 | Pipeline list, pipeline graph, job log | Built for M3; waiting for review |
+| 8.2 | MRs: open, diff, approve, merge | Part 1 built for M3, waiting for review; inline comments follow |
 | 9.1 | Issues, labels, milestones, notifications | Contract drafted; code not started |
 
 ## 2. Architecture
@@ -138,10 +138,14 @@ erDiagram
     uuid author_id
     text source_branch
     text target_branch
-    text merge_base_sha "saved at merge"
-    text source_sha "saved at merge"
-    text merged_sha "new target commit"
+    text merging_sha "pending merge: source commit"
+    uuid merging_by "pending merge: who"
+    text merge_strategy "merge_commit | squash | fast_forward"
     uuid merged_by
+    timestamptz merged_at
+    text diff_base_sha "saved at merge"
+    text source_sha "saved at merge"
+    text merge_commit_sha "new target commit"
   }
   MERGE_REQUEST_APPROVALS {
     uuid merge_request_id PK
@@ -155,7 +159,8 @@ erDiagram
 - **Teams.** A grant goes to exactly one user or one team (a CHECK constraint). The grants of a team that auth-svc deleted match nobody, and dash-api deletes them when it meets them.
 - **MR numbers** (`!n`, FR-38) come from `mr_seq`. It is raised in the same transaction as the insert, so numbers per repository are dense and never reused. Issues (WBS-9.1) get a counter of their own.
 - **One open MR per pair.** A partial unique index allows only one open MR for each source and target branch.
-- **A merged MR keeps its commits.** It saves the merge base and the source commit, so its diff still shows after the source branch is deleted.
+- **A merged MR keeps its commits.** It saves the commit its diff is measured from (`diff_base_sha`) and the source commit, so its diff still shows after the source branch is deleted.
+- **A pending merge is recorded.** Before dash-api asks git-svc to merge, it saves the source commit, who asked and how (`merging_sha`, `merging_by`, `merging_strategy`). Section 5.2 shows why.
 - **What dash-api does not store:**
   - commits, branches and diffs belong to git-svc;
   - pipelines, logs and artifacts belong to ci-svc;
@@ -262,6 +267,8 @@ sequenceDiagram
   Note over B: a blocked merge disables the button with its reason (FR-43), a failed pipeline adds a warning (FR-59)
   B->>D: POST …/merge {strategy, sha}
   D->>D: write level, MR open
+  D->>S: CheckMerge(source, target)
+  D->>P: record the attempt (merging_sha = sha, who, strategy)
   D->>S: MergeBranches(strategy, expected_source_sha = sha, author, merger_id)
   alt merged
     S-->>D: old and new target SHA
@@ -269,12 +276,15 @@ sequenceDiagram
     D-->>B: 200 MR
     S--)C: RepositoryPushed (target), so the target's pipeline starts
   else refused
-    D-->>B: 409 {reason: CONFLICTS, SOURCE_MOVED, FAST_FORWARD_IMPOSSIBLE, …}
+    D->>P: clear the attempt
+    D-->>B: 409 {reason: conflicts, source_moved, fast_forward_impossible, …}
+  else no answer
+    D-->>B: 503, the attempt stays recorded
   end
 ```
 
 - **`sha` is the commit the reviewer saw.** A push after the page loaded makes the merge fail with `SOURCE_MOVED`; it never merges unseen code.
-- **A merge whose save failed heals itself.** git-svc may merge and PostgreSQL may then fail. The MR stays open, the next read gets `ALREADY_MERGED` from `CheckMerge`, and dash-api marks the MR merged. A retried merge ends the same way, never in a second commit.
+- **A merge whose answer was lost is finished later.** git-svc may merge and then the answer, or PostgreSQL's save, may be lost. The MR stays open with the attempt recorded. The next read gets `ALREADY_MERGED` from `CheckMerge` with the source still at the recorded commit, and dash-api marks the MR merged. Without a recorded attempt, `ALREADY_MERGED` only says why the MR cannot be merged: `CheckMerge` compares files, not commits, so it is no proof that this MR was merged. A repeated merge request ends the same way and never makes a second commit.
 - **A failed pipeline warns and does not block** (FR-59).
 - **Branch rules come later.** Required approvals and allowed mergers wait for the branch rules of WBS-7.1. Until then a merge needs `write`, and approvals are recorded and shown (FR-41). The author cannot approve their own MR.
 
@@ -285,7 +295,7 @@ stateDiagram-v2
   [*] --> open: POST (write)
   open --> closed: PATCH state=closed
   closed --> open: PATCH state=open, if no other open MR has the same branches
-  open --> merged: POST …/merge, or CheckMerge finds it already merged
+  open --> merged: POST …/merge, or a recorded merge found done
   merged --> [*]
 ```
 
@@ -325,21 +335,22 @@ sequenceDiagram
 | ci-svc down, or no address configured | Pipeline pages show that pipelines are unavailable. The MR page loads without its pipeline badge |
 | The `dash_api` row is missing | The repository is private to its owner until the row is written |
 | A download over 10 MiB, or one cut by the 30 s timeout | 413 with "use git clone", or a failed download; never a short file that looks complete |
-| A source push during review | The MR's diff is read live, so it updates (FR-39). A merge with the old `sha` is refused with `SOURCE_MOVED` |
+| A source push during review | The MR's diff is read live, so it updates (FR-39). A merge with the old `sha` is refused with `source_moved` |
+| git-svc merges but its answer is lost | 503 on the merge; the next read of the MR shows it merged |
 
 ## 6. Quality attributes
 
 | Attribute | How the design meets it |
 |---|---|
 | Security | Access is checked on every call by one function shared with Git routes, and fails closed. Private repositories and IDs from other repositories answer 404. Files are served as sandboxed downloads. Tokens are sent only as headers, never in URLs. Refresh is serialized across tabs |
-| Reliability | Faults answer 5xx, never 401 (NFR-22). A merge cannot overwrite a concurrent push (`expected_source_sha`) and heals itself after a partial failure. Live logs resume by offset |
+| Reliability | Faults answer 5xx, never 401 (NFR-22). A merge cannot overwrite a concurrent push (`expected_source_sha`), and one whose answer was lost is finished on the next read. Live logs resume by offset |
 | Performance | Access is two indexed queries. Another owner's list is paged in SQL, with at most 8 git-svc lookups at once. Highlighting stops at 256 KiB, and Shiki loads only when a file is opened. This keeps API calls within the 300 ms p95 of NFR-11 |
 | Usability and accessibility | One UI kit and sign-in with Admin (NFR-17). Blocked merges say why (FR-43). Filters and positions live in the URL. Empty repositories show the clone commands (FR-98) |
 | Maintainability | One owner-approved contract. Types are generated, so Dash and dash-api cannot drift. Handler tests run against fakes of git-svc and ci-svc; Redis code is tested with miniredis; Postgres tests run when `TEST_POSTGRES_DSN` is set; the web code has Vitest tests |
 
 ## 7. Still to build
 
-- **For M3 (11 Dec):**
+- **For M3 (11 Dec), built and waiting for review:**
   - pipeline pages and their dash-api routes (WBS-10.5);
   - MR part 1 (WBS-8.2): open with a diff preview, list by state, close and reopen, approve, merge with the three strategies, and the latest pipeline on the MR page.
 - **After M3:**
