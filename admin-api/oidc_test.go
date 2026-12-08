@@ -3,6 +3,8 @@ package adminapi
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -79,6 +81,9 @@ func (s *memStore) UpdateOIDCProvider(_ context.Context, id uuid.UUID, u authsvc
 		return authsvc.OIDCProvider{}, authsvc.ErrProviderNotFound
 	}
 	p := &s.providers[i]
+	if s.linked[id] && ((u.Issuer != nil && *u.Issuer != p.Issuer) || (u.ClientID != nil && *u.ClientID != p.ClientID)) {
+		return authsvc.OIDCProvider{}, authsvc.ErrProviderLinked
+	}
 	if u.DisplayName != nil {
 		p.DisplayName = *u.DisplayName
 	}
@@ -112,31 +117,58 @@ func (s *memStore) DeleteOIDCProvider(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// fakeIssuer serves an OIDC discovery document. claimedIssuer is the issuer
-// the document names ("" for the server's own URL); withEndpoints false
-// leaves out the authorization and token endpoints.
+// fakeIssuer serves an OIDC discovery document over TLS. claimedIssuer is
+// the issuer the document names ("" for the server's own URL);
+// withEndpoints false leaves out the authorization and token endpoints.
 func fakeIssuer(t *testing.T, claimedIssuer string, withEndpoints bool) *httptest.Server {
 	t.Helper()
+	return fakeIssuerDoc(t, httptest.NewTLSServer, func(doc map[string]any) {
+		if claimedIssuer != "" {
+			doc["issuer"] = claimedIssuer
+		}
+		if !withEndpoints {
+			delete(doc, "authorization_endpoint")
+			delete(doc, "token_endpoint")
+		}
+	})
+}
+
+// fakeIssuerDoc serves a complete discovery document that edit may change,
+// over TLS or plain HTTP depending on newServer.
+func fakeIssuerDoc(t *testing.T, newServer func(http.Handler) *httptest.Server, edit func(map[string]any)) *httptest.Server {
+	t.Helper()
 	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv = newServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/.well-known/openid-configuration" {
 			http.NotFound(w, r)
 			return
 		}
-		issuer := claimedIssuer
-		if issuer == "" {
-			issuer = srv.URL
+		doc := map[string]any{
+			"issuer":                                srv.URL,
+			"authorization_endpoint":                srv.URL + "/auth",
+			"token_endpoint":                        srv.URL + "/token",
+			"jwks_uri":                              srv.URL + "/keys",
+			"id_token_signing_alg_values_supported": []string{"RS256"},
 		}
-		doc := map[string]any{"issuer": issuer, "jwks_uri": srv.URL + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}}
-		if withEndpoints {
-			doc["authorization_endpoint"] = srv.URL + "/auth"
-			doc["token_endpoint"] = srv.URL + "/token"
+		if edit != nil {
+			edit(doc)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(doc)
 	}))
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+// testTLSClient trusts httptest's TLS certificate, which every
+// httptest.NewTLSServer shares.
+func testTLSClient(t *testing.T) *http.Client {
+	t.Helper()
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	pool := x509.NewCertPool()
+	pool.AddCert(srv.Certificate())
+	srv.Close()
+	return &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
 }
 
 func oidcSettings(t *testing.T) authsvc.OIDCSettings {
@@ -150,7 +182,7 @@ func oidcSettings(t *testing.T) authsvc.OIDCSettings {
 		t.Fatal(err)
 	}
 	ext, _ := url.Parse("https://git.example.test")
-	return authsvc.OIDCSettings{Box: box, ExternalURL: ext}
+	return authsvc.OIDCSettings{Box: box, ExternalURL: ext, HTTPClient: testTLSClient(t)}
 }
 
 func providerBody(slug, issuer string) map[string]any {
@@ -220,29 +252,90 @@ func TestCreateOIDCProvider(t *testing.T) {
 func TestCreateOIDCProviderChecksTheIssuer(t *testing.T) {
 	h := newHarness(t)
 	good := fakeIssuer(t, "", true)
-	closed := httptest.NewServer(http.NotFoundHandler())
+	closed := httptest.NewTLSServer(http.NotFoundHandler())
 	closed.Close()
+	plain := fakeIssuerDoc(t, httptest.NewServer, nil)
+	// An https issuer whose discovery request is redirected to plain HTTP.
+	downgrade := httptest.NewTLSServer(http.RedirectHandler(plain.URL+"/.well-known/openid-configuration", http.StatusFound))
+	t.Cleanup(downgrade.Close)
 
+	const (
+		urlRule   = "issuer must be an https URL without query or fragment"
+		noAnswer  = "the issuer did not answer with a discovery document"
+		mismatch  = "the issuer in the discovery document does not match the one entered"
+		endpoints = "the discovery document needs https authorization, token and jwks_uri endpoints"
+	)
 	tests := []struct {
 		name, issuer, want string
 	}{
-		{"another issuer in the document", fakeIssuer(t, "https://elsewhere.example", true).URL, "issuer"},
-		{"no endpoints", fakeIssuer(t, "", false).URL, "endpoint"},
-		{"unreachable", closed.URL, "issuer check failed"},
-		{"not a discovery document", good.URL + "/nope", "issuer check failed"},
-		{"not a URL", "company sso", "issuer must be"},
-		{"query", good.URL + "?x=1", "issuer must be"},
+		{"another issuer in the document", fakeIssuer(t, "https://elsewhere.example", true).URL, mismatch},
+		{"no endpoints", fakeIssuer(t, "", false).URL, endpoints},
+		{"no jwks_uri", fakeIssuerDoc(t, httptest.NewTLSServer, func(d map[string]any) { delete(d, "jwks_uri") }).URL, endpoints},
+		{"http token endpoint", fakeIssuerDoc(t, httptest.NewTLSServer, func(d map[string]any) { d["token_endpoint"] = "http://idp.example.test/token" }).URL, endpoints},
+		{"http jwks_uri", fakeIssuerDoc(t, httptest.NewTLSServer, func(d map[string]any) { d["jwks_uri"] = "http://idp.example.test/keys" }).URL, endpoints},
+		{"http issuer on an https instance", plain.URL, urlRule},
+		{"redirect to http", downgrade.URL, noAnswer},
+		{"unreachable", closed.URL, noAnswer},
+		{"not a discovery document", good.URL + "/nope", noAnswer},
+		{"not a URL", "company sso", urlRule},
+		{"query", good.URL + "?x=1", urlRule},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := h.do(http.MethodPost, "/api/admin/oidc-providers", h.adminToken, providerBody("company", tt.issuer))
-			if rec.Code != http.StatusBadRequest || !strings.Contains(errorOf(t, rec), tt.want) {
-				t.Errorf("status %d body %s, want 400 mentioning %q", rec.Code, rec.Body, tt.want)
+			if rec.Code != http.StatusBadRequest || errorOf(t, rec) != tt.want {
+				t.Errorf("status %d body %s, want 400 %q", rec.Code, rec.Body, tt.want)
 			}
 		})
 	}
 	if ps, _ := h.store.ListOIDCProviders(context.Background(), false); len(ps) != 0 {
 		t.Errorf("failed checks saved %d providers", len(ps))
+	}
+}
+
+// On a dev instance whose own address is http, an http issuer (a local
+// Keycloak) is accepted.
+func TestCreateOIDCProviderAcceptsHTTPOnAnHTTPInstance(t *testing.T) {
+	h := newHarness(t)
+	dev := h.oidc
+	dev.ExternalURL, _ = url.Parse("http://localhost:5173")
+	h.setOIDC(dev)
+	plain := fakeIssuerDoc(t, httptest.NewServer, nil)
+	if rec := h.do(http.MethodPost, "/api/admin/oidc-providers", h.adminToken, providerBody("company", plain.URL)); rec.Code != http.StatusCreated {
+		t.Errorf("http issuer on an http instance: status %d body %s, want 201", rec.Code, rec.Body)
+	}
+	if rec := h.do(http.MethodPost, "/api/admin/oidc-providers", h.adminToken, providerBody("other", "ftp://idp.example.test")); rec.Code != http.StatusBadRequest ||
+		errorOf(t, rec) != "issuer must be an http(s) URL without query or fragment" {
+		t.Errorf("ftp issuer: status %d body %s", rec.Code, rec.Body)
+	}
+}
+
+// Bilge's #40 review: sub is unique only per issuer (and per client at
+// pairwise providers), so neither changes while identities are linked.
+func TestUpdateOIDCProviderKeepsIssuerWhileLinked(t *testing.T) {
+	h := newHarness(t)
+	issuer := fakeIssuer(t, "", true)
+	created := decode[OIDCProvider](t, h.do(http.MethodPost, "/api/admin/oidc-providers", h.adminToken, providerBody("company", issuer.URL)))
+	path := "/api/admin/oidc-providers/" + created.ID.String()
+	h.store.mu.Lock()
+	h.store.linked = map[uuid.UUID]bool{created.ID: true}
+	h.store.mu.Unlock()
+
+	const linkedMsg = "issuer and client ID cannot change while accounts are linked to this provider"
+	for name, body := range map[string]map[string]any{
+		"issuer":    {"issuer": fakeIssuer(t, "", true).URL},
+		"client_id": {"client_id": "another-client"},
+	} {
+		if rec := h.do(http.MethodPatch, path, h.adminToken, body); rec.Code != http.StatusConflict || errorOf(t, rec) != linkedMsg {
+			t.Errorf("%s change while linked: status %d body %s, want 409", name, rec.Code, rec.Body)
+		}
+	}
+	if p := h.store.providers[0]; p.Issuer != issuer.URL || p.ClientID != "git2" {
+		t.Errorf("provider changed after a 409: %+v", p)
+	}
+	// The same values again, a new name or a new secret are fine.
+	if rec := h.do(http.MethodPatch, path, h.adminToken, map[string]any{"issuer": issuer.URL, "client_id": "git2", "display_name": "Okta", "client_secret": "rotated"}); rec.Code != http.StatusOK {
+		t.Errorf("unchanged issuer while linked: status %d body %s, want 200", rec.Code, rec.Body)
 	}
 }
 

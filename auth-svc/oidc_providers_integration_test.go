@@ -82,6 +82,24 @@ func TestPostgresOIDCProviders(t *testing.T) {
 	if _, err := db.Exec(ctx, `INSERT INTO auth_svc.user_identities (provider_id, subject, user_id) VALUES ($1, 'sub-1', $2)`, a.ID, u.ID); err != nil {
 		t.Fatal(err)
 	}
+
+	// With a link, the issuer and client ID are fixed; the rest still changes,
+	// and so does the same issuer sent again.
+	other, otherClient, sameIssuer := "https://other.example.test", "other-client", a.Issuer
+	if _, err := store.UpdateOIDCProvider(ctx, a.ID, OIDCProviderUpdate{Issuer: &other}); !errors.Is(err, ErrProviderLinked) {
+		t.Errorf("issuer change with a link: err %v, want ErrProviderLinked", err)
+	}
+	if _, err := store.UpdateOIDCProvider(ctx, a.ID, OIDCProviderUpdate{ClientID: &otherClient}); !errors.Is(err, ErrProviderLinked) {
+		t.Errorf("client_id change with a link: err %v, want ErrProviderLinked", err)
+	}
+	if got, err := store.UpdateOIDCProvider(ctx, a.ID, OIDCProviderUpdate{Issuer: &sameIssuer, DisplayName: &name}); err != nil || got.Issuer != a.Issuer || got.DisplayName != name {
+		t.Errorf("same issuer and a new name with a link = %+v, %v", got, err)
+	}
+	// Without links (b), the issuer can be corrected.
+	if got, err := store.UpdateOIDCProvider(ctx, b.ID, OIDCProviderUpdate{Issuer: &other, ClientID: &otherClient}); err != nil || got.Issuer != other || got.ClientID != otherClient {
+		t.Errorf("issuer change without links = %+v, %v", got, err)
+	}
+
 	if err := store.DeleteOIDCProvider(ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}
