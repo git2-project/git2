@@ -1,6 +1,7 @@
 package dashapi
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -487,4 +488,43 @@ func TestDeleteRepositoryForgetsRow(t *testing.T) {
 	if _, ok := h.store.row(h.repoID); !ok {
 		t.Fatal("row dropped although the repository still exists")
 	}
+}
+
+// A client that hangs up once git-svc has created or deleted the repository
+// does not cancel the dash_api row write that follows.
+func TestRowWriteOutlivesHangUp(t *testing.T) {
+	t.Run("create", func(t *testing.T) {
+		h := newHarness(t, withRealAccess())
+		var created *gitv1.Repository
+		h.repos.create = func(req *gitv1.CreateRepositoryRequest) (*gitv1.CreateRepositoryResponse, error) {
+			created = ownedBy(h.ada.ID, req.GetName())
+			return &gitv1.CreateRepositoryResponse{Repository: created}, nil
+		}
+		ctx, hangUp := context.WithCancel(t.Context())
+		h.store.beforeWrite = hangUp
+		h.doContext(ctx, http.MethodPost, "/api/repos", h.adaToken, `{"name":"web-shop"}`)
+		if ctx.Err() == nil {
+			t.Fatal("the client did not hang up")
+		}
+		if _, ok := h.store.row(uuid.MustParse(created.GetId())); !ok {
+			t.Fatal("no dash_api row: the hang-up cancelled the write")
+		}
+	})
+
+	t.Run("delete", func(t *testing.T) {
+		h := newHarness(t, withRealAccess())
+		h.store.addRow(h.repo, VisibilityInternal)
+		h.repos.del = func(*gitv1.DeleteRepositoryRequest) (*gitv1.DeleteRepositoryResponse, error) {
+			return &gitv1.DeleteRepositoryResponse{}, nil
+		}
+		ctx, hangUp := context.WithCancel(t.Context())
+		h.store.beforeWrite = hangUp
+		h.doContext(ctx, http.MethodDelete, repoPath(""), h.adaToken, "")
+		if ctx.Err() == nil {
+			t.Fatal("the client did not hang up")
+		}
+		if _, ok := h.store.row(h.repoID); ok {
+			t.Fatal("row is still there: the hang-up cancelled the delete")
+		}
+	})
 }
