@@ -83,6 +83,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - gateway: Git over HTTPS signs in with the username and a PAT as the password (FR-27); the account password is no longer accepted. Push (`git-receive-pack` and its `info/refs`) needs the `write` scope, else 403
 
 ### Fixed
+- tests: auth-svc and admin-api tests hash passwords with bcrypt's minimum cost (`password.UseMinCostForTests` in `TestMain`), so `go test -race ./auth-svc` takes seconds instead of nearing the 10 minute limit; production keeps cost 12
 - gateway: a Git request is cut after 5 min with no byte moving either way (the contract's idle timeout), so a client that stops reading or sending no longer holds its connection and the git-svc stream open; works over HTTP/1.1 and HTTP/2 (git2-deploy#27)
 - gateway: Git sign-in (`Credentials.Check`) checks an SSO-only account against the dummy hash like Login, so its timing does not reveal that the username exists
 - git2 core: per-IP rate limits see the client behind the gateway: `X-Real-IP` is used only on connections from `TRUSTED_PROXY_CIDRS` (`internal/realip`), never from anyone else (git2-deploy B-02)
