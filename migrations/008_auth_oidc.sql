@@ -23,9 +23,9 @@ CREATE TABLE IF NOT EXISTS auth_svc.oidc_providers (
 -- An identity is the provider's subject (the "sub" claim), linked to one
 -- git2 user. A user has at most one identity per provider. email is what the
 -- provider last said, for the admin's information; it is never used to find
--- the user again. Deleting a provider deletes its links, never the users;
--- users are disabled, never deleted, so a user with links cannot be removed
--- by accident.
+-- the user again. Deleting a provider deletes its links, never the users.
+-- Deleting a user who has links fails (ON DELETE RESTRICT); git2 never
+-- deletes users anyway, it disables them.
 CREATE TABLE IF NOT EXISTS auth_svc.user_identities (
     provider_id     UUID        NOT NULL,
     subject         TEXT        NOT NULL,

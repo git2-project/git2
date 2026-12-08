@@ -198,8 +198,8 @@ func (h *Handler) oidcOn(w http.ResponseWriter) bool {
 	return true
 }
 
-// issuerOK runs the discovery check and answers 400 with the reason when it
-// fails.
+// issuerOK runs the discovery check and answers 400 with its fixed reason
+// when it fails.
 func (h *Handler) issuerOK(w http.ResponseWriter, r *http.Request, issuer string) bool {
 	if err := h.deps.OIDC.CheckIssuer(r.Context(), issuer); err != nil {
 		httpx.Error(w, http.StatusBadRequest, err.Error())
@@ -216,6 +216,8 @@ func providerStoreOK(w http.ResponseWriter, err error, op string) bool {
 		httpx.Error(w, http.StatusNotFound, "provider not found")
 	case errors.Is(err, authsvc.ErrProviderExists):
 		httpx.Error(w, http.StatusConflict, "slug already taken")
+	case errors.Is(err, authsvc.ErrProviderLinked):
+		httpx.Error(w, http.StatusConflict, authsvc.ErrProviderLinked.Error())
 	default:
 		slog.Error("admin: "+op, "err", err)
 		httpx.Error(w, http.StatusServiceUnavailable, "the database could not be reached, try again")

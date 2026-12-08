@@ -1,6 +1,7 @@
 package authsvc
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -44,6 +45,9 @@ type fakeIDP struct {
 	wrongAud     bool
 	noIDToken    bool
 	tokenRefuses bool
+	tokenDelay   time.Duration // answer the token request this late
+	httpJWKS     bool          // name an http jwks_uri in the discovery document
+	discoveries  int           // discovery documents served
 }
 
 type idpGrant struct {
@@ -62,11 +66,18 @@ func newFakeIDP(t *testing.T) *fakeIDP {
 	idp := &fakeIDP{t: t, key: key, codes: map[string]idpGrant{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		idp.mu.Lock()
+		idp.discoveries++
+		jwks := idp.srv.URL + "/keys"
+		if idp.httpJWKS {
+			jwks = strings.Replace(jwks, "https://", "http://", 1)
+		}
+		idp.mu.Unlock()
 		writeJSON(w, map[string]any{
 			"issuer":                                idp.srv.URL,
 			"authorization_endpoint":                idp.srv.URL + "/authorize",
 			"token_endpoint":                        idp.srv.URL + "/token",
-			"jwks_uri":                              idp.srv.URL + "/keys",
+			"jwks_uri":                              jwks,
 			"id_token_signing_alg_values_supported": []string{"RS256"},
 		})
 	})
@@ -78,7 +89,7 @@ func newFakeIDP(t *testing.T) *fakeIDP {
 		}}})
 	})
 	mux.HandleFunc("/token", idp.token)
-	idp.srv = httptest.NewServer(mux)
+	idp.srv = httptest.NewTLSServer(mux)
 	t.Cleanup(idp.srv.Close)
 	return idp
 }
@@ -118,8 +129,15 @@ func (idp *fakeIDP) token(w http.ResponseWriter, r *http.Request) {
 	idp.mu.Lock()
 	g, found := idp.codes[r.PostForm.Get("code")]
 	delete(idp.codes, r.PostForm.Get("code"))
-	refuse := idp.tokenRefuses
+	refuse, delay := idp.tokenRefuses, idp.tokenDelay
 	idp.mu.Unlock()
+	if delay > 0 {
+		select {
+		case <-time.After(delay):
+		case <-r.Context().Done():
+			return
+		}
+	}
 
 	sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
 	switch {
@@ -182,6 +200,26 @@ type oidcMemStore struct {
 	*memStore
 	providers  []OIDCProvider
 	identities map[identityKey]uuid.UUID
+	// beforeLink runs just before an identity is linked, to change the
+	// provider in the middle of a sign-in.
+	beforeLink func()
+}
+
+// unchangedLocked plays providerUnchanged: the provider must still have the
+// issuer and client ID the sign-in used, and be enabled.
+func (s *oidcMemStore) unchangedLocked(p OIDCProvider) error {
+	for _, cur := range s.providers {
+		if cur.ID == p.ID && cur.Issuer == p.Issuer && cur.ClientID == p.ClientID && cur.Enabled {
+			return nil
+		}
+	}
+	return ErrProviderChanged
+}
+
+func (s *oidcMemStore) runBeforeLink() {
+	if s.beforeLink != nil {
+		s.beforeLink()
+	}
 }
 
 func (s *oidcMemStore) ListOIDCProviders(_ context.Context, enabledOnly bool) ([]OIDCProvider, error) {
@@ -226,15 +264,24 @@ func (s *oidcMemStore) linkLocked(providerID uuid.UUID, subject string, userID u
 	return nil
 }
 
-func (s *oidcMemStore) LinkIdentity(_ context.Context, providerID uuid.UUID, subject string, userID uuid.UUID, _ string) error {
+func (s *oidcMemStore) LinkIdentity(_ context.Context, p OIDCProvider, subject string, userID uuid.UUID, _ string) error {
+	s.runBeforeLink()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.linkLocked(providerID, subject, userID)
+	if err := s.unchangedLocked(p); err != nil {
+		return err
+	}
+	return s.linkLocked(p.ID, subject, userID)
 }
 
-func (s *oidcMemStore) CreateUserWithIdentity(_ context.Context, u User, providerID uuid.UUID, subject, _ string) (User, error) {
+func (s *oidcMemStore) CreateUserWithIdentity(_ context.Context, u User, p OIDCProvider, subject, _ string) (User, error) {
+	s.runBeforeLink()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	providerID := p.ID
+	if err := s.unchangedLocked(p); err != nil {
+		return User{}, err
+	}
 	if _, ok := s.identities[identityKey{providerID, subject}]; ok {
 		return User{}, ErrIdentityTaken
 	}
@@ -252,9 +299,12 @@ func (s *oidcMemStore) TouchIdentity(context.Context, uuid.UUID, string, string)
 
 type oidcHarness struct {
 	*harness
+	handler  *Handler
 	store    *oidcMemStore
 	idp      *fakeIDP
 	provider OIDCProvider
+	// cookies is the browser's cookie jar for /api/auth/oidc.
+	cookies map[string]string
 }
 
 func newOIDCHarness(t *testing.T) *oidcHarness {
@@ -270,9 +320,9 @@ func newOIDCHarness(t *testing.T) *oidcHarness {
 		t.Fatal(err)
 	}
 	ext, _ := url.Parse("https://git.example.test")
-	settings := OIDCSettings{Box: box, ExternalURL: ext}
-
 	idp := newFakeIDP(t)
+	settings := OIDCSettings{Box: box, ExternalURL: ext, HTTPClient: idp.srv.Client()}
+
 	store := &oidcMemStore{memStore: newMemStore(), identities: map[identityKey]uuid.UUID{}}
 	p := OIDCProvider{ID: uuid.New(), Slug: "company", DisplayName: "Company SSO", Issuer: idp.srv.URL, ClientID: idpClientID, Enabled: true}
 	if p.SealedSecret, err = settings.SealClientSecret(p.ID, idpSecret); err != nil {
@@ -289,10 +339,47 @@ func newOIDCHarness(t *testing.T) *oidcHarness {
 	r.Route("/api", h.Mount)
 	return &oidcHarness{
 		harness:  &harness{t: t, router: r, store: store.memStore, jwt: jwtMgr, redis: rdb, mr: mr},
+		handler:  h,
 		store:    store,
 		idp:      idp,
 		provider: p,
+		cookies:  map[string]string{},
 	}
+}
+
+// browser sends a request the way the browser would: with the cookies it
+// holds for the path, keeping what Set-Cookie sends back.
+func (h *oidcHarness) browser(method, path string, body any) *httptest.ResponseRecorder {
+	h.t.Helper()
+	return h.browserWith(h.cookies, method, path, body)
+}
+
+// browserWith is browser with another jar: another browser.
+func (h *oidcHarness) browserWith(jar map[string]string, method, path string, body any) *httptest.ResponseRecorder {
+	h.t.Helper()
+	var buf bytes.Buffer
+	if str, ok := body.(string); ok {
+		buf.WriteString(str)
+	} else if body != nil {
+		_ = json.NewEncoder(&buf).Encode(body)
+	}
+	req := httptest.NewRequest(method, path, &buf)
+	req.Header.Set("Content-Type", "application/json")
+	if strings.HasPrefix(req.URL.Path, oidcCookiePath+"/") {
+		for name, v := range jar {
+			req.AddCookie(&http.Cookie{Name: name, Value: v})
+		}
+	}
+	rec := httptest.NewRecorder()
+	h.router.ServeHTTP(rec, req)
+	for _, c := range rec.Result().Cookies() {
+		if c.MaxAge < 0 {
+			delete(jar, c.Name)
+		} else {
+			jar[c.Name] = c.Value
+		}
+	}
+	return rec
 }
 
 // callback runs start and the provider's sign-in, and returns the answer to
@@ -303,12 +390,22 @@ func (h *oidcHarness) callback(returnTo string, claims map[string]any) *httptest
 	if returnTo != "" {
 		path += "?return_to=" + url.QueryEscape(returnTo)
 	}
-	start := h.do(http.MethodGet, path, "", nil)
+	start := h.browser(http.MethodGet, path, nil)
 	if start.Code != http.StatusFound {
 		h.t.Fatalf("start: status %d body %s", start.Code, start.Body)
 	}
 	code, state := h.idp.authorize(start.Header().Get("Location"), claims)
-	return h.do(http.MethodGet, "/api/auth/oidc/company/callback?"+url.Values{"code": {code}, "state": {state}}.Encode(), "", nil)
+	return h.browser(http.MethodGet, callbackPath(code, state), nil)
+}
+
+func callbackPath(code, state string) string {
+	return "/api/auth/oidc/company/callback?" + url.Values{"code": {code}, "state": {state}}.Encode()
+}
+
+// exchange posts the handoff code from the browser.
+func (h *oidcHarness) exchange(code string) *httptest.ResponseRecorder {
+	h.t.Helper()
+	return h.browser(http.MethodPost, "/api/auth/oidc/exchange", map[string]string{"code": code})
 }
 
 // signIn runs the whole flow and returns the exchange answer.
@@ -316,15 +413,15 @@ func (h *oidcHarness) signIn(claims map[string]any) *httptest.ResponseRecorder {
 	h.t.Helper()
 	cb := h.callback("", claims)
 	code := handoffCode(h.t, cb, "/sign-in/callback")
-	return h.do(http.MethodPost, "/api/auth/oidc/exchange", "", map[string]string{"code": code})
+	return h.exchange(code)
 }
 
 // handoffCode checks that rec redirects to page with a code and returns it.
 func handoffCode(t *testing.T, rec *httptest.ResponseRecorder, page string) string {
 	t.Helper()
 	loc, _ := url.Parse(rec.Header().Get("Location"))
-	if rec.Code != http.StatusSeeOther || loc == nil || loc.Path != page || loc.Query().Get("code") == "" {
-		t.Fatalf("callback: status %d, Location %q; want 303 to %s?code=…", rec.Code, rec.Header().Get("Location"), page)
+	if rec.Code != http.StatusSeeOther || loc == nil || loc.Path != page || loc.Query().Get("code") == "" || len(loc.Query()) != 1 {
+		t.Fatalf("callback: status %d, Location %q; want 303 to %s?code=… and nothing else", rec.Code, rec.Header().Get("Location"), page)
 	}
 	return loc.Query().Get("code")
 }
@@ -429,6 +526,84 @@ func TestOIDCRefusesAnUnverifiedEmailThatIsTaken(t *testing.T) {
 	}
 }
 
+// An unverified email that no account has is refused too: the real owner,
+// verified at another provider, would later be linked into an account
+// someone else can still enter (#39 review).
+func TestOIDCRefusesAnUnverifiedNewEmail(t *testing.T) {
+	h := newOIDCHarness(t)
+	ssoError(t, h.callback("", claimsFor("sub-x", "victim@example.com", false, "")), "/sign-in", ssoEmailUnverified)
+	if len(h.store.users) != 0 || len(h.store.identities) != 0 {
+		t.Error("account or identity created on an unverified email")
+	}
+}
+
+// v0 never links an admin account by email (Ceyda's #39 review); an admin
+// keeps signing in with a password.
+func TestOIDCDoesNotLinkAnAdmin(t *testing.T) {
+	h := newOIDCHarness(t)
+	h.register("root@example.com", "root")
+	h.store.mu.Lock()
+	for id, u := range h.store.users {
+		if u.Email == "root@example.com" {
+			u.Role = RoleAdmin
+			h.store.users[id] = u
+		}
+	}
+	h.store.mu.Unlock()
+	ssoError(t, h.callback("", claimsFor("sub-root", "root@example.com", true, "")), "/sign-in", ssoEmailInUse)
+	if len(h.store.identities) != 0 {
+		t.Error("identity linked to an admin account")
+	}
+}
+
+// An account already linked to another sub at this provider is not linked
+// again (email_in_use).
+func TestOIDCOneIdentityPerProvider(t *testing.T) {
+	h := newOIDCHarness(t)
+	h.signIn(claimsFor("sub-1", "ada@example.com", true, "ada"))
+	ssoError(t, h.callback("", claimsFor("sub-2", "ada@example.com", true, "ada")), "/sign-in", ssoEmailInUse)
+}
+
+// A provider changed or disabled by an admin in the middle of a sign-in
+// links nothing (#40 review): its sub came from the old settings.
+func TestOIDCProviderChangedDuringSignIn(t *testing.T) {
+	for name, change := range map[string]func(*OIDCProvider){
+		"disabled":      func(p *OIDCProvider) { p.Enabled = false },
+		"new client id": func(p *OIDCProvider) { p.ClientID = "other" },
+	} {
+		h := newOIDCHarness(t)
+		h.register("grace@example.com", "grace")
+		h.store.beforeLink = func() {
+			h.store.mu.Lock()
+			change(&h.store.providers[0])
+			h.store.mu.Unlock()
+		}
+		ssoError(t, h.callback("", claimsFor("sub-new", "new@example.com", true, "")), "/sign-in", ssoFailed)
+		h.store.mu.Lock()
+		h.store.providers[0] = h.provider
+		h.store.mu.Unlock()
+		ssoError(t, h.callback("", claimsFor("sub-grace", "grace@example.com", true, "")), "/sign-in", ssoFailed)
+		if len(h.store.identities) != 0 || len(h.store.users) != 1 {
+			t.Errorf("%s: %d identities, %d users after refused sign-ins", name, len(h.store.identities), len(h.store.users))
+		}
+	}
+}
+
+// A reserved name (#29) is never a username: preferred_username "admin"
+// falls back to the email (#41 review).
+func TestOIDCSkipsReservedUsernames(t *testing.T) {
+	h := newOIDCHarness(t)
+	rec := h.signIn(claimsFor("sub-a", "ada@example.com", true, "admin"))
+	var body LoginResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if rec.Code != http.StatusOK || body.User.Username != "ada" {
+		t.Errorf("status %d username %q, want ada", rec.Code, body.User.Username)
+	}
+	if got := usernameCandidates("sign-in", "api@example.com"); got[0] != "user" {
+		t.Errorf("candidates from two reserved names start with %q, want user", got[0])
+	}
+}
+
 func TestOIDCRefusesADisabledAccount(t *testing.T) {
 	h := newOIDCHarness(t)
 	h.signIn(claimsFor("sub-ada", "ada@example.com", true, "ada"))
@@ -471,11 +646,10 @@ func TestOIDCCallbackChecks(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newOIDCHarness(t)
-			start := h.do(http.MethodGet, "/api/auth/oidc/company/start", "", nil)
+			start := h.browser(http.MethodGet, "/api/auth/oidc/company/start", nil)
 			code, state := h.idp.authorize(start.Header().Get("Location"), ada)
 			tt.fault(h.idp)
-			rec := h.do(http.MethodGet, "/api/auth/oidc/company/callback?"+url.Values{"code": {code}, "state": {state}}.Encode(), "", nil)
-			ssoError(t, rec, "/sign-in", tt.reason)
+			ssoError(t, h.browser(http.MethodGet, callbackPath(code, state), nil), "/sign-in", tt.reason)
 			if len(h.store.users) != 0 {
 				t.Error("an account was created")
 			}
@@ -485,47 +659,153 @@ func TestOIDCCallbackChecks(t *testing.T) {
 
 func TestOIDCStateWorksOnce(t *testing.T) {
 	h := newOIDCHarness(t)
-	start := h.do(http.MethodGet, "/api/auth/oidc/company/start", "", nil)
+	start := h.browser(http.MethodGet, "/api/auth/oidc/company/start", nil)
 	ada := claimsFor("sub-ada", "ada@example.com", true, "ada")
 	// Two valid codes for the same state: the provider would accept both,
 	// so only git2's own state check can refuse the second.
 	code1, state := h.idp.authorize(start.Header().Get("Location"), ada)
 	code2, _ := h.idp.authorize(start.Header().Get("Location"), ada)
-	handoffCode(t, h.do(http.MethodGet, "/api/auth/oidc/company/callback?"+url.Values{"code": {code1}, "state": {state}}.Encode(), "", nil), "/sign-in/callback")
-	ssoError(t, h.do(http.MethodGet, "/api/auth/oidc/company/callback?"+url.Values{"code": {code2}, "state": {state}}.Encode(), "", nil), "/sign-in", ssoFailed)
+	handoffCode(t, h.browser(http.MethodGet, callbackPath(code1, state), nil), "/sign-in/callback")
+	ssoError(t, h.browser(http.MethodGet, callbackPath(code2, state), nil), "/sign-in", ssoExpired)
 
-	ssoError(t, h.do(http.MethodGet, "/api/auth/oidc/company/callback?code=x&state=forged", "", nil), "/sign-in", ssoFailed)
-	ssoError(t, h.do(http.MethodGet, "/api/auth/oidc/company/callback?code=x", "", nil), "/sign-in", ssoFailed)
+	ssoError(t, h.browser(http.MethodGet, callbackPath("x", "forged"), nil), "/sign-in", ssoExpired)
+	ssoError(t, h.browser(http.MethodGet, "/api/auth/oidc/company/callback?code=x", nil), "/sign-in", ssoFailed)
 
 	// A state expires after 10 minutes.
-	start = h.do(http.MethodGet, "/api/auth/oidc/company/start", "", nil)
+	start = h.browser(http.MethodGet, "/api/auth/oidc/company/start", nil)
 	code3, state3 := h.idp.authorize(start.Header().Get("Location"), ada)
 	h.mr.FastForward(oidcStateTTL + time.Second)
-	ssoError(t, h.do(http.MethodGet, "/api/auth/oidc/company/callback?"+url.Values{"code": {code3}, "state": {state3}}.Encode(), "", nil), "/sign-in", ssoFailed)
+	ssoError(t, h.browser(http.MethodGet, callbackPath(code3, state3), nil), "/sign-in", ssoExpired)
+}
+
+// Login CSRF (#39, #41 review): a callback or handoff link only works in the
+// browser that started the sign-in.
+func TestOIDCBindsTheBrowser(t *testing.T) {
+	ada := claimsFor("sub-ada", "ada@example.com", true, "ada")
+
+	t.Run("the cookie", func(t *testing.T) {
+		h := newOIDCHarness(t)
+		start := h.browser(http.MethodGet, "/api/auth/oidc/company/start", nil)
+		var c *http.Cookie
+		for _, k := range start.Result().Cookies() {
+			if k.Name == oidcCookie {
+				c = k
+			}
+		}
+		if c == nil || c.Path != "/api/auth/oidc" || c.MaxAge != 600 || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode || len(c.Value) != 43 {
+			t.Fatalf("binding cookie = %+v", c)
+		}
+		// Only a hash is stored with the state.
+		for _, k := range h.mr.Keys() {
+			if v, _ := h.mr.Get(k); strings.Contains(v, c.Value) {
+				t.Errorf("Redis key %s holds the cookie value", k)
+			}
+		}
+	})
+
+	t.Run("Secure follows GIT2_EXTERNAL_URL", func(t *testing.T) {
+		h := newOIDCHarness(t)
+		h.handler.deps.OIDC.ExternalURL, _ = url.Parse("http://localhost:5173")
+		h.handler.deps.OIDC.HTTPClient = h.idp.srv.Client()
+		start := h.browser(http.MethodGet, "/api/auth/oidc/company/start", nil)
+		for _, k := range start.Result().Cookies() {
+			if k.Name == oidcCookie && k.Secure {
+				t.Error("Secure cookie on an http instance")
+			}
+		}
+	})
+
+	t.Run("callback in another browser", func(t *testing.T) {
+		for name, jar := range map[string]map[string]string{
+			"no cookie":      {},
+			"another cookie": {oidcCookie: randomToken()},
+			"malformed":      {oidcCookie: "x"},
+		} {
+			h := newOIDCHarness(t)
+			start := h.browser(http.MethodGet, "/api/auth/oidc/company/start", nil)
+			code, state := h.idp.authorize(start.Header().Get("Location"), ada)
+			ssoError(t, h.browserWith(jar, http.MethodGet, callbackPath(code, state), nil), "/sign-in", ssoExpired)
+			if len(h.store.users) != 0 {
+				t.Errorf("%s: an account was created", name)
+			}
+			// The state is used up: the starting browser cannot finish either.
+			ssoError(t, h.browser(http.MethodGet, callbackPath(code, state), nil), "/sign-in", ssoExpired)
+		}
+	})
+
+	t.Run("handoff code in another browser", func(t *testing.T) {
+		h := newOIDCHarness(t)
+		code := handoffCode(t, h.callback("", ada), "/sign-in/callback")
+		other := map[string]string{oidcCookie: randomToken()}
+		if rec := h.browserWith(other, http.MethodPost, "/api/auth/oidc/exchange", map[string]string{"code": code}); rec.Code != http.StatusUnauthorized || rec.Header().Get("X-Access-Token") != "" {
+			t.Errorf("exchange in another browser: status %d", rec.Code)
+		}
+		if rec := h.browserWith(map[string]string{}, http.MethodPost, "/api/auth/oidc/exchange", map[string]string{"code": code}); rec.Code != http.StatusUnauthorized {
+			t.Errorf("exchange without the cookie: status %d", rec.Code)
+		}
+		// Used up by the first try.
+		if rec := h.exchange(code); rec.Code != http.StatusUnauthorized {
+			t.Errorf("exchange after a refused try: status %d, want 401", rec.Code)
+		}
+	})
+
+	t.Run("two tabs", func(t *testing.T) {
+		h := newOIDCHarness(t)
+		startA := h.browser(http.MethodGet, "/api/auth/oidc/company/start?return_to=%2Fa", nil)
+		first := h.cookies[oidcCookie]
+		h.mr.FastForward(9 * time.Minute)
+		startB := h.browser(http.MethodGet, "/api/auth/oidc/company/start?return_to=%2Fb", nil)
+		if h.cookies[oidcCookie] != first {
+			t.Fatal("the second tab replaced the cookie")
+		}
+		if !strings.Contains(startB.Header().Get("Set-Cookie"), "Max-Age=600") {
+			t.Errorf("reused cookie not sent again with a fresh Max-Age: %q", startB.Header().Get("Set-Cookie"))
+		}
+		codeA, stateA := h.idp.authorize(startA.Header().Get("Location"), ada)
+		codeB, stateB := h.idp.authorize(startB.Header().Get("Location"), ada)
+		for _, tab := range []struct{ code, state, want string }{{codeA, stateA, "/a"}, {codeB, stateB, "/b"}} {
+			rec := h.exchange(handoffCode(t, h.browser(http.MethodGet, callbackPath(tab.code, tab.state), nil), "/sign-in/callback"))
+			var body OIDCExchangeResponse
+			_ = json.Unmarshal(rec.Body.Bytes(), &body)
+			if rec.Code != http.StatusOK || body.ReturnTo != tab.want {
+				t.Errorf("tab %s: status %d return_to %q", tab.want, rec.Code, body.ReturnTo)
+			}
+		}
+	})
 }
 
 func TestOIDCUserCancelled(t *testing.T) {
 	h := newOIDCHarness(t)
-	start := h.do(http.MethodGet, "/api/auth/oidc/company/start?return_to=%2Fadmin%2Fusers", "", nil)
+	start := h.browser(http.MethodGet, "/api/auth/oidc/company/start?return_to=%2Fadmin%2Fusers", nil)
 	_, state := h.idp.authorize(start.Header().Get("Location"), nil)
-	ssoError(t, h.do(http.MethodGet, "/api/auth/oidc/company/callback?error=access_denied&state="+state, "", nil), "/admin/sign-in", ssoCancelled)
+	ssoError(t, h.browser(http.MethodGet, "/api/auth/oidc/company/callback?error=access_denied&state="+state, nil), "/admin/sign-in", ssoCancelled)
 }
 
+// return_to travels with the state and the handoff code, never in the
+// callback's URL; /exchange returns it (#39 review).
 func TestOIDCReturnTo(t *testing.T) {
 	h := newOIDCHarness(t)
 	// A path under /admin/ comes back through Admin's callback page.
 	cb := h.callback("/admin/users?page=2", claimsFor("sub-ada", "ada@example.com", true, "ada"))
-	handoffCode(t, cb, "/admin/sign-in/callback")
-	loc, _ := url.Parse(cb.Header().Get("Location"))
-	if loc.Query().Get("return_to") != "/admin/users?page=2" {
-		t.Errorf("return_to = %q", loc.Query().Get("return_to"))
+	code := handoffCode(t, cb, "/admin/sign-in/callback")
+	if loc, _ := url.Parse(cb.Header().Get("Location")); loc.Host != "" || strings.Contains(loc.RawQuery, "return_to") {
+		t.Errorf("callback redirect = %q", cb.Header().Get("Location"))
 	}
-	if loc.Host != "" {
-		t.Errorf("callback redirect leaves the instance: %q", cb.Header().Get("Location"))
+	rec := h.exchange(code)
+	var body OIDCExchangeResponse
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if rec.Code != http.StatusOK || body.ReturnTo != "/admin/users?page=2" || body.User.Username != "ada" {
+		t.Errorf("exchange: status %d body %s", rec.Code, rec.Body)
+	}
+	// Without return_to, "/".
+	rec = h.signIn(claimsFor("sub-ada", "ada@example.com", true, "ada"))
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if body.ReturnTo != "/" {
+		t.Errorf("default return_to = %q", body.ReturnTo)
 	}
 
 	for _, bad := range []string{"https://evil.example", "//evil.example", `/\evil.example`, "relative", "/x\ny"} {
-		if rec := h.do(http.MethodGet, "/api/auth/oidc/company/start?return_to="+url.QueryEscape(bad), "", nil); rec.Code != http.StatusBadRequest {
+		if rec := h.browser(http.MethodGet, "/api/auth/oidc/company/start?return_to="+url.QueryEscape(bad), nil); rec.Code != http.StatusBadRequest {
 			t.Errorf("return_to %q: status %d, want 400", bad, rec.Code)
 		}
 	}
@@ -533,42 +813,76 @@ func TestOIDCReturnTo(t *testing.T) {
 
 func TestOIDCStartErrors(t *testing.T) {
 	h := newOIDCHarness(t)
-	if rec := h.do(http.MethodGet, "/api/auth/oidc/nope/start", "", nil); rec.Code != http.StatusNotFound {
+	if rec := h.browser(http.MethodGet, "/api/auth/oidc/nope/start", nil); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown provider: status %d, want 404", rec.Code)
 	}
 	h.store.providers[0].Enabled = false
-	if rec := h.do(http.MethodGet, "/api/auth/oidc/company/start", "", nil); rec.Code != http.StatusNotFound {
+	if rec := h.browser(http.MethodGet, "/api/auth/oidc/company/start", nil); rec.Code != http.StatusNotFound {
 		t.Errorf("disabled provider: status %d, want 404", rec.Code)
 	}
 	h.store.providers[0].Enabled = true
 	h.idp.srv.Close()
-	ssoError(t, h.do(http.MethodGet, "/api/auth/oidc/company/start", "", nil), "/sign-in", ssoProviderUnavailable)
+	ssoError(t, h.browser(http.MethodGet, "/api/auth/oidc/company/start", nil), "/sign-in", ssoProviderUnavailable)
+}
+
+// Ceyda's #39 review: the https rule holds for every discovery document read
+// at sign-in, not only when the provider was saved.
+func TestOIDCDiscoveryAtSignInMustBeHTTPS(t *testing.T) {
+	h := newOIDCHarness(t)
+	h.idp.httpJWKS = true
+	ssoError(t, h.browser(http.MethodGet, "/api/auth/oidc/company/start", nil), "/sign-in", ssoProviderUnavailable)
+}
+
+// The discovery document is reused for a few minutes, not fetched on every
+// start and callback (#41 review).
+func TestOIDCCachesDiscovery(t *testing.T) {
+	h := newOIDCHarness(t)
+	h.signIn(claimsFor("sub-ada", "ada@example.com", true, "ada"))
+	h.signIn(claimsFor("sub-ada", "ada@example.com", true, "ada"))
+	if h.idp.discoveries != 1 {
+		t.Errorf("discovery fetched %d times for two sign-ins, want 1", h.idp.discoveries)
+	}
+}
+
+// A slow provider ends in provider_unavailable within the deadline, not in
+// a gateway timeout (Ceyda's #39 review).
+func TestOIDCSlowProvider(t *testing.T) {
+	h := newOIDCHarness(t)
+	h.handler.oidcDeadline = 300 * time.Millisecond
+	start := h.browser(http.MethodGet, "/api/auth/oidc/company/start", nil)
+	code, state := h.idp.authorize(start.Header().Get("Location"), claimsFor("sub-ada", "ada@example.com", true, "ada"))
+	h.idp.tokenDelay = 5 * time.Second
+	began := time.Now()
+	ssoError(t, h.browser(http.MethodGet, callbackPath(code, state), nil), "/sign-in", ssoProviderUnavailable)
+	if took := time.Since(began); took > 2*time.Second {
+		t.Errorf("callback took %v with a 300 ms deadline", took)
+	}
 }
 
 func TestOIDCExchangeCodeWorksOnce(t *testing.T) {
 	h := newOIDCHarness(t)
 	code := handoffCode(t, h.callback("", claimsFor("sub-ada", "ada@example.com", true, "ada")), "/sign-in/callback")
-	if rec := h.do(http.MethodPost, "/api/auth/oidc/exchange", "", map[string]string{"code": code}); rec.Code != http.StatusOK {
+	if rec := h.exchange(code); rec.Code != http.StatusOK {
 		t.Fatalf("first exchange: status %d", rec.Code)
 	}
-	if rec := h.do(http.MethodPost, "/api/auth/oidc/exchange", "", map[string]string{"code": code}); rec.Code != http.StatusUnauthorized {
+	if rec := h.exchange(code); rec.Code != http.StatusUnauthorized {
 		t.Errorf("second exchange: status %d, want 401", rec.Code)
 	}
 
 	code = handoffCode(t, h.callback("", claimsFor("sub-ada", "ada@example.com", true, "ada")), "/sign-in/callback")
 	h.mr.FastForward(oidcHandoffTTL + time.Second)
-	if rec := h.do(http.MethodPost, "/api/auth/oidc/exchange", "", map[string]string{"code": code}); rec.Code != http.StatusUnauthorized {
+	if rec := h.exchange(code); rec.Code != http.StatusUnauthorized {
 		t.Errorf("expired code: status %d, want 401", rec.Code)
 	}
 
 	// Disabled between the callback and the exchange.
 	code = handoffCode(t, h.callback("", claimsFor("sub-ada", "ada@example.com", true, "ada")), "/sign-in/callback")
 	h.store.setActive("ada@example.com", false)
-	if rec := h.do(http.MethodPost, "/api/auth/oidc/exchange", "", map[string]string{"code": code}); rec.Code != http.StatusUnauthorized {
+	if rec := h.exchange(code); rec.Code != http.StatusUnauthorized {
 		t.Errorf("disabled meanwhile: status %d, want 401", rec.Code)
 	}
 
-	if rec := h.do(http.MethodPost, "/api/auth/oidc/exchange", "", `{}`); rec.Code != http.StatusBadRequest {
+	if rec := h.browser(http.MethodPost, "/api/auth/oidc/exchange", `{}`); rec.Code != http.StatusBadRequest {
 		t.Errorf("no code: status %d, want 400", rec.Code)
 	}
 }

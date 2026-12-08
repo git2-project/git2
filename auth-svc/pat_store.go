@@ -40,15 +40,33 @@ func (s *PostgresStore) CreatePAT(ctx context.Context, p NewPAT) (PAT, error) {
 	if err != nil {
 		return PAT{}, fmt.Errorf("generate token id: %w", err)
 	}
-	created, err := scanPAT(s.db.QueryRow(ctx, `
-		INSERT INTO auth_svc.personal_access_tokens (id, user_id, name, token_hash, token_prefix, scopes, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		RETURNING `+patColumns,
-		id, p.UserID, p.Name, p.Hash, p.Prefix, scopeStrings(p.Scopes), p.ExpiresAt))
-	if isUniqueViolation(err, "personal_access_tokens_user_name_key") {
+	var created PAT
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		// The user row lock makes the count and the insert one step, so two
+		// creates at once cannot both pass the cap.
+		var n int
+		if err := tx.QueryRow(ctx, `
+			SELECT (SELECT count(*) FROM auth_svc.personal_access_tokens WHERE user_id = u.id)
+			FROM auth_svc.users u WHERE u.id = $1 FOR UPDATE`, p.UserID).Scan(&n); err != nil {
+			return err
+		}
+		if n >= MaxPATsPerUser {
+			return ErrPATLimit
+		}
+		var err error
+		created, err = scanPAT(tx.QueryRow(ctx, `
+			INSERT INTO auth_svc.personal_access_tokens (id, user_id, name, token_hash, token_prefix, scopes, expires_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			RETURNING `+patColumns,
+			id, p.UserID, p.Name, p.Hash, p.Prefix, scopeStrings(p.Scopes), p.ExpiresAt))
+		return err
+	})
+	switch {
+	case errors.Is(err, ErrPATLimit):
+		return PAT{}, err
+	case isUniqueViolation(err, "personal_access_tokens_user_name_key"):
 		return PAT{}, ErrPATNameTaken
-	}
-	if err != nil {
+	case err != nil:
 		return PAT{}, fmt.Errorf("create token: %w", err)
 	}
 	return created, nil

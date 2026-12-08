@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -23,6 +24,11 @@ import (
 var (
 	ErrProviderNotFound = errors.New("oidc provider not found")
 	ErrProviderExists   = errors.New("oidc provider slug already taken")
+	// ErrProviderLinked refuses a change of issuer or client ID while
+	// identities are linked to the provider: sub is unique only per issuer
+	// (and per client at providers with pairwise subjects), so an old link
+	// could match a different person.
+	ErrProviderLinked = errors.New("issuer and client ID cannot change while accounts are linked to this provider")
 )
 
 type OIDCProvider struct {
@@ -44,7 +50,24 @@ type OIDCSettings struct {
 	Box         *secretbox.Box // GIT2_SECRET_KEY
 	ExternalURL *url.URL       // GIT2_EXTERNAL_URL
 	// HTTPClient talks to providers; nil means one with a 10 s timeout.
+	// Redirects that leave https are refused either way (see allowHTTP).
 	HTTPClient *http.Client
+}
+
+// allowHTTP is true only on a dev instance whose own GIT2_EXTERNAL_URL is
+// http. Everywhere else issuers and their endpoints must be https (OIDC
+// Discovery §3, Core §2): the client secret, the code and the signing keys
+// travel there.
+func (s OIDCSettings) allowHTTP() bool {
+	return s.ExternalURL != nil && s.ExternalURL.Scheme == "http"
+}
+
+func (s OIDCSettings) schemeOK(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return u.Scheme == "https" || (u.Scheme == "http" && s.allowHTTP())
 }
 
 // ErrOIDCOff means GIT2_SECRET_KEY or GIT2_EXTERNAL_URL is not set.
@@ -53,10 +76,27 @@ var ErrOIDCOff = errors.New("OIDC needs GIT2_SECRET_KEY and GIT2_EXTERNAL_URL")
 func (s OIDCSettings) On() bool { return s.Box != nil && s.ExternalURL != nil }
 
 func (s OIDCSettings) httpClient() *http.Client {
+	c := &http.Client{Timeout: 10 * time.Second}
 	if s.HTTPClient != nil {
-		return s.HTTPClient
+		cp := *s.HTTPClient
+		c = &cp
 	}
-	return &http.Client{Timeout: 10 * time.Second}
+	// A provider that redirects from https to http would move the request
+	// out of TLS; refuse it like an http endpoint.
+	next := c.CheckRedirect
+	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if !s.schemeOK(req.URL.String()) {
+			return errors.New("redirect to a non-https URL")
+		}
+		if next != nil {
+			return next(req, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	return c
 }
 
 // RedirectURI is what the admin registers at the provider. "" when OIDC is
@@ -87,28 +127,72 @@ func (s OIDCSettings) ClientSecret(p OIDCProvider) (string, error) {
 	}
 	plain, err := s.Box.Open(p.SealedSecret, secretContext(p.ID))
 	if err != nil {
-		return "", fmt.Errorf("provider %s: %w", p.Slug, err)
+		// A sealed secret does not record its key, so this is what a changed
+		// GIT2_SECRET_KEY looks like.
+		return "", fmt.Errorf("provider %s: the client secret cannot be opened with GIT2_SECRET_KEY; if the key was changed, enter the client secret again: %w", p.Slug, err)
 	}
 	return string(plain), nil
 }
 
+// Fixed answers of CheckIssuer. They never repeat what the issuer's host
+// answered or the network error: those go to the server log only.
+const (
+	msgIssuerURL       = "issuer must be an https URL without query or fragment"
+	msgIssuerURLDev    = "issuer must be an http(s) URL without query or fragment"
+	msgIssuerNoAnswer  = "the issuer did not answer with a discovery document"
+	msgIssuerMismatch  = "the issuer in the discovery document does not match the one entered"
+	msgIssuerEndpoints = "the discovery document needs https authorization, token and jwks_uri endpoints"
+)
+
 // CheckIssuer fetches the issuer's discovery document and checks that its
-// issuer is exactly this one and that it has the endpoints sign-in needs
-// (FR-21). A problem with what the admin entered is an *InputError with the
-// reason; nothing else is returned.
+// issuer is exactly this one and that it has the endpoints sign-in needs,
+// all https unless the instance itself is http (FR-21). A problem with what
+// the admin entered is an *InputError with a fixed reason; the detail is
+// logged. Nothing else is returned.
 func (s OIDCSettings) CheckIssuer(ctx context.Context, issuer string) error {
 	u, err := url.Parse(issuer)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" {
-		return &InputError{msg: "issuer must be an http(s) URL without query or fragment"}
+	if err != nil || !s.schemeOK(issuer) || u.RawQuery != "" || u.Fragment != "" {
+		if s.allowHTTP() {
+			return &InputError{msg: msgIssuerURLDev}
+		}
+		return &InputError{msg: msgIssuerURL}
 	}
 	ctx, cancel := context.WithTimeout(oidc.ClientContext(ctx, s.httpClient()), 10*time.Second)
 	defer cancel()
 	p, err := oidc.NewProvider(ctx, issuer)
 	if err != nil {
-		return &InputError{msg: "issuer check failed: " + err.Error()}
+		slog.WarnContext(ctx, "oidc: issuer check failed", "issuer", issuer, "err", err)
+		if _, ok := errors.AsType[*oidc.IssuerMismatchError](err); ok {
+			return &InputError{msg: msgIssuerMismatch}
+		}
+		return &InputError{msg: msgIssuerNoAnswer}
 	}
-	if ep := p.Endpoint(); ep.AuthURL == "" || ep.TokenURL == "" {
-		return &InputError{msg: "issuer check failed: the discovery document has no authorization or token endpoint"}
+	if err := s.checkEndpoints(p); err != nil {
+		slog.WarnContext(ctx, "oidc: issuer check failed", "issuer", issuer, "err", err)
+		return &InputError{msg: msgIssuerEndpoints}
+	}
+	return nil
+}
+
+// checkEndpoints applies the https rule to a discovery document's
+// authorization, token and JWKS endpoints. Sign-in runs it on every
+// document it reads, so a document that changes after the provider was
+// saved cannot move the code, the secret or the keys to http.
+func (s OIDCSettings) checkEndpoints(p *oidc.Provider) error {
+	var doc struct {
+		JWKSURI string `json:"jwks_uri"`
+	}
+	if err := p.Claims(&doc); err != nil {
+		return fmt.Errorf("read discovery document: %w", err)
+	}
+	ep := p.Endpoint()
+	for name, raw := range map[string]string{"authorization_endpoint": ep.AuthURL, "token_endpoint": ep.TokenURL, "jwks_uri": doc.JWKSURI} {
+		if raw == "" {
+			return fmt.Errorf("%s missing", name)
+		}
+		if !s.schemeOK(raw) {
+			return fmt.Errorf("%s %q is not https", name, raw)
+		}
 	}
 	return nil
 }
@@ -214,25 +298,49 @@ type OIDCProviderUpdate struct {
 	Enabled      *bool
 }
 
-// UpdateOIDCProvider applies u and returns the provider. ErrProviderNotFound.
+// UpdateOIDCProvider applies u and returns the provider.
+// ErrProviderNotFound, or ErrProviderLinked when u changes the issuer or the
+// client ID while identities are linked. The row is locked for the check,
+// and sign-in links an identity only while the provider still has the
+// issuer and client ID it signed in with, so no link slips in between.
 func (s *PostgresStore) UpdateOIDCProvider(ctx context.Context, id uuid.UUID, u OIDCProviderUpdate) (OIDCProvider, error) {
-	p, err := scanProvider(s.db.QueryRow(ctx, `
-		UPDATE auth_svc.oidc_providers SET
-			display_name = COALESCE($2, display_name),
-			issuer = COALESCE($3, issuer),
-			client_id = COALESCE($4, client_id),
-			client_secret_sealed = COALESCE($5, client_secret_sealed),
-			enabled = COALESCE($6, enabled),
-			updated_at = now()
-		WHERE id = $1
-		RETURNING `+providerColumns, id, u.DisplayName, u.Issuer, u.ClientID, u.SealedSecret, u.Enabled))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return OIDCProvider{}, ErrProviderNotFound
-	}
-	if err != nil {
+	var out OIDCProvider
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		cur, err := scanProvider(tx.QueryRow(ctx, `SELECT `+providerColumns+` FROM auth_svc.oidc_providers WHERE id = $1 FOR UPDATE`, id))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrProviderNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if (u.Issuer != nil && *u.Issuer != cur.Issuer) || (u.ClientID != nil && *u.ClientID != cur.ClientID) {
+			var linked bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM auth_svc.user_identities WHERE provider_id = $1)`, id).Scan(&linked); err != nil {
+				return err
+			}
+			if linked {
+				return ErrProviderLinked
+			}
+		}
+		out, err = scanProvider(tx.QueryRow(ctx, `
+			UPDATE auth_svc.oidc_providers SET
+				display_name = COALESCE($2, display_name),
+				issuer = COALESCE($3, issuer),
+				client_id = COALESCE($4, client_id),
+				client_secret_sealed = COALESCE($5, client_secret_sealed),
+				enabled = COALESCE($6, enabled),
+				updated_at = now()
+			WHERE id = $1
+			RETURNING `+providerColumns, id, u.DisplayName, u.Issuer, u.ClientID, u.SealedSecret, u.Enabled))
+		return err
+	})
+	switch {
+	case errors.Is(err, ErrProviderNotFound), errors.Is(err, ErrProviderLinked):
+		return OIDCProvider{}, err
+	case err != nil:
 		return OIDCProvider{}, fmt.Errorf("update oidc provider: %w", err)
 	}
-	return p, nil
+	return out, nil
 }
 
 // DeleteOIDCProvider deletes the provider and its identity links (ON DELETE

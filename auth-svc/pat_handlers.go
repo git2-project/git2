@@ -96,7 +96,7 @@ func (h *Handler) CreatePAT(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt: req.ExpiresAt,
 	})
 	switch {
-	case errors.Is(err, ErrPATNameTaken):
+	case errors.Is(err, ErrPATNameTaken), errors.Is(err, ErrPATLimit):
 		httpx.Error(w, http.StatusConflict, err.Error())
 		return
 	case err != nil:

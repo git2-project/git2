@@ -337,11 +337,20 @@ paths:
       operationId: createOidcProvider
       summary: Add an OIDC provider
       description: |
-        Before saving, git2 fetches `<issuer>/.well-known/openid-configuration`
-        and checks that its `issuer` equals the one given and that it has an
-        authorization and a token endpoint (FR-21). If not, nothing is saved
-        and the 400 says why. The client secret is stored encrypted with
-        `GIT2_SECRET_KEY`; without that key the answer is 503.
+        The issuer must be an https URL (OIDC Discovery §3); http is accepted
+        only when this instance's own `GIT2_EXTERNAL_URL` is http, for
+        development. Before saving, git2 fetches
+        `<issuer>/.well-known/openid-configuration` and checks that its
+        `issuer` equals the one given and that it has an authorization and a
+        token endpoint, under the same https rule (FR-21). If not, nothing is
+        saved and the 400 names the check that failed in a fixed sentence; it
+        never repeats what the issuer's host answered or the network error,
+        which go to the server log. The client secret is stored encrypted
+        with `GIT2_SECRET_KEY`; without that key the answer is 503.
+
+        Add only providers that verify email addresses: git2 trusts their
+        `email_verified` claim to create and link accounts
+        (docs/design/oidc-v0.md).
       requestBody:
         required: true
         content:
@@ -381,7 +390,12 @@ paths:
       operationId: updateOidcProvider
       summary: Change a provider, or enable or disable it
       description: |
-        A new issuer is checked like on create. Disabling removes the
+        A new issuer is checked like on create. The issuer and the client ID
+        cannot change while accounts are linked to the provider (409):
+        identities are keyed by (provider, `sub`), and `sub` is unique only
+        per issuer (and per client at providers with pairwise subjects), so
+        a change could let another person's `sub` match an old link. To move
+        to another issuer or client, add a new provider. Disabling removes the
         provider from the sign-in page and refuses its sign-ins; accounts
         created through it stay (UC-05 A2). The slug cannot change: it is
         part of the redirect URI registered at the provider.
@@ -400,6 +414,11 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`issuer and client ID cannot change while accounts are linked to this provider`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '503': { $ref: '#/components/responses/Unavailable' }
     delete:
       tags: [oidc]
@@ -827,7 +846,11 @@ components:
       properties:
         slug: { $ref: '#/components/schemas/Slug' }
         display_name: { type: string, minLength: 1, maxLength: 100 }
-        issuer: { type: string, format: uri, maxLength: 2048 }
+        issuer:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: An https URL (http only on an instance whose `GIT2_EXTERNAL_URL` is http).
         client_id: { type: string, minLength: 1, maxLength: 255 }
         client_secret: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
         enabled: { type: boolean, default: true }
@@ -838,7 +861,11 @@ components:
       minProperties: 1
       properties:
         display_name: { type: string, minLength: 1, maxLength: 100 }
-        issuer: { type: string, format: uri, maxLength: 2048 }
+        issuer:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: An https URL (http only on an instance whose `GIT2_EXTERNAL_URL` is http).
         client_id: { type: string, minLength: 1, maxLength: 255 }
         client_secret: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
         enabled: { type: boolean }

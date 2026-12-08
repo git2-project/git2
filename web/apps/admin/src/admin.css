@@ -1,0 +1,377 @@
+/* Admin pages (WBS-3.1). Built on the tokens of @git2/ui/theme.css, with the
+   sizes and spacing of Dash's pages (apps/dash/src/dash.css), so both planes
+   look like one product. */
+
+.admin-layout {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.admin-nav {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.admin-nav a {
+  padding: 6px 10px;
+  color: var(--g2-muted);
+  font-weight: 500;
+  text-decoration: none;
+  border-radius: 6px;
+}
+
+.admin-nav a:hover {
+  color: var(--g2-text);
+  background: var(--g2-surface);
+}
+
+.admin-nav a[aria-current="page"],
+.admin-nav a.active {
+  color: var(--g2-text);
+  background: var(--g2-surface);
+  box-shadow: inset 2px 0 0 var(--g2-primary);
+}
+
+@media (max-width: 720px) {
+  .admin-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-nav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--g2-border);
+    padding-bottom: 8px;
+  }
+}
+
+.admin-main {
+  min-width: 0;
+}
+
+/* Page layout */
+
+.admin-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.admin-narrow {
+  max-width: 640px;
+}
+
+.admin-page h1,
+.admin-page-header h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.admin-page-header p {
+  margin: 4px 0 0;
+}
+
+.admin-page-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-crumb {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+
+.admin-loading {
+  margin: 12px 0;
+}
+
+.admin-nowrap {
+  white-space: nowrap;
+}
+
+.admin-break {
+  overflow-wrap: anywhere;
+}
+
+.admin-empty {
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.admin-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* A link styled as a button reads as a button, as in Dash. */
+a.g2-button {
+  display: inline-block;
+  color: var(--g2-text);
+  text-decoration: none;
+}
+
+a.g2-button.g2-primary {
+  color: var(--g2-primary-text);
+}
+
+a.g2-button.g2-primary:hover {
+  filter: brightness(1.08);
+}
+
+/* Badges */
+
+.admin-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--g2-muted);
+  border: 1px solid var(--g2-border);
+  border-radius: 999px;
+}
+
+td .admin-badge:first-child,
+h1 .admin-badge {
+  margin-left: 0;
+}
+
+.admin-badge-accent {
+  color: var(--g2-notice-text);
+  background: var(--g2-notice-bg);
+  border-color: transparent;
+}
+
+.admin-status {
+  font-size: 14px;
+}
+
+.admin-status::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  background: #2da44e;
+  border-radius: 50%;
+}
+
+.admin-status-off {
+  color: var(--g2-error-text);
+}
+
+.admin-status-off::before {
+  background: var(--g2-error-text);
+}
+
+h1 .admin-status {
+  font-weight: 400;
+}
+
+/* Filters and table */
+
+.admin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-search {
+  flex: 1 1 260px;
+}
+
+.admin-filters input,
+.admin-filters select,
+.admin-field input:not([type="radio"]),
+.admin-field select {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--g2-text);
+  background: var(--g2-bg);
+  border: 1px solid var(--g2-border);
+  border-radius: 6px;
+}
+
+.admin-filters select {
+  width: auto;
+  background: var(--g2-surface);
+}
+
+.admin-filters input {
+  background: var(--g2-surface);
+}
+
+.admin-filters input:focus-visible,
+.admin-filters select:focus-visible,
+.admin-field input:not([type="radio"]):focus-visible,
+.admin-field select:focus-visible {
+  border-color: var(--g2-primary);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--g2-primary) 18%, transparent);
+}
+
+.admin-field input[readonly],
+.admin-field select:disabled {
+  color: var(--g2-muted);
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--g2-surface);
+  border: 1px solid var(--g2-border);
+  border-radius: var(--g2-radius);
+}
+
+.admin-table th {
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--g2-muted);
+  text-align: left;
+  border-bottom: 1px solid var(--g2-border);
+}
+
+.admin-table td {
+  padding: 12px 16px;
+  vertical-align: middle;
+}
+
+.admin-table tbody tr + tr td {
+  border-top: 1px solid var(--g2-border);
+}
+
+.admin-strong-link {
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.admin-strong-link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 720px) {
+  .admin-table th:nth-child(5),
+  .admin-table td:nth-child(5) {
+    display: none;
+  }
+}
+
+/* Cards and forms */
+
+.admin-card {
+  padding: 16px;
+  background: var(--g2-surface);
+  border: 1px solid var(--g2-border);
+  border-radius: var(--g2-radius);
+}
+
+.admin-card h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.admin-card p {
+  margin: 0;
+}
+
+.admin-form {
+  display: grid;
+  gap: 16px;
+}
+
+.admin-form.admin-card h2 {
+  margin: 0;
+}
+
+.admin-field {
+  display: grid;
+  gap: 6px;
+}
+
+.admin-field label,
+.admin-field legend {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.admin-input-row {
+  display: flex;
+  gap: 8px;
+}
+
+.admin-hint {
+  margin: 0;
+  font-size: 13px;
+}
+
+.admin-choice {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.admin-choice legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+.admin-choice label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-weight: 400;
+}
+
+
+.admin-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-plain-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.admin-danger-zone {
+  border-color: var(--g2-error-text);
+}
+
+.admin-danger {
+  color: var(--g2-error-text);
+  border-color: var(--g2-error-text);
+  font-weight: 600;
+}
+
+.admin-danger:not(:disabled):hover {
+  color: var(--g2-error-bg);
+  background: var(--g2-error-text);
+}

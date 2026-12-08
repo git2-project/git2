@@ -46,6 +46,6 @@ func (c *Credentials) Check(ctx context.Context, username, secret string) (User,
 	if !strings.EqualFold(username, u.Username) {
 		return User{}, nil, ErrBadCredentials
 	}
-	touchPAT(ctx, c.pats, pat.ID)
+	touchPAT(ctx, c.pats, pat)
 	return u, pat.Scopes, nil
 }

@@ -162,7 +162,7 @@ func TestParseSSHKey(t *testing.T) {
 		"garbage":     {"ssh-ed25519 not-base64!!", "not a valid"},
 		"no type":     {body, "not a valid"},
 		"short RSA":   {rsaKey(t, 1024), "2048"},
-		"certificate": {certLine, "not accepted"},
+		"certificate": {certLine, "SSH certificates are not accepted: paste the plain public key"},
 		"too long":    {"ssh-ed25519 " + strings.Repeat("A", maxSSHKeyInput), "too long"},
 	} {
 		if _, err := parseSSHKey(c.in); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -185,6 +185,9 @@ func TestSSHKeyTitle(t *testing.T) {
 		{"", parsedSSHKey{keyType: "ssh-rsa", comment: strings.Repeat("c", 150)}, strings.Repeat("c", 100), false},
 		{strings.Repeat("t", 101), k, "", true},
 		{"a\tb", k, "", true},
+		// A comment with a control character is not the user's title: the
+		// type stands in, no error.
+		{"", parsedSSHKey{keyType: "ssh-ed25519", comment: "deniz\tlaptop"}, "ssh-ed25519 key", false},
 	} {
 		got, err := sshKeyTitle(c.given, c.key)
 		if (err != nil) != c.err || got != c.want {

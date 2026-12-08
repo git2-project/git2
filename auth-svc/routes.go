@@ -16,7 +16,11 @@ const (
 	logoutLimit   = 30
 	refreshLimit  = 60
 	setupLimit    = 10
-	oidcLimit     = 30
+	// oidcLimit is per client IP for each of start, callback and exchange.
+	// Behind a campus or company NAT many people share one IP, and a
+	// sign-in takes one of each; states and codes are single-use 256-bit
+	// values, so the limit only guards against load, not guessing.
+	oidcLimit = 120
 	// LDAP sign-in has the password budget: each try is a bind at the
 	// directory, which may lock the account after a few failures.
 	ldapLoginLimit = loginLimit
