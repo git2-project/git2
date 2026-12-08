@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -40,10 +41,17 @@ func (m *memPATs) CreatePAT(_ context.Context, p NewPAT) (PAT, error) {
 	if m.fail != nil {
 		return PAT{}, m.fail
 	}
+	n := 0
 	for _, t := range m.tokens {
 		if t.UserID == p.UserID && t.Name == p.Name {
 			return PAT{}, ErrPATNameTaken
 		}
+		if t.UserID == p.UserID {
+			n++
+		}
+	}
+	if n >= MaxPATsPerUser {
+		return PAT{}, ErrPATLimit
 	}
 	id, _ := uuid.NewV7()
 	created := PAT{ID: id, UserID: p.UserID, Name: p.Name, Prefix: p.Prefix, Scopes: p.Scopes, ExpiresAt: p.ExpiresAt, CreatedAt: time.Now()}
@@ -110,10 +118,15 @@ func (m *memPATs) FindUsablePAT(ctx context.Context, hash []byte) (PAT, User, er
 	return found.PAT, u, nil
 }
 
-func (m *memPATs) TouchPAT(context.Context, uuid.UUID) error {
+func (m *memPATs) TouchPAT(_ context.Context, id uuid.UUID) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.touched++
+	if t, ok := m.tokens[id]; ok {
+		now := time.Now()
+		t.LastUsedAt = &now
+		m.tokens[id] = t
+	}
 	return nil
 }
 
@@ -414,6 +427,7 @@ func TestRequireAuthAppliesPATScopes(t *testing.T) {
 	}{
 		{read, http.MethodGet, http.StatusOK},
 		{read, http.MethodHead, http.StatusOK},
+		{read, http.MethodOptions, http.StatusForbidden}, // GET and HEAD only
 		{read, http.MethodPost, http.StatusForbidden},
 		{read, http.MethodPut, http.StatusForbidden},
 		{read, http.MethodPatch, http.StatusForbidden},
@@ -460,5 +474,63 @@ func TestRequireAuthWithoutPATsAnswers403(t *testing.T) {
 	token, _ := h.create("cli", ScopeWrite)
 	if rec := call(t, requireAuthServer(h), http.MethodGet, token); rec.Code != http.StatusForbidden {
 		t.Fatalf("status %d, want 403", rec.Code)
+	}
+}
+
+// Ceyda's #63 review: a token used again within a minute costs no write.
+func TestPATTouchedAtMostOnceAMinute(t *testing.T) {
+	h := newPATHarness(t)
+	token, _ := h.create("cli", ScopeRead)
+	srv := requireAuthServer(h, AcceptPATs(h.pats))
+	for range 3 {
+		if rec := call(t, srv, http.MethodGet, token); rec.Code != http.StatusOK {
+			t.Fatalf("status %d", rec.Code)
+		}
+	}
+	if h.pats.touched != 1 {
+		t.Errorf("touched %d times for three uses within a minute, want 1", h.pats.touched)
+	}
+}
+
+// Ceyda's #63 review: made-up tokens from one IP are cut off after
+// patFailLimit, so they cannot keep the database busy. The limit fails open.
+func TestPATFailureLimit(t *testing.T) {
+	h := newPATHarness(t)
+	token, _ := h.create("cli", ScopeRead)
+	srv := requireAuthServer(h, AcceptPATs(h.pats))
+	fake := func(i int) string { return fmt.Sprintf("git2_pat_%040d", i) }
+	for i := range patFailLimit {
+		if rec := call(t, srv, http.MethodGet, fake(i)); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("fake token %d: status %d, want 401", i, rec.Code)
+		}
+	}
+	rec := call(t, srv, http.MethodGet, fake(999))
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "60" {
+		t.Fatalf("over the limit: status %d Retry-After %q, want 429 and 60", rec.Code, rec.Header().Get("Retry-After"))
+	}
+	// Sessions are not affected.
+	if rec := call(t, srv, http.MethodGet, h.session); rec.Code != http.StatusOK {
+		t.Errorf("session after the PAT limit: status %d", rec.Code)
+	}
+	// The window ends.
+	h.mr.FastForward(patFailWindow + time.Second)
+	if rec := call(t, srv, http.MethodGet, token); rec.Code != http.StatusOK {
+		t.Errorf("real token after the window: status %d", rec.Code)
+	}
+	// Redis down: the limit lets requests through.
+	h.mr.Close()
+	if rec := call(t, srv, http.MethodGet, fake(1000)); rec.Code != http.StatusUnauthorized {
+		t.Errorf("with Redis down: status %d, want 401", rec.Code)
+	}
+}
+
+func TestPATCapPerUser(t *testing.T) {
+	h := newPATHarness(t)
+	for i := range MaxPATsPerUser {
+		h.create(fmt.Sprintf("t%d", i), ScopeRead)
+	}
+	rec := h.do(http.MethodPost, "/api/auth/tokens", h.session, CreatePATRequest{Name: "one more", Scopes: []Scope{ScopeRead}})
+	if rec.Code != http.StatusConflict || rec.Header().Get(headerPAT) != "" {
+		t.Fatalf("token over the cap: status %d, want 409 without a token", rec.Code)
 	}
 }

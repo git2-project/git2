@@ -15,9 +15,11 @@ Owner: Beste. Scope: WBS-3.2, Requirements Specification FR-03, FR-14, FR-17, FR
 | `read` | `GET` and `HEAD` on the API; Git clone and fetch |
 | `write` | also every other method on the API; Git push. `write` includes `read` |
 
-The rule is applied in one place, the token check, by HTTP method. So a read-only token never writes, whatever the route (FR-17), and a service does not have to know about scopes. The scopes stay a list in the API and the database, so finer scopes can be added later without a new shape.
+The method rule is applied in one place, the token check: a `read` token gets `GET` and `HEAD` only, and anything else, `OPTIONS` included, answers 403. So a read-only token never writes, whatever the route (FR-17). The scopes stay a list in the API and the database, so finer scopes can be added later without a new shape.
 
-A token adds nothing to its owner's permissions. It can only do what the user could do, minus what its scopes leave out. dash-api's `Level` can read the scopes with `authsvc.TokenScopes(ctx)` (repo-access v0, "Decided" 3); the method rule already stops a `read` token from writing.
+A token adds nothing to its owner's permissions. It can only do what the user could do, minus what its scopes leave out. **Scopes also cap the repository level** (repo-access v0, "Decided" 3): `dashapi.CapByScopes` lowers a `write` token to `write` and a `read` token to `read`. So `maintain` actions need a session, whatever the user's own level: deleting a repository now, visibility, grants and CI secrets later. dash-api applies it to every repository route, and the gateway's Git route will call the same function (#71).
+
+**New `GET` routes that return secrets must need a session.** The method rule lets a `read` token `GET` everything its owner can read. A route that returns something more sensitive than repository content (for example CI secret values, if one ever does) must refuse PATs, or require `maintain`, which no token reaches.
 
 ## Where a token works
 
@@ -39,7 +41,9 @@ Each request looks the token up in PostgreSQL. It is refused (401) when it was r
 
 Revoking deletes the row, so the next request fails (FR-18). There is no cache, so a Redis fault changes nothing for PATs. A database fault answers 503, never 401.
 
-`last_used_at` is written at most once a minute per token, so a busy CI job does not write on every request.
+`last_used_at` is written at most once a minute per token, so a busy CI job does not write on every request. The check skips the write when the lookup that just ran shows a use within the minute, so a token in steady use costs one query per request, not two.
+
+**Made-up tokens.** A token cannot be guessed, but each well-formed one costs a database query. After 30 unknown, expired or revoked tokens from one client IP in a minute, the token check answers 429 until the minute ends. Sessions are not affected, and the limit fails open on a Redis fault, like the other rate limits.
 
 ## API
 
@@ -49,7 +53,9 @@ Revoking deletes the row, so the next request fails (FR-18). There is no cache, 
 | `POST` | `/api/auth/tokens` | `{name, scopes, expires_at?}` → `201` token; the value in `X-Personal-Access-Token` |
 | `DELETE` | `/api/auth/tokens/{token_id}` | `204`; another user's token is a `404` |
 
-`expires_at` is optional and must be in the future. `scopes` must not be empty; `["write"]` is stored as `["read", "write"]`.
+`expires_at` is optional and must be in the future. `scopes` must not be empty; `["write"]` is stored as `["read", "write"]`. A user holds at most 100 tokens (409 for one more), so a script that creates tokens in a loop cannot fill the table.
+
+There is no maximum lifetime in v0. A token without `expires_at` works until it is revoked, its user is disabled, or the account is re-enabled after a disable. An instance-wide maximum would belong in the instance settings (WBS-11.1), if admins ask for one.
 
 ## Storage
 

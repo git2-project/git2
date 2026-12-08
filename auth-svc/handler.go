@@ -40,6 +40,10 @@ type Handler struct {
 	// a missing account costs the same bcrypt time as a wrong password and the
 	// response time does not reveal which emails are registered.
 	dummyHash string
+	// discovery caches OIDC discovery documents by issuer.
+	discovery discoveryCache
+	// oidcDeadline overrides oidcProviderDeadline in tests; zero means it.
+	oidcDeadline time.Duration
 }
 
 func NewHandler(deps Deps) (*Handler, error) {
@@ -136,21 +140,28 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 // issueSession signs u in: a new access token and refresh session, in the
 // response headers. Password and OIDC sign-in both end here.
 func (h *Handler) issueSession(w http.ResponseWriter, r *http.Request, u User) {
+	if h.issueTokens(w, r, u) {
+		httpx.JSON(w, http.StatusOK, LoginResponse{Message: "login successful", User: toUserResponse(u)})
+	}
+}
+
+// issueTokens starts a session and writes the token headers. On failure it
+// answers 500 itself and returns false.
+func (h *Handler) issueTokens(w http.ResponseWriter, r *http.Request, u User) bool {
 	access, err := h.deps.JWT.IssueAccess(u.ID)
 	if err != nil {
 		slog.Error("issue access token", "err", err)
 		httpx.Error(w, http.StatusInternalServerError, "could not issue token")
-		return
+		return false
 	}
 	refresh, err := h.startSession(r.Context(), u.ID)
 	if err != nil {
 		slog.Error("start session", "err", err)
 		httpx.Error(w, http.StatusInternalServerError, "could not issue token")
-		return
+		return false
 	}
-
 	h.writeTokenHeaders(w, access, refresh)
-	httpx.JSON(w, http.StatusOK, LoginResponse{Message: "login successful", User: toUserResponse(u)})
+	return true
 }
 
 // Refresh swaps a valid refresh token for a new access + refresh pair within

@@ -3,7 +3,10 @@ package authsvc
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -12,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -24,13 +28,17 @@ import (
 
 // OIDC sign-in (FR-22, UC-06, docs/design/oidc-v0.md):
 //
-//	start     → state, nonce and PKCE verifier in Redis, redirect to the provider
-//	callback  → check state, code and ID token; find, link or create the account;
-//	            redirect to the web app with a one-time handoff code
-//	exchange  → the web app trades the code for tokens in the usual headers
+//	start     → binding cookie; state, nonce, PKCE verifier, return_to and the
+//	            cookie's hash in Redis; redirect to the provider
+//	callback  → check state, cookie, code and ID token; find, link or create
+//	            the account; redirect to the web app with a one-time handoff code
+//	exchange  → check the code and the cookie; tokens in the usual headers,
+//	            return_to in the body
 //
 // Tokens never appear in a URL, and every failure comes back to the sign-in
-// page as ?sso_error=<reason>.
+// page as ?sso_error=<reason>. The binding cookie ties the flow to the
+// browser that started it (login CSRF, RFC 9700 §4.7.1): a callback or
+// handoff link sent to someone else fails in their browser.
 
 // OIDCSignInStore is what sign-in needs from persistence. PostgresStore
 // implements it.
@@ -38,8 +46,8 @@ type OIDCSignInStore interface {
 	ListOIDCProviders(ctx context.Context, enabledOnly bool) ([]OIDCProvider, error)
 	FindOIDCProviderBySlug(ctx context.Context, slug string) (OIDCProvider, error)
 	FindUserByIdentity(ctx context.Context, providerID uuid.UUID, subject string) (User, error)
-	LinkIdentity(ctx context.Context, providerID uuid.UUID, subject string, userID uuid.UUID, email string) error
-	CreateUserWithIdentity(ctx context.Context, u User, providerID uuid.UUID, subject, email string) (User, error)
+	LinkIdentity(ctx context.Context, p OIDCProvider, subject string, userID uuid.UUID, email string) error
+	CreateUserWithIdentity(ctx context.Context, u User, p OIDCProvider, subject, email string) (User, error)
 	TouchIdentity(ctx context.Context, providerID uuid.UUID, subject, email string) error
 }
 
@@ -48,6 +56,19 @@ const (
 	oidcHandoffPrefix = "oidc-handoff:"
 	oidcStateTTL      = 10 * time.Minute
 	oidcHandoffTTL    = 60 * time.Second
+
+	// oidcCookie binds a sign-in to the browser. Only its SHA-256 is kept,
+	// with the state and the handoff code.
+	oidcCookie     = "git2_oidc"
+	oidcCookiePath = "/api/auth/oidc"
+
+	// oidcProviderDeadline bounds all calls to the provider in one request
+	// (discovery, token, JWKS), inside the gateway's 30 s limit, so a slow
+	// provider ends in provider_unavailable rather than a gateway error.
+	oidcProviderDeadline = 20 * time.Second
+	// oidcDiscoveryTTL is how long a provider's discovery document (and the
+	// signing keys go-oidc caches with it) is reused.
+	oidcDiscoveryTTL = 5 * time.Minute
 )
 
 // The reasons a sign-in comes back with, in ?sso_error=.
@@ -56,6 +77,8 @@ const (
 	ssoProviderUnavailable = "provider_unavailable"
 	ssoAccountDisabled     = "account_disabled"
 	ssoEmailInUse          = "email_in_use"
+	ssoEmailUnverified     = "email_unverified"
+	ssoExpired             = "expired"
 	ssoFailed              = "failed"
 )
 
@@ -64,6 +87,21 @@ type oidcState struct {
 	Slug     string `json:"slug"`
 	Nonce    string `json:"nonce"`
 	Verifier string `json:"verifier"`
+	ReturnTo string `json:"return_to"`
+	Binding  string `json:"binding"` // SHA-256 of the binding cookie, hex
+}
+
+// oidcHandoff is what callback keeps for exchange, under oidc-handoff:<code>.
+type oidcHandoff struct {
+	UserID   uuid.UUID `json:"user_id"`
+	ReturnTo string    `json:"return_to"`
+	Binding  string    `json:"binding"`
+}
+
+// OIDCExchangeResponse is the contract's OidcExchangeResponse: the answer of
+// /auth/login, and where the sign-in started.
+type OIDCExchangeResponse struct {
+	LoginResponse
 	ReturnTo string `json:"return_to"`
 }
 
@@ -103,14 +141,22 @@ func (h *Handler) OIDCStart(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusNotFound, "no enabled sign-in provider with this name")
 		return
 	}
-	_, cfg, err := h.providerClient(r.Context(), p)
+	pctx, cancel := context.WithTimeout(r.Context(), h.providerDeadline())
+	defer cancel()
+	_, cfg, err := h.providerClient(pctx, p)
 	if err != nil {
 		slog.Warn("oidc: provider unavailable at start", "provider", p.Slug, "err", err)
 		ssoRedirect(w, r, returnTo, ssoProviderUnavailable)
 		return
 	}
 
-	st := oidcState{Slug: p.Slug, Nonce: randomToken(), Verifier: oauth2.GenerateVerifier(), ReturnTo: returnTo}
+	// A sign-in still running in another tab keeps its cookie, so both
+	// finish; the cookie is sent again either way, with a fresh 10 minutes.
+	binding, ok := bindingCookie(r)
+	if !ok {
+		binding = randomToken()
+	}
+	st := oidcState{Slug: p.Slug, Nonce: randomToken(), Verifier: oauth2.GenerateVerifier(), ReturnTo: returnTo, Binding: bindingHash(binding)}
 	state := randomToken()
 	data, _ := json.Marshal(st)
 	if err := h.deps.Redis.Set(r.Context(), oidcStatePrefix+state, data, oidcStateTTL).Err(); err != nil {
@@ -118,6 +164,7 @@ func (h *Handler) OIDCStart(w http.ResponseWriter, r *http.Request) {
 		ssoRedirect(w, r, returnTo, ssoFailed)
 		return
 	}
+	h.setBindingCookie(w, binding)
 	http.Redirect(w, r, cfg.AuthCodeURL(state, oidc.Nonce(st.Nonce), oauth2.S256ChallengeOption(st.Verifier)), http.StatusFound)
 }
 
@@ -131,15 +178,25 @@ func (h *Handler) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	// The state works once: GETDEL, so a replayed callback finds nothing.
 	raw, err := h.deps.Redis.GetDel(r.Context(), oidcStatePrefix+state).Bytes()
+	if errors.Is(err, redis.Nil) {
+		// Unknown, used or older than 10 minutes.
+		ssoRedirect(w, r, "/", ssoExpired)
+		return
+	}
 	var st oidcState
 	if err == nil {
 		err = json.Unmarshal(raw, &st)
 	}
 	if err != nil {
-		if !errors.Is(err, redis.Nil) {
-			slog.Error("oidc: read state", "err", err)
-		}
+		slog.Error("oidc: read state", "err", err)
 		ssoRedirect(w, r, "/", ssoFailed)
+		return
+	}
+	// Started in another browser: someone sent this link. The state is used
+	// up either way.
+	if !bindingMatches(r, st.Binding) {
+		slog.Warn("oidc: callback from a browser that did not start the sign-in", "provider", st.Slug)
+		ssoRedirect(w, r, st.ReturnTo, ssoExpired)
 		return
 	}
 	if st.Slug != chi.URLParam(r, "slug") {
@@ -161,7 +218,9 @@ func (h *Handler) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	claims, reason := h.verifyCallback(r.Context(), p, code, st)
+	pctx, cancel := context.WithTimeout(r.Context(), h.providerDeadline())
+	defer cancel()
+	claims, reason := h.verifyCallback(pctx, p, code, st)
 	if reason != "" {
 		ssoRedirect(w, r, st.ReturnTo, reason)
 		return
@@ -178,13 +237,15 @@ func (h *Handler) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	handoff := randomToken()
-	if err := h.deps.Redis.Set(r.Context(), oidcHandoffPrefix+handoff, u.ID.String(), oidcHandoffTTL).Err(); err != nil {
+	data, _ := json.Marshal(oidcHandoff{UserID: u.ID, ReturnTo: st.ReturnTo, Binding: st.Binding})
+	if err := h.deps.Redis.Set(r.Context(), oidcHandoffPrefix+handoff, data, oidcHandoffTTL).Err(); err != nil {
 		slog.Error("oidc: store handoff code", "err", err)
 		ssoRedirect(w, r, st.ReturnTo, ssoFailed)
 		return
 	}
-	v := url.Values{"code": {handoff}, "return_to": {st.ReturnTo}}
-	http.Redirect(w, r, signInPage(st.ReturnTo)+"/callback?"+v.Encode(), http.StatusSeeOther)
+	// return_to stays out of the URL: /exchange returns it, so the web app
+	// never goes where its own address bar says.
+	http.Redirect(w, r, signInPage(st.ReturnTo)+"/callback?"+url.Values{"code": {handoff}}.Encode(), http.StatusSeeOther)
 }
 
 type exchangeRequest struct {
@@ -198,9 +259,10 @@ func (h *Handler) OIDCExchange(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "code is required")
 		return
 	}
-	id, err := h.deps.Redis.GetDel(r.Context(), oidcHandoffPrefix+req.Code).Result()
+	// GETDEL first: a code tried from the wrong browser is used up too.
+	raw, err := h.deps.Redis.GetDel(r.Context(), oidcHandoffPrefix+req.Code).Bytes()
 	if errors.Is(err, redis.Nil) {
-		httpx.Error(w, http.StatusUnauthorized, "invalid or expired sign-in code")
+		httpx.Error(w, http.StatusUnauthorized, msgInvalidHandoff)
 		return
 	}
 	if err != nil {
@@ -208,12 +270,17 @@ func (h *Handler) OIDCExchange(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusServiceUnavailable, "could not sign in, try again")
 		return
 	}
-	uid, err := uuid.Parse(id)
-	if err != nil {
-		httpx.Error(w, http.StatusUnauthorized, "invalid or expired sign-in code")
+	var ho oidcHandoff
+	if err := json.Unmarshal(raw, &ho); err != nil || ho.UserID == uuid.Nil {
+		httpx.Error(w, http.StatusUnauthorized, msgInvalidHandoff)
 		return
 	}
-	u, err := h.deps.Users.FindByID(r.Context(), uid)
+	if !bindingMatches(r, ho.Binding) {
+		slog.Warn("oidc: handoff code from a browser that did not start the sign-in")
+		httpx.Error(w, http.StatusUnauthorized, msgInvalidHandoff)
+		return
+	}
+	u, err := h.deps.Users.FindByID(r.Context(), ho.UserID)
 	switch {
 	case errors.Is(err, ErrNotFound) || (err == nil && !u.IsActive):
 		httpx.Error(w, http.StatusUnauthorized, "account is not available")
@@ -223,7 +290,63 @@ func (h *Handler) OIDCExchange(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusServiceUnavailable, "could not sign in, try again")
 		return
 	}
-	h.issueSession(w, r, u)
+	// The binding cookie stays: a sign-in in another tab may still need it,
+	// and it is worthless once its states and codes are used.
+	if !h.issueTokens(w, r, u) {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, OIDCExchangeResponse{
+		LoginResponse: LoginResponse{Message: "login successful", User: toUserResponse(u)},
+		ReturnTo:      ho.ReturnTo,
+	})
+}
+
+const msgInvalidHandoff = "invalid or expired sign-in code"
+
+// bindingCookie returns the browser's binding cookie if it is well formed:
+// 32 random bytes, base64url.
+func bindingCookie(r *http.Request) (string, bool) {
+	c, err := r.Cookie(oidcCookie)
+	if err != nil || len(c.Value) != 43 {
+		return "", false
+	}
+	if b, err := base64.RawURLEncoding.DecodeString(c.Value); err != nil || len(b) != 32 {
+		return "", false
+	}
+	return c.Value, true
+}
+
+func bindingHash(v string) string {
+	sum := sha256.Sum256([]byte(v))
+	return hex.EncodeToString(sum[:])
+}
+
+// bindingMatches is true when the request carries the cookie whose hash was
+// stored. A missing hash never matches.
+func bindingMatches(r *http.Request, want string) bool {
+	v, ok := bindingCookie(r)
+	return ok && want != "" && subtle.ConstantTimeCompare([]byte(bindingHash(v)), []byte(want)) == 1
+}
+
+// setBindingCookie sends the cookie. Secure follows GIT2_EXTERNAL_URL, never
+// X-Forwarded-Proto: behind the gateway the request itself is plain HTTP.
+func (h *Handler) setBindingCookie(w http.ResponseWriter, v string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     oidcCookie,
+		Value:    v,
+		Path:     oidcCookiePath,
+		MaxAge:   int(oidcStateTTL / time.Second),
+		HttpOnly: true,
+		Secure:   h.deps.OIDC.ExternalURL != nil && h.deps.OIDC.ExternalURL.Scheme == "https",
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (h *Handler) providerDeadline() time.Duration {
+	if h.oidcDeadline > 0 {
+		return h.oidcDeadline
+	}
+	return oidcProviderDeadline
 }
 
 func (h *Handler) oidcOn() bool { return h.deps.Providers != nil && h.deps.OIDC.On() }
@@ -245,14 +368,14 @@ func (h *Handler) enabledProvider(ctx context.Context, slug string) (OIDCProvide
 	return p, p.Enabled
 }
 
-// providerClient fetches the provider's discovery document and builds the
-// OAuth2 client for it.
+// providerClient gets the provider's discovery document (cached for
+// oidcDiscoveryTTL) and builds the OAuth2 client for it.
 func (h *Handler) providerClient(ctx context.Context, p OIDCProvider) (*oidc.Provider, *oauth2.Config, error) {
 	secret, err := h.deps.OIDC.ClientSecret(p)
 	if err != nil {
 		return nil, nil, err
 	}
-	prov, err := oidc.NewProvider(h.providerContext(ctx), p.Issuer)
+	prov, err := h.discover(ctx, p.Issuer)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -263,6 +386,45 @@ func (h *Handler) providerClient(ctx context.Context, p OIDCProvider) (*oidc.Pro
 		RedirectURL:  h.deps.OIDC.RedirectURI(p.Slug),
 		Scopes:       []string{oidc.ScopeOpenID, "email", "profile"},
 	}, nil
+}
+
+// discover returns the issuer's provider, from the cache or freshly fetched.
+// A fetched document must pass the https rule for its endpoints
+// (checkEndpoints), so one that changed after the provider was saved cannot
+// move the code, the secret or the keys to http. Failures are not cached.
+func (h *Handler) discover(ctx context.Context, issuer string) (*oidc.Provider, error) {
+	h.discovery.mu.Lock()
+	e, ok := h.discovery.byIssuer[issuer]
+	h.discovery.mu.Unlock()
+	if ok && time.Now().Before(e.until) {
+		return e.prov, nil
+	}
+	prov, err := oidc.NewProvider(h.providerContext(ctx), issuer)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.deps.OIDC.checkEndpoints(prov); err != nil {
+		return nil, err
+	}
+	h.discovery.mu.Lock()
+	if h.discovery.byIssuer == nil {
+		h.discovery.byIssuer = map[string]discovered{}
+	}
+	h.discovery.byIssuer[issuer] = discovered{prov: prov, until: time.Now().Add(oidcDiscoveryTTL)}
+	h.discovery.mu.Unlock()
+	return prov, nil
+}
+
+// discoveryCache keeps providers by issuer. go-oidc's Provider also caches
+// the signing keys, so a cached one saves the JWKS fetch too.
+type discoveryCache struct {
+	mu       sync.Mutex
+	byIssuer map[string]discovered
+}
+
+type discovered struct {
+	prov  *oidc.Provider
+	until time.Time
 }
 
 // providerContext makes go-oidc and oauth2 use the configured HTTP client.
@@ -307,6 +469,11 @@ func (h *Handler) verifyCallback(ctx context.Context, p OIDCProvider, code strin
 	}
 	idt, err := prov.Verifier(&oidc.Config{ClientID: p.ClientID}).Verify(pctx, rawID)
 	if err != nil {
+		if ctx.Err() != nil {
+			// The deadline ran out fetching the signing keys.
+			slog.Warn("oidc: provider too slow", "provider", p.Slug, "err", err)
+			return oidcClaims{}, ssoProviderUnavailable
+		}
 		slog.Warn("oidc: id token refused", "provider", p.Slug, "err", err)
 		return oidcClaims{}, ssoFailed
 	}
@@ -332,11 +499,18 @@ func (h *Handler) verifyCallback(ctx context.Context, p OIDCProvider, code strin
 // (docs/design/oidc-v0.md, "Which account the identity belongs to"):
 //
 //  1. a known identity: its account;
-//  2. an account with the same email, if the provider says it is verified:
-//     link the identity to it;
-//  3. no account with that email: create one and link it;
-//  4. an account with that email but not verified: refused (email_in_use),
-//     or anyone who can set that address at the provider could take it over.
+//  2. a verified email that matches an account with the user role: link the
+//     identity to it;
+//  3. a verified email that no account has: create an account and link it;
+//  4. anything else is refused, nothing is created or linked:
+//     - an admin account has the email (email_in_use): v0 never links one
+//     automatically;
+//     - an account has the email, but it is not verified (email_in_use), or
+//     anyone who can set that address at the provider could take it over;
+//     - the account is already linked to another sub here (email_in_use);
+//     - no account has it and it is not verified (email_unverified), or the
+//     real owner, verified at another provider, would later be linked into
+//     an account someone else can still enter.
 //
 // It returns the account, or the sso_error reason.
 func (h *Handler) resolveOIDCUser(ctx context.Context, p OIDCProvider, c oidcClaims) (User, string) {
@@ -365,10 +539,18 @@ func (h *Handler) resolveOIDCUser(ctx context.Context, p OIDCProvider, c oidcCla
 		if !c.EmailVerified {
 			return User{}, ssoEmailInUse
 		}
-		if err := store.LinkIdentity(ctx, p.ID, c.Subject, existing.ID, email); err != nil {
+		if existing.Role == RoleAdmin {
+			slog.Info("oidc: not linking an admin account by email", "provider", p.Slug, "user_id", existing.ID)
+			return User{}, ssoEmailInUse
+		}
+		if err := store.LinkIdentity(ctx, p, c.Subject, existing.ID, email); err != nil {
 			if errors.Is(err, ErrIdentityTaken) {
 				// The account already has another identity at this provider.
 				return User{}, ssoEmailInUse
+			}
+			if errors.Is(err, ErrProviderChanged) {
+				slog.Warn("oidc: provider changed during sign-in, not linking", "provider", p.Slug)
+				return User{}, ssoFailed
 			}
 			slog.Error("oidc: link identity", "err", err)
 			return User{}, ssoFailed
@@ -379,11 +561,14 @@ func (h *Handler) resolveOIDCUser(ctx context.Context, p OIDCProvider, c oidcCla
 		return User{}, ssoFailed
 	}
 
+	if !c.EmailVerified {
+		return User{}, ssoEmailUnverified
+	}
 	for _, name := range usernameCandidates(c.PreferredUsername, email) {
 		// No password: the account signs in through its providers only.
 		created, err := store.CreateUserWithIdentity(ctx, User{
 			Email: email, Username: name, IsActive: true, Role: RoleUser,
-		}, p.ID, c.Subject, email)
+		}, p, c.Subject, email)
 		switch {
 		case err == nil:
 			return created, ""
@@ -398,6 +583,9 @@ func (h *Handler) resolveOIDCUser(ctx context.Context, p OIDCProvider, c oidcCla
 		case errors.Is(err, ErrEmailExists):
 			// Another account took the email meanwhile.
 			return User{}, ssoEmailInUse
+		case errors.Is(err, ErrProviderChanged):
+			slog.Warn("oidc: provider changed during sign-in, not creating", "provider", p.Slug)
+			return User{}, ssoFailed
 		default:
 			slog.Error("oidc: create user", "err", err)
 			return User{}, ssoFailed

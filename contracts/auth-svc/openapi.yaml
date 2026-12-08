@@ -227,7 +227,8 @@ paths:
       description: |
         The value is in the `X-Personal-Access-Token` header of this answer
         and is never shown again; only its SHA-256 is stored. `["write"]` is
-        stored as `["read", "write"]`.
+        stored as `["read", "write"]`. A user holds at most 100 tokens.
+        `expires_at` is optional and has no upper bound.
       security:
         - bearer: []
       requestBody:
@@ -249,7 +250,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/SessionRequired' }
         '409':
-          description: The caller already has a token with this name.
+          description: The caller already has a token with this name, or already holds 100 tokens.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -378,9 +379,16 @@ paths:
       operationId: startOidcSignIn
       summary: Send the browser to the provider
       description: |
-        A browser navigation, not an API call. Stores the state, nonce and
-        PKCE verifier for 10 minutes and redirects to the provider's
-        authorization endpoint. Rate limit: 30 per minute per client IP.
+        A browser navigation, not an API call. Stores the state, nonce,
+        PKCE verifier, `return_to` and the hash of the browser's binding
+        cookie for 10 minutes, and redirects to the provider's authorization
+        endpoint. Rate limit: 120 per minute per client IP (many users may share one IP behind a NAT).
+
+        The binding cookie `git2_oidc` ties the sign-in to this browser
+        (login CSRF, RFC 9700 §4.7.1): the callback and `/auth/oidc/exchange`
+        refuse a browser without it. A well-formed cookie the browser already
+        has, from a sign-in still running in another tab, is reused, and
+        `Set-Cookie` is sent every time, so its 10 minutes start again.
       security: []
       parameters:
         - name: return_to
@@ -395,6 +403,7 @@ paths:
           description: To the provider's authorization endpoint.
           headers:
             Location: { schema: { type: string, format: uri } }
+            Set-Cookie: { $ref: '#/components/headers/OidcBindingCookie' }
         '303':
           description: |
             Back to the sign-in page with `?sso_error=provider_unavailable`
@@ -422,16 +431,29 @@ paths:
       summary: Where the provider sends the browser back
       description: |
         Register `GIT2_EXTERNAL_URL/api/auth/oidc/<slug>/callback` as the
-        redirect URI at the provider. git2 checks the state, trades the code
-        for an ID token (with the PKCE verifier), checks its signature,
-        issuer, audience and nonce, and finds, links or creates the account
+        redirect URI at the provider. The redirect URI git2 sends is always
+        exactly that, on the authorize request and the token exchange; it is
+        never built from `Host`, `X-Forwarded-*` or other request headers.
+
+        git2 takes the state (once), checks that the binding cookie matches
+        the one `/start` set, trades the code for an ID token (with the PKCE
+        verifier), checks its signature, issuer, audience, expiry (`exp`)
+        and nonce, and finds, links or creates the account
         (docs/design/oidc-v0.md). It never answers with tokens: it redirects
-        to the plane's `/sign-in/callback?code=<handoff>&return_to=…`, or to
-        its sign-in page with `?sso_error=<reason>`.
+        to the plane's `/sign-in/callback?code=<handoff>`, or to its sign-in
+        page with `?sso_error=<reason>`. `return_to` is not in the URL;
+        `/auth/oidc/exchange` returns it.
+
+        Every discovery document read here must give https authorization,
+        token and JWKS (`jwks_uri`) endpoints (http only on an instance whose
+        `GIT2_EXTERNAL_URL` is http). The calls to the provider (discovery,
+        token, JWKS) share one deadline of 20 seconds, inside the gateway's
+        30 s limit; past it, the answer is `provider_unavailable`.
       security: []
       parameters:
         - { name: code, in: query, schema: { type: string } }
         - { name: state, in: query, schema: { type: string } }
+        - $ref: '#/components/parameters/OidcBindingCookie'
         - name: error
           in: query
           description: Set by the provider when the user cancelled or it refused.
@@ -441,8 +463,20 @@ paths:
           description: |
             To `/sign-in/callback` (or `/admin/sign-in/callback`) with a
             one-time `code`, or to `/sign-in` (or `/admin/sign-in`) with
-            `sso_error`: `cancelled`, `provider_unavailable`,
-            `account_disabled`, `email_in_use` or `failed`.
+            `sso_error`:
+            - `cancelled`: the user cancelled at the provider.
+            - `provider_unavailable`: the provider could not be reached, or
+              did not answer within 20 seconds.
+            - `account_disabled`: the account is disabled.
+            - `email_in_use`: an account has the email, and it is not
+              linked: the provider did not verify the email, the account is
+              an admin, or the account is already linked to another identity
+              at this provider.
+            - `email_unverified`: no account has the email, and the provider
+              did not verify it.
+            - `expired`: the state is unknown, used or too old, or the
+              binding cookie is missing or belongs to another browser.
+            - `failed`: anything else.
           headers:
             Location: { schema: { type: string } }
 
@@ -453,8 +487,13 @@ paths:
       summary: Trade the one-time handoff code for a token pair
       description: |
         The callback page posts the `code` from its URL. A code works once
-        and for 60 seconds. Rate limit: 30 per minute per client IP.
+        and for 60 seconds, and only from the browser that started the
+        sign-in (the binding cookie). The answer carries `return_to`, the
+        path where the sign-in started; the web app goes there, never to a
+        place read from its own URL. Rate limit: 120 per minute per client IP (many users may share one IP behind a NAT).
       security: []
+      parameters:
+        - $ref: '#/components/parameters/OidcBindingCookie'
       requestBody:
         required: true
         content:
@@ -467,17 +506,23 @@ paths:
                 code: { type: string, maxLength: 128 }
       responses:
         '200':
-          description: Signed in; the same answer as `/auth/login`.
+          description: |
+            Signed in: the tokens as for `/auth/login`, and `return_to`. The
+            binding cookie is left in place, so a sign-in in another tab
+            still finishes; it expires on its own.
           headers:
             X-Access-Token: { $ref: '#/components/headers/X-Access-Token' }
             X-Refresh-Token: { $ref: '#/components/headers/X-Refresh-Token' }
             X-Access-Expires-In: { $ref: '#/components/headers/X-Access-Expires-In' }
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/LoginResponse' }
+              schema: { $ref: '#/components/schemas/OidcExchangeResponse' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401':
-          description: '`invalid or expired sign-in code`, or the account was disabled meanwhile.'
+          description: |
+            `invalid or expired sign-in code`: unknown, used or older than 60
+            seconds, or the binding cookie is missing or belongs to another
+            browser. Also when the account was disabled meanwhile.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -542,6 +587,11 @@ components:
       in: path
       required: true
       schema: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{2,38}$' }
+    OidcBindingCookie:
+      name: git2_oidc
+      in: cookie
+      description: The binding cookie `/auth/oidc/{slug}/start` set. Sent by the browser.
+      schema: { type: string, maxLength: 64 }
 
   securitySchemes:
     bearer:
@@ -556,6 +606,13 @@ components:
       description: Personal access token, limited by its scopes.
 
   headers:
+    OidcBindingCookie:
+      description: |
+        `git2_oidc=<32 random bytes, base64url>; Path=/api/auth/oidc;
+        Max-Age=600; HttpOnly; SameSite=Lax`, plus `Secure` when
+        `GIT2_EXTERNAL_URL` is https (never decided from
+        `X-Forwarded-Proto`). Only its SHA-256 is stored, with the state.
+      schema: { type: string }
     X-Access-Token:
       description: 'Access JWT (HS256) for `Authorization: Bearer`.'
       schema: { type: string }
@@ -630,7 +687,13 @@ components:
     Username:
       type: string
       pattern: '^[a-z0-9][a-z0-9_-]{2,38}$'
-      description: Stored lowercase; used in repository URLs.
+      description: |
+        Stored lowercase; used in repository URLs. These names are reserved
+        and refused with 400, because they are top-level web paths, today or
+        later: `admin`, `api`, `assets`, `dashboard`, `explore`, `healthz`,
+        `login`, `logout`, `new`, `notifications`, `orgs`, `readyz`,
+        `register`, `repos`, `search`, `settings`, `sign-in`, `static`,
+        `users`.
 
     EmailInput:
       type: string
@@ -795,6 +858,19 @@ components:
           type: string
           maxLength: 100
           description: Optional; defaults to the key's comment, else `<type> key`.
+
+    OidcExchangeResponse:
+      allOf:
+        - $ref: '#/components/schemas/LoginResponse'
+        - type: object
+          required: [return_to]
+          properties:
+            return_to:
+              type: string
+              description: |
+                The path where the sign-in started (the `return_to` given to
+                `/start`, `/` by default). Always a path on this instance
+                that starts with a single `/`.
 
     SignInProvider:
       type: object

@@ -7,6 +7,9 @@ export interface User {
   id: string;
   email: string;
   username: string;
+  // The instance role. Admin shows its pages only to "admin"; the server
+  // checks the role on every admin-api call anyway.
+  role: "admin" | "user";
   created_at: string;
 }
 

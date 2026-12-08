@@ -33,6 +33,8 @@ type memStore struct {
 	// fail, when set, is returned by every call to simulate a database fault.
 	fail      error
 	providers []authsvc.OIDCProvider
+	// linked holds the providers that have identity links.
+	linked map[uuid.UUID]bool
 	// teamFail, when set, is returned by the team and provider calls only.
 	teamFail error
 	// lastAdmin, when set, is treated as the last active admin, as if

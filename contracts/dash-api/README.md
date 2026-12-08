@@ -22,7 +22,7 @@ Draft operations fix the shape only; they still lack error responses (the 21 `op
 ## What it depends on
 
 - **auth-svc** issues the bearer token and owns users; organizations come with WBS-3.1.
-- **git-svc** (`git.v1`, [git2-codeplane](https://github.com/git2-project/git2-codeplane)): see [`contracts/git/README.md`](../git/README.md) for the RPCs and the pinned version. Code browsing uses the read RPCs for refs, trees, blobs, commits and diffs (git2-project/git2-codeplane#8); merge requests need merge.
+- **git-svc** (`git.v1`, [git2-codeplane](https://github.com/git2-project/git2-codeplane)): see [`contracts/git/README.md`](../git/README.md) for the RPCs and the pinned version. Code browsing uses the read RPCs for refs, trees, blobs, commits and diffs (git2-project/git2-codeplane#8); merge requests use `DiffService` and `OperationService` (git2-project/git2-codeplane#27, git2-project/git2-codeplane#28).
 - **ci-svc** (`ci.v1`, [git2-runner](https://github.com/git2-project/git2-runner)): `ListPipelines`, `GetPipeline`, `StreamJobLog`, `ListArtifacts`.
 - **gateway** authenticates every `/api/*` request (token valid, not expired or revoked, user not disabled), answers `401` itself and forwards the caller's ID. It does no authorization.
 - The gateway, git-svc and ci-svc do not check repository access, so **dash-api checks it on every call** (a repository the caller cannot read is a `404`).

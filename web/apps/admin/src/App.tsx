@@ -1,33 +1,31 @@
-import { AppShell, RequireAuth, SignInPage, useAuth } from "@git2/ui";
+import { AppShell, RequireAuth, SignInPage } from "@git2/ui";
 import { Navigate, Route, Routes } from "react-router-dom";
+import "./admin.css";
+import { AdminLayout } from "./AdminLayout";
 import { adminIntro } from "./intro";
+import { NewUserPage } from "./pages/NewUserPage";
+import { UserPage } from "./pages/UserPage";
+import { UsersPage } from "./pages/UsersPage";
 
 const dashPlane = { label: "Dash", href: "/" };
 
-// Admin has no self-registration: accounts come from Dash's development-only
-// sign-up for now and from the Admin user management screens later (WBS-3.1).
+// Admin has no self-registration: accounts are made on the Users page
+// (WBS-3.1). The first admin comes from the setup wizard (WBS-11.1).
 export function App() {
   return (
     <Routes>
       <Route path="/sign-in" element={<SignInPage plane="Admin" intro={adminIntro} otherPlane={dashPlane} />} />
       <Route element={<RequireAuth />}>
         <Route element={<AppShell plane="Admin" otherPlane={dashPlane} />}>
-          <Route index element={<Home />} />
+          <Route element={<AdminLayout />}>
+            <Route index element={<Navigate to="/users" replace />} />
+            <Route path="users" element={<UsersPage />} />
+            <Route path="users/new" element={<NewUserPage />} />
+            <Route path="users/:id" element={<UserPage />} />
+          </Route>
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
-  );
-}
-
-function Home() {
-  const { user } = useAuth();
-  return (
-    <>
-      <h1>Instance administration</h1>
-      <p className="g2-muted">
-        Signed in as {user?.username}. Users, teams, single sign-on, runners and backups will appear here.
-      </p>
-    </>
   );
 }
