@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -93,7 +92,7 @@ type ReadableQuery struct {
 // is the real one. Every method returns an error on a database fault, and
 // callers answer 503: access fails closed.
 type RepoStore interface {
-	RepoAccess(ctx context.Context, repoID, userID uuid.UUID, teamIDs []uuid.UUID) (RepoAccess, error)
+	AccessReader
 	ListReadable(ctx context.Context, q ReadableQuery) ([]ReadableRow, error)
 	// Visibilities returns each repository's visibility; one without a row
 	// is private.
@@ -132,20 +131,22 @@ func NewPostgresStore(db *pgxpool.Pool) *PostgresStore {
 // order; TestPostgresRepoAccess checks every value.
 const levelSQL = `CASE g.level WHEN 'read' THEN 1 WHEN 'write' THEN 2 WHEN 'maintain' THEN 3 ELSE 0 END`
 
-// grantedSQL is true when the user ($u) or one of their teams ($t) has a
-// grant on r. The access rule is in two places, RepoAccess (with Level) and
+// grantedSQL is true when the user (@user_id) or one of their teams
+// (@team_ids) has a grant on r. The access rule is in two places, RepoAccess (with Level) and
 // ListReadable; both use this, and TestPostgresListMatchesLevel keeps them in
 // step.
-const grantedSQL = `g.repo_id = r.repo_id AND (g.user_id = $u OR g.team_id = ANY($t::uuid[]))`
+const grantedSQL = `g.repo_id = r.repo_id AND (g.user_id = @user_id OR g.team_id = ANY(@team_ids::uuid[]))`
 
 func (s *PostgresStore) RepoAccess(ctx context.Context, repoID, userID uuid.UUID, teamIDs []uuid.UUID) (RepoAccess, error) {
 	var vis Visibility
 	var grant int
-	err := s.db.QueryRow(ctx, bind(`
+	err := s.db.QueryRow(ctx, `
 		SELECT r.visibility,
 		       COALESCE((SELECT max(`+levelSQL+`) FROM dash_api.repository_grants g WHERE `+grantedSQL+`), 0)
 		FROM dash_api.repositories r
-		WHERE r.repo_id = $1`), repoID, userID, uuidStrings(teamIDs)).Scan(&vis, &grant)
+		WHERE r.repo_id = @repo_id`, pgx.StrictNamedArgs{
+		"repo_id": repoID, "user_id": userID, "team_ids": uuidStrings(teamIDs),
+	}).Scan(&vis, &grant)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		// No row: private, and there can be no grants (they reference it).
@@ -157,15 +158,18 @@ func (s *PostgresStore) RepoAccess(ctx context.Context, repoID, userID uuid.UUID
 }
 
 func (s *PostgresStore) ListReadable(ctx context.Context, q ReadableQuery) ([]ReadableRow, error) {
-	rows, err := s.db.Query(ctx, bind(`
+	rows, err := s.db.Query(ctx, `
 		SELECT r.repo_id, r.owner_id, r.lower_name, r.visibility,
 		       COALESCE((SELECT max(`+levelSQL+`) FROM dash_api.repository_grants g WHERE `+grantedSQL+`), 0)
 		FROM dash_api.repositories r
-		WHERE r.owner_id = $1 AND r.lower_name > $4
+		WHERE r.owner_id = @owner_id AND r.lower_name > @after
 		  AND (r.visibility = 'internal'
 		       OR EXISTS (SELECT 1 FROM dash_api.repository_grants g WHERE `+grantedSQL+`))
 		ORDER BY r.lower_name
-		LIMIT $5`), q.OwnerID, q.UserID, uuidStrings(q.TeamIDs), q.After, q.Limit)
+		LIMIT @limit`, pgx.StrictNamedArgs{
+		"owner_id": q.OwnerID, "after": q.After, "limit": q.Limit,
+		"user_id": q.UserID, "team_ids": uuidStrings(q.TeamIDs),
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list readable repositories: %w", err)
 	}
@@ -335,12 +339,6 @@ func subjectColumn(s Subject) (string, uuid.UUID, error) {
 		return "team_id", s.TeamID, nil
 	}
 	return "", uuid.Nil, errors.New("a grant is for exactly one user or one team")
-}
-
-// bind numbers grantedSQL's placeholders: $u is the user ($2) and $t the
-// team ids ($3) in both queries above.
-func bind(sql string) string {
-	return strings.NewReplacer("$u", "$2", "$t", "$3").Replace(sql)
 }
 
 // uuidStrings passes ids as text[], cast to uuid[] in SQL; an empty slice is
