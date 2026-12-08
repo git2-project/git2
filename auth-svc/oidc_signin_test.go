@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -203,6 +204,8 @@ type oidcMemStore struct {
 	// beforeLink runs just before an identity is linked, to change the
 	// provider in the middle of a sign-in.
 	beforeLink func()
+	// findFail, when set, is what FindOIDCProviderBySlug returns.
+	findFail error
 }
 
 // unchangedLocked plays providerUnchanged: the provider must still have the
@@ -237,6 +240,9 @@ func (s *oidcMemStore) ListOIDCProviders(_ context.Context, enabledOnly bool) ([
 func (s *oidcMemStore) FindOIDCProviderBySlug(_ context.Context, slug string) (OIDCProvider, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.findFail != nil {
+		return OIDCProvider{}, s.findFail
+	}
 	for _, p := range s.providers {
 		if p.Slug == slug {
 			return p, nil
@@ -821,6 +827,12 @@ func TestOIDCStartErrors(t *testing.T) {
 		t.Errorf("disabled provider: status %d, want 404", rec.Code)
 	}
 	h.store.providers[0].Enabled = true
+
+	// A database fault is not "no such provider": never a 404 (#41 review).
+	h.store.findFail = errors.New("connection refused")
+	ssoError(t, h.browser(http.MethodGet, "/api/auth/oidc/company/start?return_to=%2Fadmin%2F", nil), "/admin/sign-in", ssoFailed)
+	h.store.findFail = nil
+
 	h.idp.srv.Close()
 	ssoError(t, h.browser(http.MethodGet, "/api/auth/oidc/company/start", nil), "/sign-in", ssoProviderUnavailable)
 }
