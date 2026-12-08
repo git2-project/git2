@@ -759,7 +759,9 @@ a.g2-button.g2-primary:hover {
   font-weight: 500;
 }
 
-.dash-field input {
+.dash-field input,
+.dash-field textarea,
+.dash-field select {
   width: 100%;
   min-width: 0;
   padding: 8px 10px;
@@ -770,7 +772,14 @@ a.g2-button.g2-primary:hover {
   border-radius: 6px;
 }
 
-.dash-field input:focus-visible {
+.dash-field textarea {
+  font: 13px var(--dash-mono);
+  resize: vertical;
+}
+
+.dash-field input:focus-visible,
+.dash-field textarea:focus-visible,
+.dash-field select:focus-visible {
   border-color: var(--g2-primary);
   outline: none;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--g2-primary) 18%, transparent);
@@ -808,4 +817,109 @@ a.g2-button.g2-primary:hover {
 .dash-danger:not(:disabled):hover {
   color: var(--g2-error-bg);
   background: var(--g2-error-text);
+}
+
+/* Settings: access tokens and SSH keys */
+
+.dash-settings-intro {
+  max-width: 640px;
+  margin: 0;
+}
+
+.dash-settings-form {
+  max-width: 640px;
+  padding: 16px;
+}
+
+.dash-item {
+  min-width: 0;
+}
+
+.dash-item > p:first-child {
+  margin: 0;
+}
+
+.dash-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 13px;
+}
+
+.dash-fingerprint {
+  overflow-wrap: anywhere;
+}
+
+.dash-badge-danger {
+  color: var(--g2-error-text);
+  border-color: var(--g2-error-text);
+}
+
+.dash-confirm {
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+  max-width: 360px;
+  font-size: 14px;
+  text-align: right;
+}
+
+.dash-confirm .g2-error {
+  margin: 0;
+}
+
+.dash-choices {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.dash-choices legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.dash-choices label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.dash-inline-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dash-inline-fields > * {
+  width: auto;
+  flex: 0 1 220px;
+}
+
+.dash-new-secret {
+  border-color: var(--g2-primary);
+}
+
+.dash-new-secret-body {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+
+.dash-new-secret-body p {
+  margin: 0;
+}
+
+.dash-new-secret .dash-clone code {
+  flex: 1;
+  padding: 8px 10px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  user-select: all;
 }

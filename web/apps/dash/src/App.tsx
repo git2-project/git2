@@ -8,6 +8,9 @@ import { CommitsPage } from "./pages/CommitsPage";
 import { NewRepositoryPage } from "./pages/NewRepositoryPage";
 import { RepoListPage } from "./pages/RepoListPage";
 import { RepoSettingsPage } from "./pages/RepoSettingsPage";
+import { SettingsLayout } from "./pages/settings/SettingsLayout";
+import { SSHKeysPage } from "./pages/settings/SSHKeysPage";
+import { TokensPage } from "./pages/settings/TokensPage";
 import { TreePage } from "./pages/TreePage";
 import { RepoLayout } from "./repo/RepoLayout";
 
@@ -17,6 +20,10 @@ import { RepoLayout } from "./repo/RepoLayout";
 //
 // Self-registration exists only in development; production builds drop the
 // route and the links. Production accounts come from Admin (WBS-3.1).
+//
+// /settings is the user's own settings (tokens and SSH keys). "settings" is a
+// reserved username, and static segments rank above :owner, so it never meets
+// a user's page.
 //
 // Code browser (WBS-6.1): a ref can contain "/", so it is one encoded path
 // segment (see lib/paths.ts); the file path is the splat after it.
@@ -37,9 +44,14 @@ export function App() {
         <Route path="/register" element={<RegisterPage plane="Dash" intro={dashIntro} />} />
       )}
       <Route element={<RequireAuth />}>
-        <Route element={<AppShell plane="Dash" />}>
+        <Route element={<AppShell plane="Dash" accountPath="/settings" />}>
           <Route index element={<RepoListPage />} />
           <Route path="new" element={<NewRepositoryPage />} />
+          <Route path="settings" element={<SettingsLayout />}>
+            <Route index element={<Navigate to="tokens" replace />} />
+            <Route path="tokens" element={<TokensPage />} />
+            <Route path="keys" element={<SSHKeysPage />} />
+          </Route>
           <Route path=":owner/:repo" element={<RepoLayout />}>
             <Route index element={<TreePage />} />
             <Route path="tree/:ref/*" element={<TreePage />} />

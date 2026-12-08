@@ -1,4 +1,5 @@
 import { getTree, listBranches, type RepoName, type Tree } from "@git2/api";
+import { useAuth } from "@git2/ui";
 import { Link, useParams } from "react-router-dom";
 import { Breadcrumb } from "../components/Breadcrumb";
 import { CommitLine } from "../components/CommitLine";
@@ -103,6 +104,7 @@ function TreeView({ name, gitRef, tree }: { name: RepoName; gitRef: string; tree
 }
 
 function EmptyRepository({ cloneURL, defaultBranch }: { cloneURL: string; defaultBranch: string }) {
+  const { user } = useAuth();
   return (
     <section className="dash-page dash-empty">
       <h2>This repository is empty</h2>
@@ -116,6 +118,17 @@ git add README.md
 git commit -m "Initial commit"
 git push -u origin ${defaultBranch}`}
       </pre>
+      <p className="g2-muted dash-hint">
+        When Git asks you to sign in, give your git2 username
+        {user && (
+          <>
+            {" "}
+            <strong>{user.username}</strong>
+          </>
+        )}{" "}
+        and an <Link to="/settings/tokens">access token</Link> as the password. Your account password does not work
+        for Git.
+      </p>
     </section>
   );
 }

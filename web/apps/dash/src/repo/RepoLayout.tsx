@@ -1,6 +1,7 @@
 import { getRepository } from "@git2/api";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link, Outlet, useLocation, useParams } from "react-router-dom";
+import { CopyButton } from "../components/CopyButton";
 import { Await } from "../components/Status";
 import { commitsLink, repoHome, settingsLink } from "../lib/paths";
 import { useApi } from "../lib/useApi";
@@ -68,19 +69,10 @@ function RepoTabs({ home, commits, settings }: { home: string; commits: string; 
 }
 
 function CloneURL({ url }: { url: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = () => {
-    void navigator.clipboard?.writeText(url).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
-  };
   return (
     <div className="dash-clone">
       <code>{url}</code>
-      <button type="button" className="g2-button" onClick={copy}>
-        {copied ? "Copied" : "Copy"}
-      </button>
+      <CopyButton text={url} />
     </div>
   );
 }

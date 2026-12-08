@@ -31,4 +31,25 @@ describe("AppShell", () => {
     );
     expect(screen.getByRole("link", { name: "git2 Admin" })).toHaveAttribute("href", "/admin");
   });
+
+  it("links the username to the account page when the plane has one", () => {
+    const { rerender } = render(
+      <MemoryRouter initialEntries={["/"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AppShell plane="Dash" accountPath="/settings">
+          <p>page</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "ada" })).toHaveAttribute("href", "/settings");
+
+    rerender(
+      <MemoryRouter initialEntries={["/"]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AppShell plane="Dash">
+          <p>page</p>
+        </AppShell>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("link", { name: "ada" })).toBeNull();
+    expect(screen.getByText("ada")).toBeInTheDocument();
+  });
 });

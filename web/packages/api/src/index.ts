@@ -4,6 +4,22 @@ export type { RequestOptions } from "./client";
 export { hasSession, login, logout, me, register } from "./auth";
 export type { User } from "./auth";
 export { TOKENS_STORAGE_KEY } from "./tokens";
+export {
+  addSSHKey,
+  createPersonalAccessToken,
+  deleteSSHKey,
+  listPersonalAccessTokens,
+  listSSHKeys,
+  revokePersonalAccessToken,
+} from "./account";
+export type {
+  AddSSHKeyRequest,
+  CreatedPersonalAccessToken,
+  CreatePersonalAccessTokenRequest,
+  PersonalAccessToken,
+  SSHKey,
+  TokenScope,
+} from "./account";
 export { createUser, getUser, listUsers, updateUser } from "./admin";
 export type {
   AdminUser,

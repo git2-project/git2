@@ -8,10 +8,13 @@ interface AppShellProps {
   // The other plane, linked with a full page load: Dash and Admin are separate
   // apps on the same origin, so the session carries over.
   otherPlane?: { label: string; href: string };
+  // The plane's page for the signed-in user's own settings, if it has one:
+  // the username in the top bar links there (Dash: /settings).
+  accountPath?: string;
   children?: ReactNode;
 }
 
-export function AppShell({ plane, otherPlane, children }: AppShellProps) {
+export function AppShell({ plane, otherPlane, accountPath, children }: AppShellProps) {
   const { user, signOut } = useAuth();
 
   return (
@@ -23,7 +26,14 @@ export function AppShell({ plane, otherPlane, children }: AppShellProps) {
         </Link>
         <nav className="g2-topbar-actions">
           {otherPlane && <a href={otherPlane.href}>{otherPlane.label}</a>}
-          {user && <span className="g2-muted">{user.username}</span>}
+          {user &&
+            (accountPath ? (
+              <Link to={accountPath} className="g2-muted" title="Your settings">
+                {user.username}
+              </Link>
+            ) : (
+              <span className="g2-muted">{user.username}</span>
+            ))}
           <ThemeToggle />
           <button type="button" className="g2-button" onClick={() => void signOut()}>
             Sign out

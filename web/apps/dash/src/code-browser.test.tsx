@@ -215,6 +215,11 @@ describe("repository home and tree", () => {
 
     expect(await screen.findByRole("heading", { name: "This repository is empty" })).toBeInTheDocument();
     expect(screen.getByText(/git push -u origin main/)).toBeInTheDocument();
+    // Git over HTTPS takes the git2 username and a token, not the password.
+    expect(screen.getByText(/When Git asks you to sign in/)).toHaveTextContent(
+      "give your git2 username ada and an access token as the password",
+    );
+    expect(screen.getByRole("link", { name: "access token" })).toHaveAttribute("href", "/settings/tokens");
   });
 
   it("offers the other branches when the default branch has no commits", async () => {

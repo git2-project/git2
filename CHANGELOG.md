@@ -7,6 +7,8 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 ## [Unreleased]
 
 ### Added
+- web: Dash Settings (`/settings`, from the username in the top bar): access tokens (list with scopes, prefix, last use and expiry; create with read or read-and-write access and an expiry, the value shown once with a copy button; revoke after a confirmation) and SSH keys (list with type and fingerprint; add a `.pub` line with an optional title; delete after a confirmation), with auth-svc's 400 and 409 messages shown as they come. The empty-repository screen says Git takes the git2 username and a token
+- web: `@git2/api` client for personal access tokens and SSH keys (`listPersonalAccessTokens`, `createPersonalAccessToken`, `revokePersonalAccessToken`, `listSSHKeys`, `addSSHKey`, `deleteSSHKey`); `AppShell` can link the username to an account page (`accountPath`)
 - docs: the Dash lane's section of the Software Design Report (WBS-18.6) in `docs/reports/software-design-dash.md`: components and why dash-api decides repository access, the `dash_api` schema with merge requests, the REST groups and the gRPC calls behind them, a repository request, merging a merge request and following a live log, failures and quality attributes
 - web: Admin users screens (WBS-3.1): a section menu, the user list (search by username or email, role and status filters, paging), a new-user form, and a user page to change email and role, see teams, and disable or enable the account with a confirmation. Accounts without the admin role see an explanation instead of the pages
 - web: admin-api client in `@git2/api` (`listUsers`, `getUser`, `createUser`, `updateUser`) with types generated from `contracts/admin-api/openapi.yaml`; `User` carries the instance `role`
