@@ -1,10 +1,12 @@
 package dashapi
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
 	authsvc "github.com/git2-project/git2/auth-svc"
@@ -167,14 +169,16 @@ func (h *Handler) createRepository(w http.ResponseWriter, r *http.Request) {
 // and nothing becomes readable by accident. The create still succeeds, the
 // answer says private, and the fault is logged.
 func (h *Handler) recordRepository(r *http.Request, repo *gitv1.Repository, vis Visibility) Visibility {
+	ctx, cancel := rowContext(r)
+	defer cancel()
 	id, ownerID, err := repoIDs(repo)
 	if err == nil {
-		err = h.deps.Store.PutRepository(r.Context(), RepoRow{
+		err = h.deps.Store.PutRepository(ctx, RepoRow{
 			ID: id, OwnerID: ownerID, LowerName: strings.ToLower(repo.GetName()), Visibility: vis,
 		})
 	}
 	if err != nil {
-		slog.ErrorContext(r.Context(), "record repository; it stays private until its row is written",
+		slog.ErrorContext(ctx, "record repository; it stays private until its row is written",
 			"repo_id", repo.GetId(), "err", err)
 		return VisibilityPrivate
 	}
@@ -207,7 +211,22 @@ func (h *Handler) deleteRepository(w http.ResponseWriter, r *http.Request) {
 // with the same name gets a new id, PutRepository replaces the old row, and
 // listReadable skips rows git-svc does not know.
 func (h *Handler) forgetRepository(r *http.Request, id uuid.UUID) {
-	if err := h.deps.Store.DeleteRepository(r.Context(), id); err != nil {
-		slog.WarnContext(r.Context(), "forget deleted repository", "repo_id", id, "err", err)
+	ctx, cancel := rowContext(r)
+	defer cancel()
+	if err := h.deps.Store.DeleteRepository(ctx, id); err != nil {
+		slog.WarnContext(ctx, "forget deleted repository", "repo_id", id, "err", err)
 	}
+}
+
+// rowWriteTimeout bounds the dash_api row write that follows a git-svc
+// create or delete.
+const rowWriteTimeout = 5 * time.Second
+
+// rowContext is the context of that row write. Once git-svc has created or
+// deleted the repository, a client that hangs up must not cancel the write
+// that keeps dash_api in step, so the context drops the request's
+// cancellation and deadline and gets its own short one. It keeps the
+// request's values, so the log lines still carry the request id.
+func rowContext(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(r.Context()), rowWriteTimeout)
 }
