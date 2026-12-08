@@ -163,6 +163,9 @@ type memStore struct {
 	grants []memGrant
 	// fail, when set, is returned by every call to simulate a database fault.
 	fail error
+	// beforeWrite, when set, runs as PutRepository or DeleteRepository
+	// starts, before the context is checked.
+	beforeWrite func()
 }
 
 func newMemStore() *memStore { return &memStore{rows: map[uuid.UUID]RepoRow{}} }
@@ -239,7 +242,10 @@ func (s *memStore) Visibilities(_ context.Context, ids []uuid.UUID) (map[uuid.UU
 	return out, nil
 }
 
-func (s *memStore) PutRepository(_ context.Context, row RepoRow) error {
+func (s *memStore) PutRepository(ctx context.Context, row RepoRow) error {
+	if err := s.writeStarts(ctx); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.fail != nil {
@@ -338,7 +344,10 @@ func (s *memStore) grant(repoID uuid.UUID, sub Subject) (memGrant, bool) {
 	return memGrant{}, false
 }
 
-func (s *memStore) DeleteRepository(_ context.Context, repoID uuid.UUID) error {
+func (s *memStore) DeleteRepository(ctx context.Context, repoID uuid.UUID) error {
+	if err := s.writeStarts(ctx); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.fail != nil {
@@ -346,6 +355,15 @@ func (s *memStore) DeleteRepository(_ context.Context, repoID uuid.UUID) error {
 	}
 	s.dropLocked(repoID)
 	return nil
+}
+
+// writeStarts runs beforeWrite and then, like pgx, refuses a context that
+// is already done.
+func (s *memStore) writeStarts(ctx context.Context) error {
+	if s.beforeWrite != nil {
+		s.beforeWrite()
+	}
+	return ctx.Err()
 }
 
 // dropLocked deletes a row and, like ON DELETE CASCADE, its grants.
@@ -692,7 +710,13 @@ func (h *harness) get(path, token string) *httptest.ResponseRecorder {
 // bearer (none when empty).
 func (h *harness) do(method, path, token, body string) *httptest.ResponseRecorder {
 	h.t.Helper()
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	return h.doContext(context.Background(), method, path, token, body)
+}
+
+// doContext is do with the request's context, so a test can hang up.
+func (h *harness) doContext(ctx context.Context, method, path, token, body string) *httptest.ResponseRecorder {
+	h.t.Helper()
+	req := httptest.NewRequestWithContext(ctx, method, path, strings.NewReader(body))
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
