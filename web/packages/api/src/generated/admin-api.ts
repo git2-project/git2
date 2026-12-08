@@ -157,6 +157,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/oidc-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The configured OIDC providers, enabled or not */
+        get: operations["listOidcProviders"];
+        put?: never;
+        /**
+         * Add an OIDC provider
+         * @description The issuer must be an https URL (OIDC Discovery §3); http is accepted
+         *     only when this instance's own `GIT2_EXTERNAL_URL` is http, for
+         *     development. Before saving, git2 fetches
+         *     `<issuer>/.well-known/openid-configuration` and checks that its
+         *     `issuer` equals the one given and that it has an authorization and a
+         *     token endpoint, under the same https rule (FR-21). If not, nothing is
+         *     saved and the 400 names the check that failed in a fixed sentence; it
+         *     never repeats what the issuer's host answered or the network error,
+         *     which go to the server log. The client secret is stored encrypted
+         *     with `GIT2_SECRET_KEY`; without that key the answer is 503.
+         *
+         *     Add only providers that verify email addresses: git2 trusts their
+         *     `email_verified` claim to create and link accounts
+         *     (docs/design/oidc-v0.md).
+         */
+        post: operations["createOidcProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/oidc-providers/{provider_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: components["parameters"]["ProviderID"];
+            };
+            cookie?: never;
+        };
+        /** One provider */
+        get: operations["getOidcProvider"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a provider and its identity links
+         * @description Accounts created through it stay; they sign in another way or not at all.
+         */
+        delete: operations["deleteOidcProvider"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a provider, or enable or disable it
+         * @description A new issuer is checked like on create. The issuer and the client ID
+         *     cannot change while accounts are linked to the provider (409):
+         *     identities are keyed by (provider, `sub`), and `sub` is unique only
+         *     per issuer (and per client at providers with pairwise subjects), so
+         *     a change could let another person's `sub` match an old link. To move
+         *     to another issuer or client, add a new provider. Disabling removes the
+         *     provider from the sign-in page and refuses its sign-ins; accounts
+         *     created through it stay (UC-05 A2). The slug cannot change: it is
+         *     part of the redirect URI registered at the provider.
+         */
+        patch: operations["updateOidcProvider"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -263,6 +332,51 @@ export interface components {
         PutTeamMemberRequest: {
             role: components["schemas"]["TeamRole"];
         };
+        OidcProvider: {
+            /** Format: uuid */
+            id: string;
+            slug: components["schemas"]["Slug"];
+            display_name: string;
+            /** Format: uri */
+            issuer: string;
+            client_id: string;
+            /** @description The secret itself is never returned. */
+            has_client_secret: boolean;
+            enabled: boolean;
+            /**
+             * Format: uri
+             * @description `GIT2_EXTERNAL_URL/api/auth/oidc/<slug>/callback`, to register at the provider.
+             */
+            redirect_uri: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        CreateOidcProviderRequest: {
+            slug: components["schemas"]["Slug"];
+            display_name: string;
+            /**
+             * Format: uri
+             * @description An https URL (http only on an instance whose `GIT2_EXTERNAL_URL` is http).
+             */
+            issuer: string;
+            client_id: string;
+            client_secret: string;
+            /** @default true */
+            enabled: boolean;
+        };
+        UpdateOidcProviderRequest: {
+            display_name?: string;
+            /**
+             * Format: uri
+             * @description An https URL (http only on an instance whose `GIT2_EXTERNAL_URL` is http).
+             */
+            issuer?: string;
+            client_id?: string;
+            client_secret?: string;
+            enabled?: boolean;
+        };
     };
     responses: {
         /** @description Invalid body, query or page token. */
@@ -321,6 +435,7 @@ export interface components {
         };
     };
     parameters: {
+        ProviderID: string;
         UserID: string;
         TeamID: string;
         /** @description `next_page_token` of the previous page. Opaque. */
@@ -712,6 +827,150 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    listOidcProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All providers, oldest first. Never more than a handful, so no paging. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        providers: components["schemas"]["OidcProvider"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    createOidcProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateOidcProviderRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcProvider"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getOidcProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: components["parameters"]["ProviderID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The provider. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcProvider"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    deleteOidcProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: components["parameters"]["ProviderID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updateOidcProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider_id: components["parameters"]["ProviderID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateOidcProviderRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcProvider"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description `issuer and client ID cannot change while accounts are linked to this provider`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };
