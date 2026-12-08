@@ -226,6 +226,93 @@ export interface paths {
         patch: operations["updateOidcProvider"];
         trace?: never;
     };
+    "/admin/ldap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The LDAP directory settings */
+        get: operations["getLdapSettings"];
+        /**
+         * Save the LDAP directory settings
+         * @description Creates or replaces the one directory of the instance (UC-05 step 3).
+         *     Before saving, git2 binds as `bind_dn` and runs a sample search in
+         *     `user_base_dn` and, if set, `group_base_dn` (FR-23). If any step
+         *     fails, nothing is saved and the 400 says which step and why
+         *     (UC-05 E2).
+         *
+         *     Empty optional fields get the defaults shown, which fit OpenLDAP.
+         *     `bind_password` may be left out to keep the stored one; the check
+         *     then uses the stored one. It is stored encrypted with
+         *     `GIT2_SECRET_KEY`; without that key the answer is 503.
+         */
+        put: operations["putLdapSettings"];
+        post?: never;
+        /**
+         * Turn LDAP sign-in off and forget the settings
+         * @description Also forgets which account belongs to which directory entry. The
+         *     accounts and the group mappings stay; team memberships made by the
+         *     sync stay as they are.
+         */
+        delete: operations["deleteLdapSettings"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/ldap/group-mappings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which LDAP groups put their members in which teams */
+        get: operations["listLdapGroupMappings"];
+        put?: never;
+        /**
+         * Map an LDAP group to a team
+         * @description UC-05 step 5, FR-24. At each LDAP sign-in, a member of `group_dn` is
+         *     put in the team with `role`. When several of a user's groups map to
+         *     the same team, `maintainer` wins. A user who is no longer in any
+         *     mapped group of a team is removed from it at their next sign-in.
+         *     Memberships an admin made or changed are never touched by the sync.
+         *
+         *     The DN is stored normalized (lowercase, no spaces between RDNs), so
+         *     `CN=Devs, OU=Groups,DC=example,DC=org` and
+         *     `cn=devs,ou=groups,dc=example,dc=org` are the same group.
+         */
+        post: operations["createLdapGroupMapping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/ldap/group-mappings/{mapping_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mapping_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a mapping
+         * @description The memberships it made are removed at each member's next LDAP sign-in.
+         */
+        delete: operations["deleteLdapGroupMapping"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -376,6 +463,93 @@ export interface components {
             client_id?: string;
             client_secret?: string;
             enabled?: boolean;
+        };
+        LdapSettings: {
+            /** @example ldaps://ldap.example.org */
+            url: string;
+            start_tls: boolean;
+            bind_dn: string;
+            /** @description The password itself is never returned. */
+            has_bind_password: boolean;
+            user_base_dn: string;
+            user_filter: string;
+            username_attribute: string;
+            email_attribute: string;
+            id_attribute: string;
+            /** @description Empty when groups are not read; then no team is synced. */
+            group_base_dn: string;
+            group_filter: string;
+            group_member_attribute: string;
+            enabled: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        PutLdapSettingsRequest: {
+            /** @description `ldap://host[:port]` or `ldaps://host[:port]`, nothing after the host. */
+            url: string;
+            /**
+             * @description Upgrade an `ldap://` connection with StartTLS. Not allowed with `ldaps://`.
+             * @default false
+             */
+            start_tls: boolean;
+            /** @description The service account that searches the directory. */
+            bind_dn: string;
+            /** @description Required the first time; left out, the stored one is kept. */
+            bind_password?: string;
+            user_base_dn: string;
+            /**
+             * @description An LDAP filter in parentheses. Users must also match it to sign in.
+             * @default (objectClass=person)
+             */
+            user_filter: string;
+            /**
+             * @description What users type as their username. `sAMAccountName` on Active Directory.
+             * @default uid
+             */
+            username_attribute: string;
+            /** @default mail */
+            email_attribute: string;
+            /**
+             * @description A value that never changes for an entry, which links it to its
+             *     account. `objectGUID` on Active Directory.
+             * @default entryUUID
+             */
+            id_attribute: string;
+            /**
+             * @description Where groups are searched. Empty to not read groups.
+             * @default
+             */
+            group_base_dn: string;
+            /** @default (|(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)(objectClass=group)) */
+            group_filter: string;
+            /**
+             * @description The group attribute holding member DNs. `uniqueMember` for groupOfUniqueNames.
+             * @default member
+             */
+            group_member_attribute: string;
+            /** @default true */
+            enabled: boolean;
+        };
+        LdapGroupMapping: {
+            /** Format: uuid */
+            id: string;
+            /** @description Normalized. */
+            group_dn: string;
+            /** Format: uuid */
+            team_id: string;
+            team_name: string;
+            role: components["schemas"]["TeamRole"];
+            /** Format: date-time */
+            created_at: string;
+        };
+        CreateLdapGroupMappingRequest: {
+            group_dn: string;
+            /** Format: uuid */
+            team_id: string;
+            /** @default member */
+            role: components["schemas"]["TeamRole"];
         };
     };
     responses: {
@@ -971,6 +1145,190 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getLdapSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LdapSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `LDAP is not configured` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    putLdapSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PutLdapSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LdapSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    deleteLdapSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `LDAP is not configured` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    listLdapGroupMappings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All mappings, by group DN, then team name. No paging. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        mappings: components["schemas"]["LdapGroupMapping"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    createLdapGroupMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLdapGroupMappingRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LdapGroupMapping"];
+                };
+            };
+            /** @description Invalid DN or role, or `team_id` names no team. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description This group is already mapped to this team. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    deleteLdapGroupMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mapping_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             503: components["responses"]["Unavailable"];
         };
     };
