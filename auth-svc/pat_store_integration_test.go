@@ -3,6 +3,7 @@ package authsvc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"testing"
@@ -54,6 +55,15 @@ func TestPostgresPATs(t *testing.T) {
 	// the last admin.
 	newUser(RoleAdmin)
 	ada, bob := newUser(RoleUser), newUser(RoleUser)
+
+	// At most MaxPATsPerUser tokens per user.
+	capped := newUser(RoleUser)
+	for i := range MaxPATsPerUser {
+		newToken(capped, fmt.Sprintf("t%d", i), []Scope{ScopeRead}, nil)
+	}
+	if _, err := store.CreatePAT(ctx, NewPAT{UserID: capped.ID, Name: "one more", Hash: HashPAT("one-more"), Prefix: "x", Scopes: []Scope{ScopeRead}}); !errors.Is(err, ErrPATLimit) {
+		t.Errorf("token over the cap: err %v, want ErrPATLimit", err)
+	}
 
 	tok, created := newToken(ada, "laptop", []Scope{ScopeRead, ScopeWrite}, nil)
 	if created.Name != "laptop" || !slices.Equal(created.Scopes, []Scope{ScopeRead, ScopeWrite}) || created.LastUsedAt != nil {

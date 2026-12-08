@@ -226,7 +226,8 @@ paths:
       description: |
         The value is in the `X-Personal-Access-Token` header of this answer
         and is never shown again; only its SHA-256 is stored. `["write"]` is
-        stored as `["read", "write"]`.
+        stored as `["read", "write"]`. A user holds at most 100 tokens.
+        `expires_at` is optional and has no upper bound.
       security:
         - bearer: []
       requestBody:
@@ -248,7 +249,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/SessionRequired' }
         '409':
-          description: The caller already has a token with this name.
+          description: The caller already has a token with this name, or already holds 100 tokens.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }

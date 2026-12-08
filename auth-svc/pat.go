@@ -35,6 +35,9 @@ const (
 	patShownLen = len(patPrefix) + 4
 
 	maxPATNameLen = 100
+	// MaxPATsPerUser caps how many tokens one user may hold, so a script
+	// that creates tokens in a loop cannot fill the table.
+	MaxPATsPerUser = 100
 )
 
 const base62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
@@ -42,6 +45,7 @@ const base62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 var (
 	ErrPATNotFound  = errors.New("personal access token not found")
 	ErrPATNameTaken = errors.New("a personal access token with this name already exists")
+	ErrPATLimit     = fmt.Errorf("you have %d personal access tokens, the most allowed; revoke one first", MaxPATsPerUser)
 )
 
 // PAT is a token's stored record. The token itself is never kept.
@@ -71,7 +75,7 @@ type NewPAT struct {
 
 // PATStore manages a user's tokens. PostgresStore is the real one.
 type PATStore interface {
-	// CreatePAT stores the token. ErrPATNameTaken.
+	// CreatePAT stores the token. ErrPATNameTaken, ErrPATLimit.
 	CreatePAT(ctx context.Context, p NewPAT) (PAT, error)
 	// ListPATs returns the user's tokens, newest first.
 	ListPATs(ctx context.Context, userID uuid.UUID) ([]PAT, error)
