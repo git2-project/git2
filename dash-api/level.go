@@ -59,6 +59,11 @@ func NewAccess(store RepoStore, teams TeamReader) *Access {
 
 // Level costs two queries and no cache, so a revoked grant counts on the
 // next request. An error means the level could not be decided.
+//
+// ownerID must be git-svc's owner of repoID: Level answers maintain when
+// userID == ownerID without reading the store, so a caller that passes
+// some other id hands out maintain. Take both ids from the same git-svc
+// Repository, as dash-api does with repoIDs.
 func (a *Access) Level(ctx context.Context, userID, repoID, ownerID uuid.UUID) (Level, error) {
 	if userID == uuid.Nil {
 		return LevelNone, nil
