@@ -4,7 +4,7 @@
   "type": "module",
   "exports": { ".": "./src/index.ts" },
   "scripts": {
-    "gen": "openapi-typescript ../../../contracts/dash-api/openapi.yaml -o src/generated/dash-api.ts",
+    "gen": "openapi-typescript ../../../contracts/dash-api/openapi.yaml -o src/generated/dash-api.ts && openapi-typescript ../../../contracts/admin-api/openapi.yaml -o src/generated/admin-api.ts",
     "test": "vitest run",
     "typecheck": "tsc -p ."
   },
