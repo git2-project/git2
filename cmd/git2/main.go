@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -25,6 +26,7 @@ import (
 	"github.com/git2-project/git2/internal/httpx"
 	authjwt "github.com/git2-project/git2/internal/jwt"
 	"github.com/git2-project/git2/internal/realip"
+	"github.com/git2-project/git2/internal/secretbox"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"google.golang.org/grpc"
@@ -86,17 +88,38 @@ func run(ctx context.Context, cfg *config.Config) error {
 		slog.Info("no admin yet: setup token taken from GIT2_SETUP_TOKEN", "expires_at", setup.ExpiresAt)
 	}
 
+	// config.Load has already checked GIT2_EXTERNAL_URL, so this parse cannot fail.
+	externalURL, err := url.Parse(cfg.ExternalURL)
+	if err != nil {
+		return err
+	}
+	oidcSettings := authsvc.OIDCSettings{ExternalURL: externalURL}
+	if cfg.SecretKey != "" {
+		// A key that is set but unusable is a mistake to fix, not a reason
+		// to run with OIDC silently off.
+		if oidcSettings.Box, err = secretbox.New(cfg.SecretKey); err != nil {
+			return fmt.Errorf("GIT2_SECRET_KEY: %w", err)
+		}
+	}
+	if !oidcSettings.On() {
+		slog.Info("OIDC single sign-on is off: set GIT2_SECRET_KEY to turn it on")
+	}
 	jwtMgr := authjwt.NewManager(cfg.JWTSecret, cfg.AccessTokenExpiry, cfg.RefreshTokenExpiry)
 	auth, err := authsvc.NewHandler(authsvc.Deps{
-		Users: store,
-		Setup: store,
-		JWT:   jwtMgr,
-		Redis: rdb,
+		Users:     store,
+		Setup:     store,
+		Providers: store,
+		OIDC:      oidcSettings,
+		JWT:       jwtMgr,
+		Redis:     rdb,
 	})
 	if err != nil {
 		return err
 	}
-	admin := adminapi.NewHandler(adminapi.Deps{Users: store, Teams: store, JWT: jwtMgr, Redis: rdb})
+	admin := adminapi.NewHandler(adminapi.Deps{
+		Users: store, Teams: store, OIDCProviders: store, OIDC: oidcSettings,
+		JWT: jwtMgr, Redis: rdb,
+	})
 
 	// git-svc's gRPC port is reachable only on the instance's internal
 	// network, so plain gRPC, as in the gateway. NewClient dials on first use:
