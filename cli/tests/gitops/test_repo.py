@@ -1,5 +1,6 @@
 """GitRepo's local operations, against real repositories in tmp_path."""
 
+import os
 import subprocess
 import sys
 
@@ -7,10 +8,11 @@ import pytest
 
 from git2cli.gitops import GitRepo
 from git2cli.gitops import repo as repo_module
-from git2cli.ports import Change, GitError
+from git2cli.gitops.process import execute
+from git2cli.ports import Change, GitError, GitTimeout
 
 from ..tui.gitrepo import git, make_repo
-from .conftest import install_hook
+from .conftest import commit_file, install_hook
 
 
 def test_discover_finds_the_top_level_from_a_subdirectory(tmp_path):
@@ -105,11 +107,31 @@ def test_a_long_diff_is_cut(tmp_path, monkeypatch):
     repo = GitRepo.discover(make_repo(tmp_path))
     (repo.root / "app.py").write_text("".join(f"line {i}\n" for i in range(50)))
     monkeypatch.setattr(repo_module, "MAX_DIFF_LINES", 10)
+    limits = []
+    real_run = repo_module.run
+
+    def spy(*args, **kwargs):
+        limits.append(kwargs.get("max_lines"))
+        return real_run(*args, **kwargs)
+
+    monkeypatch.setattr(repo_module, "run", spy)
 
     lines = repo.diff(Change("app.py", "M", staged=False, unstaged=True)).splitlines()
 
     assert len(lines) == 11
-    assert lines[-1].endswith("more lines")
+    assert lines[-1] == "... cut at 10 lines"
+    # git diff itself was stopped at the limit (the rev-parse before it has none).
+    assert limits[-1] == 10
+
+
+def test_a_long_output_is_not_read_to_its_end(tmp_path):
+    repo = make_repo(tmp_path)
+    (repo / "app.py").write_text("".join(f"line {i}\n" for i in range(200_000)))
+
+    output = execute(repo, ["diff"], timeout=30, max_lines=10)
+
+    assert output.cut
+    assert len(output.out.split(b"\n")) == 11
 
 
 def test_commit_records_only_the_staged_file(tmp_path):
@@ -159,7 +181,7 @@ def test_a_hook_slower_than_the_timeout_becomes_a_git_error(tmp_path, monkeypatc
     repo.stage(["app.py"])
     monkeypatch.setattr(repo_module, "COMMIT_TIMEOUT_SECONDS", 1)
 
-    with pytest.raises(GitError, match="git commit took longer than 1 s"):
+    with pytest.raises(GitTimeout, match="git commit took longer than 1 s"):
         repo.commit("slow hook")
 
 
@@ -199,3 +221,52 @@ def test_git_never_reads_the_terminal_ui_stdin(tmp_path):
     )
 
     assert (repo / ".git" / "hook-stdin").read_bytes() == b""
+
+
+def test_status_of_a_detached_head(tmp_path):
+    repo = GitRepo.discover(make_repo(tmp_path))
+    git(repo.root, "switch", "-q", "--detach", "HEAD")
+
+    status = repo.status()
+
+    assert status.detached
+    assert status.branch == "(detached)"
+    assert not status.merging
+
+
+def test_status_during_a_merge_with_a_conflict(tmp_path):
+    repo = GitRepo.discover(make_repo(tmp_path))
+    git(repo.root, "switch", "-q", "-c", "other")
+    commit_file(repo.root, "app.py", "total = 3\n", "other total")
+    git(repo.root, "switch", "-q", "main")
+    commit_file(repo.root, "app.py", "total = 2\n", "main total")
+    subprocess.run(["git", "merge", "-q", "other"], cwd=repo.root, capture_output=True, check=False)
+
+    status = repo.status()
+
+    assert status.merging
+    assert not status.detached
+    assert status.changes == (Change("app.py", "U", staged=False, unstaged=True),)
+
+
+def test_a_new_repository_lists_no_branch_but_status_names_it(tmp_path):
+    git(tmp_path, "init", "-q", "-b", "trunk", "empty")
+    repo = GitRepo.discover(tmp_path / "empty")
+
+    assert repo.branches() == ()
+    assert repo.status().branch == "trunk"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows file names are always Unicode")
+def test_a_file_name_that_is_not_utf8_can_be_staged(tmp_path):
+    repo = GitRepo.discover(make_repo(tmp_path))
+    # Latin-1 bytes, as an old archive extracted on Linux leaves them.
+    name = os.fsencode(repo.root) + b"/invoice-\xff.txt"
+    with open(name, "wb") as file:
+        file.write(b"x\n")
+
+    (change,) = repo.status().changes
+    repo.stage([change.path])
+
+    assert repo.status().changes == (Change(change.path, "A", staged=True, unstaged=False),)
+    assert os.fsencode(change.path) == b"invoice-\xff.txt"

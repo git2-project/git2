@@ -4,7 +4,7 @@ import pytest
 
 from git2cli.gitops import GitRepo, clone
 from git2cli.gitops import repo as repo_module
-from git2cli.ports import Branch, GitError
+from git2cli.ports import Branch, GitError, GitTimeout, PushRejected
 
 from ..tui.gitrepo import git, make_repo
 from .conftest import commit_file, install_hook, make_remote
@@ -88,9 +88,10 @@ def test_a_push_refused_by_a_pre_receive_hook_shows_the_hook_text(tmp_path):
     before = git(bare, "rev-parse", "main")
     commit_file(source, "tax.py", "rate = 18\n", "add tax")
 
-    with pytest.raises(GitError) as err:
+    with pytest.raises(PushRejected) as err:
         GitRepo.discover(source).push()
 
+    assert not err.value.needs_pull
     # Git pads each "remote:" line with spaces, meant to clear a terminal line.
     lines = [line.rstrip() for line in str(err.value).splitlines()]
     assert "remote: main is protected: open a merge request" in lines
@@ -105,5 +106,5 @@ def test_a_push_slower_than_the_network_timeout_becomes_a_git_error(tmp_path, mo
     commit_file(source, "tax.py", "rate = 18\n", "add tax")
     monkeypatch.setattr(repo_module, "NETWORK_TIMEOUT_SECONDS", 1)
 
-    with pytest.raises(GitError, match="git push took longer than 1 s"):
+    with pytest.raises(GitTimeout, match="git push took longer than 1 s"):
         GitRepo.discover(source).push()

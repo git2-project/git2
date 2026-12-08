@@ -7,7 +7,7 @@ import pytest
 from git.cmd import Git
 
 from git2cli.gitops import clone
-from git2cli.ports import Credentials, GitError
+from git2cli.ports import AuthenticationFailed, Credentials, GitError
 
 from ..tui.gitrepo import git, make_repo
 from .conftest import commit_file, make_remote
@@ -60,15 +60,22 @@ def test_without_credentials_git_asks_nobody_and_fails(
     monkeypatch.setenv("SSH_ASKPASS", "/nonexistent/ssh-askpass")
     isolated_git_config.write_text("[core]\n\taskPass = /nonexistent/core-askpass\n")
 
-    with pytest.raises(GitError, match="terminal prompts disabled") as err:
+    with pytest.raises(AuthenticationFailed, match="terminal prompts disabled") as err:
         clone(server.url("billing-service.git"), tmp_path / "copy")
 
     assert "askpass" not in str(err.value)
 
 
 def test_a_wrong_secret_gives_gits_message(tmp_path, server):
-    with pytest.raises(GitError, match="Authentication failed"):
+    with pytest.raises(AuthenticationFailed, match="Authentication failed"):
         clone(server.url("billing-service.git"), tmp_path / "copy", Credentials("ada", "wrong"))
+    assert not (tmp_path / "copy").exists()
+
+
+def test_a_failure_after_signing_in_is_not_an_authentication_failure(tmp_path, server):
+    with pytest.raises(GitError) as err:
+        clone(server.url("no-such-repo.git"), tmp_path / "copy", ADA)
+    assert not isinstance(err.value, AuthenticationFailed)
 
 
 def test_a_credential_helper_the_user_configured_is_neither_asked_nor_told(

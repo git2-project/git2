@@ -43,7 +43,8 @@ def parse_status(raw: str) -> RepoStatus:
             changes.append(Change(entry.split(" ", 10)[10], "U", False, True))
         elif entry.startswith("? "):
             changes.append(Change(entry.removeprefix("? "), "?", False, True))
-    return RepoStatus(branch, ahead, behind, tuple(changes))
+    detached = branch == "(detached)"
+    return RepoStatus(branch, ahead, behind, tuple(changes), detached=detached)
 
 
 def _track(track: str) -> tuple[int, int]:
@@ -78,3 +79,29 @@ def parse_branches(raw: str) -> tuple[Branch, ...]:
             )
         )
     return tuple(sorted(branches, key=lambda branch: branch.name))
+
+
+# The reasons ``git push --porcelain`` gives for a branch it did not send
+# because the remote has commits the local branch lacks (git-scm.com/docs/git-push,
+# "Output"): pulling first fixes those.
+_PULL_FIRST = {"(fetch first)", "(non-fast-forward)"}
+
+
+def parse_push_rejections(raw: str) -> tuple[list[str], bool]:
+    """Read ``git push --porcelain`` stdout: the lines of refused branches,
+    and whether every one of them would be fixed by a pull.
+
+    Each ref line is ``<flag> TAB <from>:<to> TAB <summary> (<reason>)``, and
+    the flag ``!`` means refused, by Git (``[rejected]``) or by the remote
+    (``[remote rejected]``, a hook). The format is for scripts, not people,
+    so it is read here instead of Git's messages.
+    """
+    rejected = [line for line in raw.split("\n") if line.startswith("!\t")]
+    needs_pull = bool(rejected)
+    for line in rejected:
+        fields = line.split("\t")
+        summary = fields[2] if len(fields) > 2 else ""
+        kind, _, reason = summary.partition(" ")
+        if kind != "[rejected]" or reason not in _PULL_FIRST:
+            needs_pull = False
+    return rejected, needs_pull

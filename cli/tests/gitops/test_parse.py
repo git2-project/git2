@@ -1,6 +1,8 @@
 """The parsers, on hand-written git output."""
 
-from git2cli.gitops.parse import parse_branches, parse_status
+import pytest
+
+from git2cli.gitops.parse import parse_branches, parse_push_rejections, parse_status
 from git2cli.ports import Branch, Change
 
 
@@ -63,3 +65,42 @@ def test_parse_branches_keeps_a_name_with_a_unicode_line_separator():
 
 def test_parse_branches_of_no_branches():
     assert parse_branches("") == ()
+
+
+def test_parse_status_marks_a_detached_head():
+    status = parse_status("# branch.oid abc\0# branch.head (detached)\0")
+    assert status.detached
+    assert not parse_status("# branch.oid abc\0# branch.head main\0").detached
+
+
+def test_push_rejections_are_the_lines_flagged_with_a_bang():
+    raw = (
+        "To ../billing.git\n"
+        "=\trefs/heads/docs:refs/heads/docs\t[up to date]\n"
+        "!\trefs/heads/main:refs/heads/main\t[remote rejected] (pre-receive hook declined)\n"
+        "Done\n"
+    )
+    rejected, needs_pull = parse_push_rejections(raw)
+    assert rejected == [
+        "!\trefs/heads/main:refs/heads/main\t[remote rejected] (pre-receive hook declined)"
+    ]
+    assert not needs_pull
+
+
+@pytest.mark.parametrize("reason", ["(fetch first)", "(non-fast-forward)"])
+def test_a_branch_behind_the_remote_needs_a_pull(reason):
+    raw = f"To ../billing.git\n!\tHEAD:refs/heads/main\t[rejected] {reason}\nDone\n"
+    assert parse_push_rejections(raw) == ([f"!\tHEAD:refs/heads/main\t[rejected] {reason}"], True)
+
+
+def test_a_pull_does_not_fix_a_push_when_one_branch_was_refused_by_the_remote():
+    raw = (
+        "!\trefs/heads/a:refs/heads/a\t[rejected] (fetch first)\n"
+        "!\trefs/heads/b:refs/heads/b\t[remote rejected] (pre-receive hook declined)\n"
+    )
+    assert parse_push_rejections(raw)[1] is False
+
+
+def test_a_successful_push_has_no_rejections():
+    raw = "To ../billing.git\n \tHEAD:refs/heads/main\t1a2b..3c4d\nDone\n"
+    assert parse_push_rejections(raw) == ([], False)
