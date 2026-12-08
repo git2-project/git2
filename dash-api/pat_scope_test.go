@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	authsvc "github.com/git2-project/git2/auth-svc"
 	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
+	authsvc "github.com/git2-project/git2/auth-svc"
 	"github.com/google/uuid"
 )
 
