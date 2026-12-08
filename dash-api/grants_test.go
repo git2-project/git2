@@ -22,6 +22,7 @@ func TestAccessRoutesLevels(t *testing.T) {
 	h.store.grantUser(h.repo, h.bob.ID, LevelWrite)
 
 	for _, c := range []struct{ method, path, body string }{
+		{http.MethodGet, "/access", ""},
 		{http.MethodPatch, "", `{"visibility":"internal"}`},
 		{http.MethodPut, "/access/users/carol", `{"level":"read"}`},
 		{http.MethodDelete, "/access/users/carol", ""},
@@ -32,8 +33,6 @@ func TestAccessRoutesLevels(t *testing.T) {
 			http.StatusForbidden, "maintain access to the repository is required")
 		wantError(t, h.do(c.method, repoPath(c.path), carolToken, c.body), http.StatusNotFound, msgRepoNotFound)
 	}
-	wantStatus(t, h.get(repoPath("/access"), h.bobToken), http.StatusOK)
-	wantError(t, h.get(repoPath("/access"), carolToken), http.StatusNotFound, msgRepoNotFound)
 	if len(h.store.grants) != 1 || h.store.rows[h.repoID].Visibility != VisibilityPrivate {
 		t.Fatalf("a refused call changed dash_api: %+v, %+v", h.store.grants, h.store.rows)
 	}
@@ -197,7 +196,7 @@ func TestGetAccess(t *testing.T) {
 	h.users.deleteUser(gone.ID)
 	h.users.deleteTeam(deleted)
 
-	rec = h.get(repoPath("/access"), h.bobToken)
+	rec = h.get(repoPath("/access"), h.adaToken)
 	wantStatus(t, rec, http.StatusOK)
 	assertJSON(t, decode(t, rec), map[string]any{
 		"owner":      map[string]any{"id": h.ada.ID.String(), "username": "ada"},
