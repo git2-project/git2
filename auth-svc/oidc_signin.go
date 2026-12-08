@@ -136,7 +136,12 @@ func (h *Handler) OIDCStart(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "return_to must be a path on this instance")
 		return
 	}
-	p, ok := h.enabledProvider(r.Context(), chi.URLParam(r, "slug"))
+	p, ok, err := h.enabledProvider(r.Context(), chi.URLParam(r, "slug"))
+	if err != nil {
+		// A database fault is not "no such provider" (#41 review).
+		ssoRedirect(w, r, returnTo, ssoFailed)
+		return
+	}
 	if !ok {
 		httpx.Error(w, http.StatusNotFound, "no enabled sign-in provider with this name")
 		return
@@ -212,8 +217,8 @@ func (h *Handler) OIDCCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code := q.Get("code")
-	p, ok := h.enabledProvider(r.Context(), st.Slug)
-	if code == "" || !ok {
+	p, ok, err := h.enabledProvider(r.Context(), st.Slug)
+	if code == "" || !ok || err != nil {
 		ssoRedirect(w, r, st.ReturnTo, ssoFailed)
 		return
 	}
@@ -351,21 +356,22 @@ func (h *Handler) providerDeadline() time.Duration {
 
 func (h *Handler) oidcOn() bool { return h.deps.Providers != nil && h.deps.OIDC.On() }
 
-// enabledProvider finds an enabled provider by slug. A database fault reads
-// as "no provider" here: callers answer it like an unknown provider, and it
-// is logged.
-func (h *Handler) enabledProvider(ctx context.Context, slug string) (OIDCProvider, bool) {
+// enabledProvider finds an enabled provider by slug: false when there is
+// none (or it is disabled, or OIDC is off), an error on a database fault,
+// which is logged. Callers must not answer a fault like an unknown provider.
+func (h *Handler) enabledProvider(ctx context.Context, slug string) (OIDCProvider, bool, error) {
 	if !h.oidcOn() {
-		return OIDCProvider{}, false
+		return OIDCProvider{}, false, nil
 	}
 	p, err := h.deps.Providers.FindOIDCProviderBySlug(ctx, slug)
-	if err != nil {
-		if !errors.Is(err, ErrProviderNotFound) {
-			slog.Error("oidc: find provider", "provider", slug, "err", err)
-		}
-		return OIDCProvider{}, false
+	switch {
+	case errors.Is(err, ErrProviderNotFound):
+		return OIDCProvider{}, false, nil
+	case err != nil:
+		slog.Error("oidc: find provider", "provider", slug, "err", err)
+		return OIDCProvider{}, false, err
 	}
-	return p, p.Enabled
+	return p, p.Enabled, nil
 }
 
 // providerClient gets the provider's discovery document (cached for
