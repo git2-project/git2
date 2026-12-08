@@ -16,7 +16,12 @@ const (
 	logoutLimit   = 30
 	refreshLimit  = 60
 	setupLimit    = 10
-	publicWindow  = time.Minute
+	// oidcLimit is per client IP for each of start, callback and exchange.
+	// Behind a campus or company NAT many people share one IP, and a
+	// sign-in takes one of each; states and codes are single-use 256-bit
+	// values, so the limit only guards against load, not guessing.
+	oidcLimit    = 120
+	publicWindow = time.Minute
 )
 
 // Mount registers every /auth/* and /setup/* route on r.
@@ -37,5 +42,10 @@ func (h *Handler) Mount(r chi.Router) {
 		r.With(ratelimit.ByIP(rdb, "auth-logout", logoutLimit, publicWindow)).Post("/logout", h.Logout)
 
 		r.With(RequireAuth(h.deps.JWT, rdb)).Get("/me", h.Me)
+
+		r.With(ratelimit.ByIP(rdb, "oidc-providers", oidcLimit, publicWindow)).Get("/oidc/providers", h.OIDCProviders)
+		r.With(ratelimit.ByIP(rdb, "oidc-start", oidcLimit, publicWindow)).Get("/oidc/{slug}/start", h.OIDCStart)
+		r.With(ratelimit.ByIP(rdb, "oidc-callback", oidcLimit, publicWindow)).Get("/oidc/{slug}/callback", h.OIDCCallback)
+		r.With(ratelimit.ByIP(rdb, "oidc-exchange", oidcLimit, publicWindow)).Post("/oidc/exchange", h.OIDCExchange)
 	})
 }

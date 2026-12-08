@@ -1,0 +1,72 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createUser, getUser, listUsers, updateUser } from "./index";
+import { saveTokens } from "./tokens";
+
+const fetchMock = vi.fn<typeof fetch>();
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+function calledURL(n = 0): URL {
+  return new URL(String(fetchMock.mock.calls[n][0]), "http://localhost");
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+  saveTokens({ access: "a1", refresh: "r1", accessExpiresAt: Date.now() + 60_000 });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("admin client", () => {
+  it("lists users with the filters in the query and the bearer token", async () => {
+    fetchMock.mockResolvedValueOnce(json({ users: [], next_page_token: "n2" }));
+
+    const page = await listUsers({ query: "ad", role: "admin", active: false, pageToken: "n1" });
+
+    expect(page.next_page_token).toBe("n2");
+    const u = calledURL();
+    expect(u.pathname).toBe("/api/admin/users");
+    expect(Object.fromEntries(u.searchParams)).toEqual({ q: "ad", role: "admin", active: "false", page_token: "n1" });
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("Authorization")).toBe("Bearer a1");
+  });
+
+  it("leaves out filters that are not set", async () => {
+    fetchMock.mockResolvedValueOnce(json({ users: [] }));
+    await listUsers({ query: "" });
+    expect(calledURL().search).toBe("");
+  });
+
+  it("creates, reads and updates a user", async () => {
+    fetchMock.mockResolvedValueOnce(json({ id: "u1", username: "bob" }, 201));
+    await createUser({ email: "bob@example.com", username: "bob", password: "secret-pass" });
+    expect(fetchMock.mock.calls[0][1]?.method).toBe("POST");
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      email: "bob@example.com",
+      username: "bob",
+      password: "secret-pass",
+    });
+
+    fetchMock.mockResolvedValueOnce(json({ id: "u1", teams: [] }));
+    await getUser("u1");
+    expect(calledURL(1).pathname).toBe("/api/admin/users/u1");
+
+    fetchMock.mockResolvedValueOnce(json({ id: "u1", is_active: false }));
+    await updateUser("u1", { is_active: false });
+    expect(fetchMock.mock.calls[2][1]?.method).toBe("PATCH");
+    expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body))).toEqual({ is_active: false });
+  });
+
+  it("passes the server's 409 message on", async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: "the last active admin cannot be demoted or disabled" }, 409));
+    await expect(updateUser("u1", { is_active: false })).rejects.toMatchObject({
+      status: 409,
+      message: "the last active admin cannot be demoted or disabled",
+    });
+  });
+});
