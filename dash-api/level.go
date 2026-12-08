@@ -49,11 +49,17 @@ type AccessChecker interface {
 // A repository without a dash_api row is private. The gateway uses the same
 // Access for Git routes, so the web and Git always agree.
 type Access struct {
-	store RepoStore
+	store AccessReader
 	teams TeamReader
 }
 
-func NewAccess(store RepoStore, teams TeamReader) *Access {
+// AccessReader is the one query Access needs. PostgresStore implements it;
+// the gateway can build Access on its own pool, and tests fake one method.
+type AccessReader interface {
+	RepoAccess(ctx context.Context, repoID, userID uuid.UUID, teamIDs []uuid.UUID) (RepoAccess, error)
+}
+
+func NewAccess(store AccessReader, teams TeamReader) *Access {
 	return &Access{store: store, teams: teams}
 }
 
