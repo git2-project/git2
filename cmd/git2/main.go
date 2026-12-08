@@ -88,16 +88,6 @@ func run(ctx context.Context, cfg *config.Config) error {
 		slog.Info("no admin yet: setup token taken from GIT2_SETUP_TOKEN", "expires_at", setup.ExpiresAt)
 	}
 
-	jwtMgr := authjwt.NewManager(cfg.JWTSecret, cfg.AccessTokenExpiry, cfg.RefreshTokenExpiry)
-	auth, err := authsvc.NewHandler(authsvc.Deps{
-		Users: store,
-		Setup: store,
-		JWT:   jwtMgr,
-		Redis: rdb,
-	})
-	if err != nil {
-		return err
-	}
 	// config.Load has already checked GIT2_EXTERNAL_URL, so this parse cannot fail.
 	externalURL, err := url.Parse(cfg.ExternalURL)
 	if err != nil {
@@ -113,6 +103,18 @@ func run(ctx context.Context, cfg *config.Config) error {
 	}
 	if !oidcSettings.On() {
 		slog.Info("OIDC single sign-on is off: set GIT2_SECRET_KEY to turn it on")
+	}
+	jwtMgr := authjwt.NewManager(cfg.JWTSecret, cfg.AccessTokenExpiry, cfg.RefreshTokenExpiry)
+	auth, err := authsvc.NewHandler(authsvc.Deps{
+		Users:     store,
+		Setup:     store,
+		Providers: store,
+		OIDC:      oidcSettings,
+		JWT:       jwtMgr,
+		Redis:     rdb,
+	})
+	if err != nil {
+		return err
 	}
 	admin := adminapi.NewHandler(adminapi.Deps{
 		Users: store, Teams: store, OIDCProviders: store, OIDC: oidcSettings,
