@@ -64,7 +64,7 @@ func (h *Handler) Mount(r chi.Router) {
 			})
 		}
 
-		r.Get("/oidc/providers", h.OIDCProviders)
+		r.With(ratelimit.ByIP(rdb, "oidc-providers", oidcLimit, publicWindow)).Get("/oidc/providers", h.OIDCProviders)
 		r.With(ratelimit.ByIP(rdb, "oidc-start", oidcLimit, publicWindow)).Get("/oidc/{slug}/start", h.OIDCStart)
 		r.With(ratelimit.ByIP(rdb, "oidc-callback", oidcLimit, publicWindow)).Get("/oidc/{slug}/callback", h.OIDCCallback)
 		r.With(ratelimit.ByIP(rdb, "oidc-exchange", oidcLimit, publicWindow)).Post("/oidc/exchange", h.OIDCExchange)
