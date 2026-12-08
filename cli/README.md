@@ -6,10 +6,10 @@ Python 3.11+, managed with [uv](https://docs.astral.sh/uv/). Needs Git 2.23 or n
 
 | Package | What it holds |
 |---|---|
-| `git2cli.gitops` | Local Git through GitPython: status, diff, stage, commit, branches, push, pull, clone. The TUI and the commands both use it; every failure is a `ports.GitError` with Git's own message |
+| `git2cli.gitops` | Local Git through GitPython: status, diff, stage, commit, branches, push, pull, clone. The TUI and the commands both use it; every failure is a `ports.GitError` with Git's own message, or a subclass of it for a case a screen handles on its own (wrong password, refused push, conflict, timeout, cancel). Long operations take a `cancel` event |
 | `git2cli.auth` | The credential file and the session that refreshes tokens |
 | `git2cli.tui` | The Textual terminal UI |
-| `git2cli.ports` | The types the TUI codes against (`LocalRepo`, `Credentials`, `Branch`, `GitError`) |
+| `git2cli.ports` | The types the TUI codes against (`LocalRepo`, `Credentials`, `Branch`, `RepoStatus`, `GitError` and its subclasses) |
 
 | Task | Command (in `cli/`) |
 |---|---|

@@ -167,11 +167,11 @@ Single-letter bindings are declared on screens, not on the App, so they do not f
 
 - **App and screens.** `Git2App(App)` holds the Session and the two ports. Screens are pushed with `push_screen`; modals return a value through `dismiss` and the caller awaits `push_screen_wait` inside a worker (Textual API: `App.push_screen`, `App.push_screen_wait`).
 - **Bindings.** `BINDINGS` per screen with `Binding(key, action, description, show, priority)`; the footer is generated from them.
-- **Workers.** No network or Git call runs in a message handler. HTTP uses `@work(exclusive=True, group=...)` coroutines on one shared `httpx.AsyncClient`; `exclusive` cancels the previous load when the user moves on, so a slow response cannot overwrite a newer one. GitPython is blocking, so `gitops` calls run with `@work(thread=True)`. Workers use `exit_on_error=False` and report through one error handler (section 7).
+- **Workers.** No network or Git call runs in a message handler. HTTP uses `@work(exclusive=True, group=...)` coroutines on one shared `httpx.AsyncClient`; `exclusive` cancels the previous load when the user moves on, so a slow response cannot overwrite a newer one. GitPython is blocking, so `gitops` calls run with `@work(thread=True)`. `Worker.cancel()` does not stop a thread, so `commit`, `push`, `pull` and `clone` take a `cancel: threading.Event`: the screen sets it on Esc and on quit, and gitops then stops git and the programs it started within 0.1 s and raises `GitCancelled`. Workers use `exit_on_error=False` and report through one error handler (section 7).
 - **HTTP.** Base URL = instance URL + `/api`. Timeout 30 s, matching the gateway's per-request limit. Every request sends `X-Request-Id`; the id is shown with an error so a teammate can find it in the logs.
 - **Session and refresh.** `Session.request()` adds the bearer header. It refreshes when the stored expiry (`X-Access-Expires-In`, 15 min by default) is under 60 s away, or once after a 401, then retries the original call once. Refresh tokens are single use and a replay ends the whole session (FR-10), so refresh is single-flight: an `asyncio.Lock` in the process, and an exclusive `flock` on the credential file across processes (a `git2` command and the TUI can run at the same time). After taking the lock, the file is read again and the refresh is skipped if another process already rotated it.
 - **Credential file.** `$XDG_CONFIG_HOME/git2/credentials.json`, default `~/.config/git2/credentials.json` (FR-83 "local configuration"). Directory 0700, file created with `os.open(..., O_CREAT | O_EXCL, 0o600)`, updated by writing a 0600 temp file and `os.replace`. On load, a file readable by group or others is refused with a message naming the `chmod 600` fix. Content: instance URL, username, access token, refresh token, expiry, and `kind: session | pat` so the PAT lands without a format change. The account password is never stored.
-- **Git credentials.** Before W6, push and pull need the account password: the TUI asks in a modal and passes it as `ports.Credentials` to `push`, `pull` or `clone`. gitops hands it to that one git process through a credential helper that reads it from the process's environment, never from a file, the URL or the command line, and drops every helper the user configured (keychain, Git Credential Manager), so nothing is saved. `GIT_TERMINAL_PROMPT=0` and an empty `GIT_ASKPASS` mean Git never prompts on the full-screen terminal. From W6 the stored PAT is used.
+- **Git credentials.** Before W6, push and pull need the account password: the TUI asks in a modal and passes it as `ports.Credentials` to `push`, `pull` or `clone`. gitops hands it to that one git process through a credential helper that reads it from the process's environment, never from a file, the URL or the command line, and drops every helper the user configured (keychain, Git Credential Manager), so nothing is saved. The secret is in that git process's environment, so the programs git starts inherit it: the HTTP transport, git-lfs, and the repository's own hooks such as `pre-push`, which can read it like any program the user runs there. `GIT_TERMINAL_PROMPT=0` and an empty `GIT_ASKPASS` mean Git never prompts on the full-screen terminal. From W6 the stored PAT is used.
 - **Job log.** `streamJobLog` is SSE and the gateway cuts it after 30 s: the reader reconnects with `offset` until `event: end`.
 
 ## 7. Error handling
@@ -187,6 +187,18 @@ Errors are classified by status code and exception type, never by message text. 
 | 409 / 413 | Show the server's `error` text; comments are capped client-side below the 64 KiB body limit |
 | Connect error, timeout | "cannot reach <instance URL>" (UC-27 E3). The Changes screen keeps working, since it is local |
 | Git push or pull refused | Show Git's stderr unchanged in a scrollable modal (FR-35, UC-27 E2) |
+
+Local Git raises `ports.GitError` or one of its subclasses, so a screen catches one type and branches on the subclass:
+
+| Exception | Behaviour |
+|---|---|
+| `AuthenticationFailed` | The server refused the secret, or wanted one and got none: open the password modal again and retry |
+| `PushRejected` | Git's text in the scrollable modal. With `needs_pull`, the branch moved on the remote: offer a pull |
+| `MergeConflict` | The pull left unmerged files (`U` in the Changes screen) and `RepoStatus.merging` is set: say so and show them |
+| `GitTimeout` | "git took too long and was stopped" with the operation's name |
+| `GitCancelled` | The user stopped it: no error, only "cancelled" on the message line |
+| `GitNotFound` | "Install Git and put it on PATH" |
+| any other `GitError` | Git's text unchanged |
 
 ## 8. Testing
 
