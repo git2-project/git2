@@ -446,6 +446,40 @@ a {
   filter: brightness(1.08);
 }
 
+/* Sign-in through a provider: one button each, above the password form. */
+.g2-sso {
+  display: grid;
+  gap: 10px;
+}
+
+a.g2-sso-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+a.g2-sso-button:hover {
+  border-color: var(--g2-primary);
+}
+
+.g2-form .g2-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--g2-muted);
+  font-size: 13px;
+}
+
+.g2-divider::before,
+.g2-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--g2-border);
+}
+
 .g2-logo {
   display: inline-flex;
   align-items: center;

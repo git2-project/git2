@@ -1,6 +1,7 @@
 import {
   ApiError,
   TOKENS_STORAGE_KEY,
+  exchangeOidcCode,
   hasSession,
   login,
   logout,
@@ -21,6 +22,9 @@ interface AuthState {
   // the user signing out. The sign-in page explains it.
   sessionExpired: boolean;
   signIn: (email: string, password: string) => Promise<void>;
+  // signInWithCode finishes a sign-in through a provider and returns the full
+  // path where it started.
+  signInWithCode: (code: string) => Promise<string>;
   signOut: () => Promise<void>;
   retry: () => void;
 }
@@ -98,6 +102,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus("signed-in");
   }, []);
 
+  const signInWithCode = useCallback(async (code: string) => {
+    const { user: u, returnTo } = await exchangeOidcCode(code);
+    setUser(u);
+    setError(null);
+    setSessionExpired(false);
+    setStatus("signed-in");
+    return returnTo;
+  }, []);
+
   const signOut = useCallback(async () => {
     await logout();
     setUser(null);
@@ -111,7 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ status, user, error, sessionExpired, signIn, signOut, retry }}>
+    <AuthContext.Provider value={{ status, user, error, sessionExpired, signIn, signInWithCode, signOut, retry }}>
       {children}
     </AuthContext.Provider>
   );
