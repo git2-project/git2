@@ -58,8 +58,8 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - config: `GIT_SVC_GRPC_ADDR` (default `localhost:9090`) and `GIT2_EXTERNAL_URL` (clone URLs; default `http://localhost:8000` outside prod, required in prod) for git2 core (#57)
 
 ### Changed
-- web: `@git2/ui` gets what Dash and Admin had each copied: `useApi`, `timeAgo` / `fullDate` / `fileSize`, `Loading` / `ErrorView` / `Await` (Dash's texts by default, Admin passes its own), and the page, form, field and danger-zone styles as `g2-page`, `g2-page-form`, `g2-field`, `g2-field-row`, `g2-form-actions`, `g2-hint`, `g2-danger-zone` and the like. Admin uses them and drops its copies; Dash moves over once its open pipeline and merge request branches merge (#75, part 1)
-- web: the Admin dev server listens on `127.0.0.1` and Dash's `/admin/` proxy targets it, so the proxy works where `localhost` resolves to `::1` only (#75)
+- web: `@git2/ui` gets what Dash and Admin had each copied: `useApi`, `timeAgo` / `fullDate` / `fileSize`, `Loading` / `ErrorView` / `Await` (Dash's texts by default, Admin passes its own), and the page, form, field and danger-zone styles as `g2-page`, `g2-page-form`, `g2-field`, `g2-field-row`, `g2-form-actions`, `g2-hint`, `g2-danger-zone` and the like. Admin uses them and drops its copies; Dash moves over once its open pipeline and merge request branches merge (#89)
+- web: the Admin dev server listens on `127.0.0.1` and Dash's `/admin/` proxy targets it, so the proxy works where `localhost` resolves to `::1` only (#89)
 - deps: git2-codeplane `v0.4.0` → `v0.5.0` in `go.mod`, for the merge request RPCs; nothing calls them yet (#78)
 - contracts: `git.v1` and `events.v1` references pinned to git2-codeplane `v0.5.0`; `events.v1` is unchanged, and the RPCs that were already there changed only in comments (page tokens are encoded, not encrypted) (#78)
 - deps: git2-codeplane `v0.1.0` → `v0.4.0` in `go.mod`, for the code-browsing RPCs; the gateway is unchanged (#57)
