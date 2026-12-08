@@ -213,7 +213,12 @@ export interface paths {
         head?: never;
         /**
          * Change a provider, or enable or disable it
-         * @description A new issuer is checked like on create. Disabling removes the
+         * @description A new issuer is checked like on create. The issuer and the client ID
+         *     cannot change while accounts are linked to the provider (409):
+         *     identities are keyed by (provider, `sub`), and `sub` is unique only
+         *     per issuer (and per client at providers with pairwise subjects), so
+         *     a change could let another person's `sub` match an old link. To move
+         *     to another issuer or client, add a new provider. Disabling removes the
          *     provider from the sign-in page and refuses its sign-ins; accounts
          *     created through it stay (UC-05 A2). The slug cannot change: it is
          *     part of the redirect URI registered at the provider.
@@ -957,6 +962,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description `issuer and client ID cannot change while accounts are linked to this provider`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };

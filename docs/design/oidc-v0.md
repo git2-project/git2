@@ -11,11 +11,12 @@ An admin adds a provider in the Admin plane: a short **slug** (used in URLs), a 
 - The 400 says which check failed in a fixed sentence ("the issuer did not answer", "the issuer in the discovery document does not match", …). It never repeats what the fetched host answered or the network error; those go to the server log for the admin.
 - The provider's answer shows the **redirect URI** to register at the provider: `GIT2_EXTERNAL_URL/api/auth/oidc/<slug>/callback`.
 - The client secret is **write-only**: it is never returned, only whether one is set.
+- **The issuer and the client ID cannot change while accounts are linked to the provider** (409). Identities are keyed by (provider, `sub`), and `sub` is unique only per issuer, and per client at providers with pairwise subjects. A changed issuer could let a different person's `sub` match an old link and sign in to that account. To move to another issuer or client, the admin adds a new provider. A provider without identities can still be corrected freely.
 - A provider can be **disabled** (UC-05 A2): it disappears from the sign-in page and its sign-ins are refused; accounts created through it stay.
 - Deleting a provider deletes its identity links, never the accounts.
 - **Every provider an admin adds must really verify email addresses.** git2 trusts its `email_verified` claim to create and link accounts (below). Some providers let users set any address, or make verification optional (GitLab, for example, per instance). Do not add one that does not verify.
 
-The client secret is stored encrypted with AES-256-GCM. The key comes from `GIT2_SECRET_KEY` (32 bytes, base64), never from the database, so a database dump or backup alone does not reveal it. Without the key git2 refuses to save a provider (503) and OIDC sign-in is off.
+The client secret is stored encrypted with AES-256-GCM. The key comes from `GIT2_SECRET_KEY` (32 bytes, base64), never from the database, so a database dump or backup alone does not reveal it. Without the key git2 refuses to save a provider (503) and OIDC sign-in is off. A sealed secret does not record which key sealed it, so to rotate the key: set the new `GIT2_SECRET_KEY`, restart, then enter every provider's client secret again.
 
 ## How a user signs in (FR-22)
 
@@ -37,8 +38,7 @@ browser            git2 (auth-svc)                     provider
    │◀── 303 /sign-in/callback?code=<handoff> (or /admin/sign-in/callback)
    │ POST /api/auth/oidc/exchange {code}  (cookie)
    │──────────────────────────▶│ handoff code used once, cookie must match
-   │◀── 200 {user, return_to}, tokens in X-Access-Token / X-Refresh-Token,
-   │    the binding cookie cleared
+   │◀── 200 {user, return_to}, tokens in X-Access-Token / X-Refresh-Token
 ```
 
 **The redirect URI** is always `GIT2_EXTERNAL_URL/api/auth/oidc/<slug>/callback`, on the authorize request and on the token exchange alike. It is never built from `Host`, `X-Forwarded-*` or any other request header. That keeps it identical to the registered one behind the TLS-terminating gateway, and lets no request choose it.
@@ -47,10 +47,15 @@ browser            git2 (auth-svc)                     provider
 
 **Bound to the browser (login CSRF).** State and the handoff code live in Redis, so on their own nothing would check that the browser coming back is the one that started. Someone could start a sign-in with their own provider account, stop before the callback, and send the callback link (or the `/sign-in/callback?code=…` link) to a victim. The victim would then work inside the sender's account. RFC 6749 §10.12 and RFC 9700 §4.7.1 require state to be bound to the user agent; PKCE does not do it here, because the verifier stays on the server. So:
 
-- `/start` sets the cookie `git2_oidc`: 32 random bytes, `HttpOnly; SameSite=Lax; Path=/api/auth/oidc; Max-Age=600`, and `Secure` when `GIT2_EXTERNAL_URL` is https (decided from that setting, never from `X-Forwarded-Proto`). If the browser already has a well-formed `git2_oidc` cookie, from a sign-in still running in another tab, `/start` reuses it, so both tabs finish.
+- `/start` sets the cookie `git2_oidc`: 32 random bytes, `HttpOnly; SameSite=Lax; Path=/api/auth/oidc; Max-Age=600`, and `Secure` when `GIT2_EXTERNAL_URL` is https (decided from that setting, never from `X-Forwarded-Proto`). If the browser already has a well-formed `git2_oidc` cookie, from a sign-in still running in another tab, `/start` reuses its value. It always sends `Set-Cookie`, so the 10 minutes start again with every sign-in.
 - Redis keeps only the cookie's SHA-256, with the state and then with the handoff code.
-- The callback refuses a state whose cookie hash does not match, with `sso_error=expired`. `/exchange` refuses a handoff code whose cookie hash does not match (401), and clears the cookie when it succeeds.
+- The callback refuses a state whose cookie hash does not match, with `sso_error=expired`. `/exchange` refuses a handoff code whose cookie hash does not match (401).
+- `/exchange` does not clear the cookie, so a sign-in in a second tab still finishes. The cookie is worthless on its own once its states and handoff codes are used, and it expires after 10 minutes.
 - `SameSite=Lax` still sends the cookie on the provider's top-level redirect back to the callback; the exchange is a same-origin request.
+
+**Talking to the provider.**
+- Every discovery document git2 reads, when saving and again at each start and callback, must give https URLs for the authorization, token and JWKS (`jwks_uri`) endpoints, under the same dev exception as the issuer. A document that changes after the provider was saved cannot move the code, the client secret or the signing keys to http.
+- The calls to the provider in one request (discovery, token, JWKS) share one deadline of 20 seconds, inside the gateway's 30 s limit. Past it, the user gets `provider_unavailable`, not a gateway error.
 
 **`return_to`** is kept with the state, and only a path on this instance is accepted (it starts with one `/`), so a sign-in link cannot send users to another site. It picks the plane: a path under `/admin/` comes back through `/admin/sign-in/callback`, anything else through Dash's `/sign-in/callback`. Without it the user lands on `/`. It never travels in the callback URL: the callback stores it with the handoff code, and `/exchange` returns it in its body. The web app therefore never navigates to a place it read from its own URL.
 
@@ -71,11 +76,12 @@ Password sign-in keeps working when a provider is down.
 An identity is the pair (provider, `sub` claim). In order:
 
 1. **Known identity** → its account.
-2. **Verified email that matches an account with the `user` role** (`email_verified` is true and the address equals the account's email) → that identity is linked to the account, and the user is signed in (FR-22).
+2. **Verified email that matches an account with the `user` role** (`email_verified` is true and the address, trimmed and lowercased as the users table stores it, equals the account's email) → that identity is linked to the account, and the user is signed in (FR-22).
 3. **Verified email, no account with it** → a new account is created with the `user` role and no password (it signs in only through the provider). FR-20 allows this as one of the ways an account comes to exist.
 4. **Otherwise refused, nothing is created or linked:**
    - **An admin account has that email** → `email_in_use`. In v0 an admin account is never linked automatically, so one provider that marks an address verified without checking cannot open an admin account. The admin keeps signing in with a password. An identity linked before the account became admin (rule 1) keeps working.
    - **An account has that email, but the provider does not say it is verified** → `email_in_use`. Linking on an unverified address would let anyone who can set that address at the provider take the account over.
+   - **The account is already linked to another identity at the same provider** (another `sub`) → `email_in_use`. One identity per user and provider.
    - **No account has that email, and it is not verified** → `email_unverified`. Creating it would let someone who sets another person's address at a lax provider own an account with that address. When the real owner later signs in through a provider that verifies it, rule 2 would link them into that account, which the first person can still enter.
 
 A disabled account is refused in every case (UC-06 E3), even after the provider accepted the user.
@@ -86,7 +92,7 @@ A disabled account is refused in every case (UC-06 E3), even after the provider 
 
 ## Storage
 
-Migration `007_auth_oidc.sql` (after ci-svc's `006`):
+Migration `008_auth_oidc.sql` (after ci-svc's `007`):
 
 - `auth_svc.oidc_providers`: id, slug (unique, same rule as team names), display name, issuer, client ID, encrypted client secret, enabled, timestamps.
 - `auth_svc.user_identities`: provider, subject, user, the email the provider gave, created and last sign-in time. Primary key (provider, subject); one identity per user and provider. Deleting a provider deletes its rows; a user with identities cannot be deleted (users are only disabled anyway).
@@ -100,7 +106,10 @@ The handler tests run a fake OIDC provider inside the test (`httptest`): discove
 - the whole flow and every error;
 - the linking rules, including the admin and unverified-email refusals;
 - a callback or exchange without the binding cookie, or with another browser's cookie;
-- an http issuer refused on an https instance.
+- an http issuer, or an http endpoint in a discovery document read at sign-in, refused on an https instance;
+- a provider that answers too slowly, ending in `provider_unavailable`;
+- a second tab finishing after the first;
+- changing the issuer or client ID of a provider with identities (409).
 
 An end-to-end test against Keycloak can join CI later (FR-21/FR-22 acceptance).
 

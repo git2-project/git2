@@ -230,7 +230,8 @@ paths:
         The binding cookie `git2_oidc` ties the sign-in to this browser
         (login CSRF, RFC 9700 §4.7.1): the callback and `/auth/oidc/exchange`
         refuse a browser without it. A well-formed cookie the browser already
-        has, from a sign-in still running in another tab, is reused.
+        has, from a sign-in still running in another tab, is reused, and
+        `Set-Cookie` is sent every time, so its 10 minutes start again.
       security: []
       parameters:
         - name: return_to
@@ -286,6 +287,12 @@ paths:
         to the plane's `/sign-in/callback?code=<handoff>`, or to its sign-in
         page with `?sso_error=<reason>`. `return_to` is not in the URL;
         `/auth/oidc/exchange` returns it.
+
+        Every discovery document read here must give https authorization,
+        token and JWKS (`jwks_uri`) endpoints (http only on an instance whose
+        `GIT2_EXTERNAL_URL` is http). The calls to the provider (discovery,
+        token, JWKS) share one deadline of 20 seconds, inside the gateway's
+        30 s limit; past it, the answer is `provider_unavailable`.
       security: []
       parameters:
         - { name: code, in: query, schema: { type: string } }
@@ -302,11 +309,13 @@ paths:
             one-time `code`, or to `/sign-in` (or `/admin/sign-in`) with
             `sso_error`:
             - `cancelled`: the user cancelled at the provider.
-            - `provider_unavailable`: the provider could not be reached.
+            - `provider_unavailable`: the provider could not be reached, or
+              did not answer within 20 seconds.
             - `account_disabled`: the account is disabled.
             - `email_in_use`: an account has the email, and it is not
-              linked: the provider did not verify the email, or the account
-              is an admin.
+              linked: the provider did not verify the email, the account is
+              an admin, or the account is already linked to another identity
+              at this provider.
             - `email_unverified`: no account has the email, and the provider
               did not verify it.
             - `expired`: the state is unknown, used or too old, or the
@@ -344,14 +353,12 @@ paths:
         '200':
           description: |
             Signed in: the tokens as for `/auth/login`, and `return_to`. The
-            binding cookie is cleared.
+            binding cookie is left in place, so a sign-in in another tab
+            still finishes; it expires on its own.
           headers:
             X-Access-Token: { $ref: '#/components/headers/X-Access-Token' }
             X-Refresh-Token: { $ref: '#/components/headers/X-Refresh-Token' }
             X-Access-Expires-In: { $ref: '#/components/headers/X-Access-Expires-In' }
-            Set-Cookie:
-              description: '`git2_oidc=; Path=/api/auth/oidc; Max-Age=0`, clearing the binding cookie.'
-              schema: { type: string }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/OidcExchangeResponse' }
