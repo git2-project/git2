@@ -55,9 +55,9 @@ type putGrantRequest struct {
 }
 
 // getAccess answers GET /repos/{owner}/{repo}/access: the owner, the
-// visibility, and the user and team grants, sorted by name. A grant whose
-// user or team auth-svc no longer knows matches nobody; it is left out and
-// deleted.
+// visibility, and the user and team grants, sorted by name. The route needs
+// maintain, like every change to them. A grant whose user or team auth-svc
+// no longer knows matches nobody; it is left out and deleted.
 func (h *Handler) getAccess(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	info := repoFrom(ctx)

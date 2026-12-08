@@ -112,7 +112,7 @@ func (h *Handler) Mount(r chi.Router) {
 			r.With(maintain).Patch("/", h.updateRepository)
 			r.With(maintain).Delete("/", h.deleteRepository)
 
-			r.With(read).Get("/access", h.getAccess)
+			r.With(maintain).Get("/access", h.getAccess)
 			r.With(maintain).Put("/access/users/{username}", h.putUserGrant)
 			r.With(maintain).Delete("/access/users/{username}", h.deleteUserGrant)
 			r.With(maintain).Put("/access/teams/{team_id}", h.putTeamGrant)
