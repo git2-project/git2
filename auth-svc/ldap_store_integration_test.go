@@ -147,7 +147,7 @@ func TestPostgresLDAP(t *testing.T) {
 	if _, _, err := store.PutTeamMember(ctx, manual.ID, ada.ID, RoleMember); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.SyncLDAPTeams(ctx, ada.ID, []string{devsDN, leadsDN}); err != nil {
+	if err := store.SyncLDAPTeams(ctx, ada.ID, []string{devsDN, leadsDN}, true); err != nil {
 		t.Fatal(err)
 	}
 	if r, from, ok := roleIn(devs, ada); !ok || r != RoleMember || !from {
@@ -155,6 +155,13 @@ func TestPostgresLDAP(t *testing.T) {
 	}
 	if r, _, _ := roleIn(leads, ada); r != RoleMaintainer {
 		t.Fatalf("leads: %s, want maintainer", r)
+	}
+	// A partial group list (only devs was read) removes and lowers nothing.
+	if err := store.SyncLDAPTeams(ctx, ada.ID, []string{devsDN}, false); err != nil {
+		t.Fatal(err)
+	}
+	if r, from, ok := roleIn(leads, ada); !ok || r != RoleMaintainer || !from {
+		t.Fatalf("leads after a partial list: %s %v %v, want maintainer from LDAP", r, from, ok)
 	}
 	// An admin changes the devs membership: it is the admin's from now on.
 	if _, _, err := store.PutTeamMember(ctx, devs.ID, ada.ID, RoleMaintainer); err != nil {
@@ -165,7 +172,7 @@ func TestPostgresLDAP(t *testing.T) {
 	}
 
 	// Ada leaves both groups.
-	if err := store.SyncLDAPTeams(ctx, ada.ID, nil); err != nil {
+	if err := store.SyncLDAPTeams(ctx, ada.ID, nil, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, ok := roleIn(leads, ada); ok {

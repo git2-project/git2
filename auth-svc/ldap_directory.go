@@ -29,6 +29,8 @@ type LDAPDirectory struct {
 	TLSConfig *tls.Config
 	// Timeout bounds each call; 0 means 10 seconds.
 	Timeout time.Duration
+	// MaxGroups bounds the groups read for one user; 0 means maxLDAPGroups.
+	MaxGroups int
 }
 
 var (
@@ -55,6 +57,10 @@ type DirectoryUser struct {
 	Username string // the username attribute, as the directory spells it
 	Email    string // as given; the caller normalizes it
 	Groups   []string
+	// GroupsComplete is false when the directory had more groups for the
+	// user than were read. Groups is then only part of them, and the team
+	// sync must not remove anything on its account.
+	GroupsComplete bool
 }
 
 func (d LDAPDirectory) On() bool { return d.Box != nil }
@@ -228,11 +234,18 @@ func (d LDAPDirectory) Authenticate(ctx context.Context, s LDAPSettings, usernam
 			return DirectoryUser{}, unavailable("service bind for groups", err)
 		}
 		gf := fmt.Sprintf("(&%s(%s=%s))", s.GroupFilter, s.GroupMemberAttribute, ldap.EscapeFilter(entry.DN))
+		limit := d.MaxGroups
+		if limit <= 0 {
+			limit = maxLDAPGroups
+		}
 		gres, err := conn.Search(ldap.NewSearchRequest(s.GroupBaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases,
-			maxLDAPGroups, d.timeLimit(ctx), false, gf, []string{"1.1"}, nil))
+			limit, d.timeLimit(ctx), false, gf, []string{"1.1"}, nil))
+		u.GroupsComplete = true
 		if ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) {
-			slog.Warn("ldap: user is in more groups than are read", "dn", entry.DN, "limit", maxLDAPGroups)
-			err = nil
+			// go-ldap returns the entries read so far with the error.
+			slog.Warn("ldap: user is in more groups than are read; team memberships are only added this time",
+				"dn", entry.DN, "limit", limit)
+			u.GroupsComplete, err = false, nil
 		}
 		if err != nil {
 			return DirectoryUser{}, unavailable("group search", err)

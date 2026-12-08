@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -131,7 +132,7 @@ func (s *memLDAP) CreateUserWithLDAPIdentity(ctx context.Context, u User, subjec
 
 func (s *memLDAP) TouchLDAPIdentity(context.Context, string, string) error { return nil }
 
-func (s *memLDAP) SyncLDAPTeams(_ context.Context, userID uuid.UUID, groupDNs []string) error {
+func (s *memLDAP) SyncLDAPTeams(_ context.Context, userID uuid.UUID, groupDNs []string, complete bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.syncFail != nil {
@@ -144,7 +145,7 @@ func (s *memLDAP) SyncLDAPTeams(_ context.Context, userID uuid.UUID, groupDNs []
 		}
 	}
 	for team, users := range s.members {
-		if m, ok := users[userID]; ok && m.fromLDAP {
+		if m, ok := users[userID]; ok && m.fromLDAP && complete {
 			if _, keep := wanted[team]; !keep {
 				delete(users, userID)
 			}
@@ -154,7 +155,7 @@ func (s *memLDAP) SyncLDAPTeams(_ context.Context, userID uuid.UUID, groupDNs []
 		if s.members[team] == nil {
 			s.members[team] = map[uuid.UUID]membership{}
 		}
-		if m, ok := s.members[team][userID]; !ok || m.fromLDAP {
+		if m, ok := s.members[team][userID]; !ok || (m.fromLDAP && complete) {
 			s.members[team][userID] = membership{role: role, fromLDAP: true}
 		}
 	}
@@ -185,6 +186,12 @@ type ldapHarness struct {
 
 func newLDAPHarness(t *testing.T, entries ...ldaptest.Entry) *ldapHarness {
 	t.Helper()
+	return newLDAPHarnessWith(t, nil, entries...)
+}
+
+// newLDAPHarnessWith lets a test change the LDAPDirectory the handler gets.
+func newLDAPHarnessWith(t *testing.T, tweak func(*LDAPDirectory), entries ...ldaptest.Entry) *ldapHarness {
+	t.Helper()
 	service := ldaptest.Entry{DN: ldapServiceDN, Password: ldapServicePW, Attrs: map[string][]string{"objectClass": {"applicationProcess"}}}
 	if entries == nil {
 		entries = []ldaptest.Entry{
@@ -196,6 +203,9 @@ func newLDAPHarness(t *testing.T, entries ...ldaptest.Entry) *ldapHarness {
 	}
 	dir := ldaptest.New(t, ldapServiceDN, append([]ldaptest.Entry{service}, entries...)...)
 	ldapDir := LDAPDirectory{Box: testBox(t)}
+	if tweak != nil {
+		tweak(&ldapDir)
+	}
 	sealed, err := ldapDir.SealBindPassword(ldapServicePW)
 	if err != nil {
 		t.Fatal(err)
@@ -473,6 +483,30 @@ func TestLDAPTeamsFollowTheDirectory(t *testing.T) {
 	h.ldapLogin("ada", "ada-pass")
 	if m := h.ldap.teamsOf(ada.ID)[h.leads]; m != (membership{role: RoleMaintainer, fromLDAP: true}) {
 		t.Fatalf("leads = %+v", m)
+	}
+}
+
+// Bilge's #65 review: when the directory has more groups for the user than
+// are read, the list is partial, so the sync adds and never removes or
+// lowers. Here only one group is read per search, and ada is in two.
+func TestLDAPTruncatedGroupsRemoveNothing(t *testing.T) {
+	h := newLDAPHarnessWith(t, func(d *LDAPDirectory) { d.MaxGroups = 1 })
+	if code, _ := h.ldapLogin("ada", "ada-pass"); code != http.StatusOK {
+		t.Fatal("sign-in failed")
+	}
+	ada := h.user("ada@example.com")
+	// As after an earlier, complete sync: devs member, leads maintainer.
+	h.ldap.mu.Lock()
+	h.ldap.members[h.devs] = map[uuid.UUID]membership{ada.ID: {role: RoleMember, fromLDAP: true}}
+	h.ldap.members[h.leads] = map[uuid.UUID]membership{ada.ID: {role: RoleMaintainer, fromLDAP: true}}
+	h.ldap.mu.Unlock()
+	before := h.ldap.teamsOf(ada.ID)
+
+	if code, _ := h.ldapLogin("ada", "ada-pass"); code != http.StatusOK {
+		t.Fatal("sign-in with a partial group list failed")
+	}
+	if after := h.ldap.teamsOf(ada.ID); !maps.Equal(after, before) {
+		t.Errorf("a partial group list changed memberships:\n before %+v\n after  %+v", before, after)
 	}
 }
 

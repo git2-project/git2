@@ -24,7 +24,10 @@ type LDAPSignInStore interface {
 	LinkLDAPIdentity(ctx context.Context, subject string, userID uuid.UUID, dn string) error
 	CreateUserWithLDAPIdentity(ctx context.Context, u User, subject, dn string) (User, error)
 	TouchLDAPIdentity(ctx context.Context, subject, dn string) error
-	SyncLDAPTeams(ctx context.Context, userID uuid.UUID, groupDNs []string) error
+	// SyncLDAPTeams makes the user's LDAP-made team memberships follow
+	// groupDNs. With complete false (the group list was cut short) it only
+	// adds memberships and leaves existing ones as they are.
+	SyncLDAPTeams(ctx context.Context, userID uuid.UUID, groupDNs []string, complete bool) error
 }
 
 type LDAPLoginRequest struct {
@@ -126,7 +129,7 @@ func (h *Handler) LDAPLogin(w http.ResponseWriter, r *http.Request) {
 	// Teams follow the directory at every sign-in (FR-24). Without groups
 	// configured there is nothing to follow, and admin-made teams stay.
 	if s.GroupBaseDN != "" {
-		if err := h.deps.LDAPStore.SyncLDAPTeams(r.Context(), u.ID, du.Groups); err != nil {
+		if err := h.deps.LDAPStore.SyncLDAPTeams(r.Context(), u.ID, du.Groups, du.GroupsComplete); err != nil {
 			slog.Error("ldap: sync teams", "err", err)
 			httpx.Error(w, http.StatusServiceUnavailable, "could not sign in, try again")
 			return

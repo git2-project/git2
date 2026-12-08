@@ -79,7 +79,9 @@ An admin maps a group DN to a team with a role (`POST /api/admin/ldap/group-mapp
 
 Group DNs are compared normalized: lowercase, no spaces between RDNs. So `CN=Devs, OU=Groups,DC=example,DC=org` in a mapping matches `cn=devs,ou=groups,dc=example,dc=org` from the directory.
 
-**Known limit of v0.** Changes reach git2 at the user's next sign-in, as FR-24 says, not before. A user removed from a group keeps the team until then, and also through sessions and PATs that already exist. Deleting a mapping likewise takes effect at each member's next sign-in. A periodic sync with the service account would close the gap; it is not planned for v0. To cut someone off at once, an admin disables the git2 account (FR-14), which ends every session and PAT.
+**Known limit of v0.** Changes reach git2 at the user's next sign-in, as FR-24 says, not before. A user removed from a group keeps the team until then, and also through sessions and PATs that already exist. Since teams grant repository access (repo-access v0), **they keep that team's repositories too**. Refresh sessions and PATs never go through the directory, so for someone who only uses a token, the next sign-in may never come. Deleting a mapping likewise takes effect at each member's next sign-in. **To cut someone off at once, an admin disables the git2 account** (FR-14), which ends every session and PAT. A periodic sync is tracked in #91 for M4.
+
+**A partial group list removes nothing.** At most 1000 groups are read for one user. When the directory has more, the list is partial, so the sync only adds memberships for this sign-in. It does not remove any or lower a role, because a group it did not read may still be the user's. The server log says so.
 
 ## Storage
 

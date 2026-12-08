@@ -352,9 +352,26 @@ func (s *PostgresStore) TouchLDAPIdentity(ctx context.Context, subject, dn strin
 //     any of the user's groups maps to the team as maintainer);
 //   - a from_ldap membership no group maps to any more: removed;
 //   - a membership an admin made is never changed or removed.
-func (s *PostgresStore) SyncLDAPTeams(ctx context.Context, userID uuid.UUID, groupDNs []string) error {
+func (s *PostgresStore) SyncLDAPTeams(ctx context.Context, userID uuid.UUID, groupDNs []string, complete bool) error {
 	if groupDNs == nil {
 		groupDNs = []string{}
+	}
+	if !complete {
+		// Part of the groups only: a team missing from them may still be
+		// the user's, and a maintainer mapping may be among the unread
+		// groups. So add what is new and change nothing else.
+		_, err := s.db.Exec(ctx, `
+			INSERT INTO auth_svc.team_members (team_id, user_id, role, from_ldap)
+			SELECT team_id, $1,
+				CASE WHEN bool_or(role = 'maintainer') THEN 'maintainer' ELSE 'member' END, TRUE
+			FROM auth_svc.ldap_group_mappings
+			WHERE group_dn = ANY($2::text[])
+			GROUP BY team_id
+			ON CONFLICT (team_id, user_id) DO NOTHING`, userID, groupDNs)
+		if err != nil {
+			return fmt.Errorf("sync ldap teams (partial): %w", err)
+		}
+		return nil
 	}
 	_, err := s.db.Exec(ctx, `
 		WITH wanted AS (
