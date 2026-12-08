@@ -76,8 +76,9 @@ export interface paths {
         };
         /**
          * Who can use a repository
-         * @description Needs `read`. The owner (always `maintain`), the visibility, and the grants to users
-         *     and teams, each sorted by name. Not paged. Grants to a user or team that no longer
+         * @description Needs `maintain`, like the changes below: who can use a repository is for the people
+         *     who manage it, not for everyone who can read it. The owner (always `maintain`), the
+         *     visibility, and the grants to users and teams, each sorted by name. Not paged. Grants to a user or team that no longer
          *     exists are left out. A user's effective level is the highest of their own grant,
          *     their teams' grants and the visibility.
          */
@@ -1474,6 +1475,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             503: components["responses"]["Unavailable"];
         };

@@ -221,6 +221,11 @@ func (s *PostgresStore) PutRepository(ctx context.Context, row RepoRow) error {
 
 // ensureRow writes the repository's row unless it exists, first dropping a
 // stale row with the same owner and name (and, by cascade, its grants).
+//
+// A PATCH or grant racing with DELETE of the same repository can write the
+// row back after DELETE dropped it. That row is harmless: repository ids are
+// never reused, listReadable skips rows git-svc does not know, and a new
+// repository with the same name replaces it here.
 func ensureRow(ctx context.Context, tx pgx.Tx, row RepoRow) error {
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM dash_api.repositories

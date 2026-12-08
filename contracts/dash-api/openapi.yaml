@@ -232,8 +232,9 @@ paths:
       operationId: getRepositoryAccess
       summary: Who can use a repository
       description: |
-        Needs `read`. The owner (always `maintain`), the visibility, and the grants to users
-        and teams, each sorted by name. Not paged. Grants to a user or team that no longer
+        Needs `maintain`, like the changes below: who can use a repository is for the people
+        who manage it, not for everyone who can read it. The owner (always `maintain`), the
+        visibility, and the grants to users and teams, each sorted by name. Not paged. Grants to a user or team that no longer
         exists are left out. A user's effective level is the highest of their own grant,
         their teams' grants and the visibility.
       responses:
@@ -252,6 +253,7 @@ paths:
                   - team: { id: 3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f, name: platform }
                     level: read
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { $ref: "#/components/responses/Unavailable" }
 

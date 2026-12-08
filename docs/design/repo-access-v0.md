@@ -168,7 +168,7 @@ Additions, so Dash can show the right buttons and manage access without a trip t
 - `Repository.permission`: the caller's level. Dash hides what the caller cannot do instead of showing buttons that fail with 403.
 - `CreateRepositoryRequest.visibility`, defaulting to `private`.
 - `PATCH /repos/{owner}/{repo}`: visibility (`maintain`). Description and default branch join it once git.v1 has an `UpdateRepository`; they are git-svc's.
-- `GET /repos/{owner}/{repo}/access`: the owner, user grants and team grants (`read`).
+- `GET /repos/{owner}/{repo}/access`: the owner, user grants and team grants (`maintain`). The list says who can use the repository and at what level, which is for the people who manage it: on an `internal` repository, `read` would show it to every signed-in user. GitHub also limits its collaborator list to people with push or admin access. With `maintain` the list is also closed to personal access tokens (scope cap, decision 3).
 - `PUT` / `DELETE /repos/{owner}/{repo}/access/users/{username}` and `…/access/teams/{team_id}` with `{level}` (`maintain`). Teams go by ID: their names change (`PATCH /admin/teams/{id}`), and auth-svc has no lookup by name. The owner cannot be given a grant, and the owner's `maintain` cannot be removed. A `PATCH` or grant on a repository without a row writes the row first, private.
 
 In Dash these become a **Settings → Access** page on the repository: one list of people and teams with a level dropdown, and a visibility switch.
