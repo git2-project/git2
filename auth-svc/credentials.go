@@ -52,7 +52,14 @@ func (c *Credentials) Check(ctx context.Context, username, plain string) (User, 
 	}
 	// The password is checked before the account state, as in Login, so a
 	// wrong password never learns that an account is disabled.
-	if !password.Verify(u.PasswordHash, plain) || !u.IsActive {
+	// An account made by OIDC sign-in has no password. It is checked against
+	// the dummy hash, as in Login, so it costs the same time as a wrong
+	// password and does not reveal that the username exists.
+	hash := u.PasswordHash
+	if hash == "" {
+		hash = c.dummyHash
+	}
+	if !password.Verify(hash, plain) || u.PasswordHash == "" || !u.IsActive {
 		return User{}, ErrBadCredentials
 	}
 	return u, nil
