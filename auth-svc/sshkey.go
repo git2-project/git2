@@ -94,6 +94,9 @@ func parseSSHKey(in string) (parsedSSHKey, error) {
 		return parsedSSHKey{}, errors.New("paste the key alone, without authorized_keys options")
 	}
 	typ := pub.Type()
+	if _, isCert := pub.(*ssh.Certificate); isCert {
+		return parsedSSHKey{}, errors.New("SSH certificates are not accepted: paste the plain public key")
+	}
 	if !sshKeyTypes[typ] {
 		return parsedSSHKey{}, fmt.Errorf("key type %s is not accepted: use ed25519, ecdsa or rsa (at least %d bits)", typ, minRSAKeyBits)
 	}
@@ -116,16 +119,22 @@ func parseSSHKey(in string) (parsedSSHKey, error) {
 }
 
 // sshKeyTitle is the title given, else the key's comment, else its type.
+// Only a title the user typed is refused for control characters; a comment
+// that has them (a tab, say) is replaced by the type, since the user never
+// typed it as a title (#64 review).
 func sshKeyTitle(given string, k parsedSSHKey) (string, error) {
+	control := func(s string) bool {
+		return strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
+	}
 	t := strings.TrimSpace(given)
-	if t == "" {
+	if t != "" && control(t) {
+		return "", errors.New("title must not contain control characters")
+	}
+	if t == "" && !control(k.comment) {
 		t = k.comment
 	}
 	if t == "" {
 		t = k.keyType + " key"
-	}
-	if strings.ContainsFunc(t, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-		return "", errors.New("title must not contain control characters")
 	}
 	if r := []rune(t); len(r) > maxSSHTitleLen {
 		if strings.TrimSpace(given) != "" {

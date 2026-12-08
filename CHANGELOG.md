@@ -61,7 +61,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - auth-svc: `RequireAuth(…, AcceptPATs(store))` lets PATs through within their scopes (a `read` token may only `GET` and `HEAD`, else 403) and `TokenScopes(ctx)` tells a service which scopes the caller has. Without `AcceptPATs` a PAT answers 403, not 401; the admin plane and the token routes take sessions only. `GET /api/auth/me` and dash-api take PATs
 - docs: personal access tokens v0 design in `docs/design/pat-v0.md`
 - contracts: personal access tokens in the auth-svc OpenAPI (`/auth/tokens`, the `pat` security scheme)
-- auth-svc: SSH keys (WBS-3.2, FR-19): `GET`/`POST /api/auth/ssh-keys` and `DELETE /api/auth/ssh-keys/{key_id}`, with a session only. One OpenSSH public key per request (ed25519, ecdsa, security keys, RSA of at least 2048 bits); DSA keys, certificates, `authorized_keys` options and pasted private keys are refused with the reason. The SHA256 fingerprint is unique across the instance (409), ready for Git over SSH (WBS-5.3)
+- auth-svc: SSH keys (WBS-3.2, FR-19): `GET`/`POST /api/auth/ssh-keys` and `DELETE /api/auth/ssh-keys/{key_id}`, with a session only. One OpenSSH public key per request (ed25519, ecdsa, security keys, RSA of at least 2048 bits); DSA keys, certificates, `authorized_keys` options and pasted private keys are refused with the reason. Without a title, the key's comment is used, or `<type> key` when the comment is empty or has control characters. The SHA256 fingerprint is unique across the instance (409), ready for Git over SSH (WBS-5.3)
 - docs: SSH keys v0 design in `docs/design/ssh-keys-v0.md`; contracts: SSH keys in the auth-svc OpenAPI
 
 ### Changed
