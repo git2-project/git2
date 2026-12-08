@@ -7,6 +7,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 ## [Unreleased]
 
 ### Added
+- docs: the Dash lane's section of the Software Design Report (WBS-18.6) in `docs/reports/software-design-dash.md`: components and why dash-api decides repository access, the `dash_api` schema with merge requests, the REST groups and the gRPC calls behind them, a repository request, merging a merge request and following a live log, failures and quality attributes
 - web: Admin users screens (WBS-3.1): a section menu, the user list (search by username or email, role and status filters, paging), a new-user form, and a user page to change email and role, see teams, and disable or enable the account with a confirmation. Accounts without the admin role see an explanation instead of the pages
 - web: admin-api client in `@git2/api` (`listUsers`, `getUser`, `createUser`, `updateUser`) with types generated from `contracts/admin-api/openapi.yaml`; `User` carries the instance `role`
 - cli: terminal UI Changes screen, opened by `git2` inside a clone: changed files, colored diff, stage and unstage (`space`, `a`), commit with a summary (`c`, `ctrl+s`), one top bar, a heavy border on the focused pane, a message line with the result of each action, `?` for Textual's help panel, `j`/`k`, `a` that unstages all when everything is staged, tinted diff lines, a refusal in our words when nothing is staged, Git's own error text on failure, renames shown and unstaged as one change (`old → new`); Git runs behind the `LocalRepo` port (`git2cli/ports.py`, shared with gitops) in thread workers, never reading the terminal's stdin (WBS-14.2, #46)
@@ -39,6 +40,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - contracts: `git.v1` reference pinned to git2-codeplane `v0.2.0`: `RefService` and `CommitService` for dash-api's code-browsing endpoints, push events over smart HTTP (#15)
 - contracts: `events.v1` reference pinned to git2-codeplane `v0.3.0` (`contracts/events/`): `EventSink.Deliver`, through which a relay pushes its outbox events to the subscribed services; git-svc's relay is the first (#38)
 - contracts: `git.v1` at git2-codeplane `v0.4.0`: `CommitService.GetArchive`, a commit's files as a tar archive for CI jobs, and `BundleService` (`ListAllRepositories`, `CreateBundle`, `RestoreBundle`), whole repositories as Git bundles for backup-svc and `git2ctl restore` (#52)
+- contracts: `git.v1` at git2-codeplane `v0.5.0`: `DiffService.CompareRefs`, the commits and changes a merge request would bring, and `OperationService` (`CheckMerge`, `MergeBranches`), checking and doing a merge commit, squash or fast-forward, for dash-api's merge request endpoints; a merge writes `RepositoryPushed` like a push (git2-codeplane ADR 0017, #78)
 - docs: Dash requirements in the Requirements Specification: code browser, repository list and empty repositories (FR-30, FR-31, FR-97, FR-98), merge requests, issues and pipelines (#16)
 - docs: Platform and Backup requirements in the Requirements Specification: gateway header trust, Git route and client IP (FR-02, FR-03, FR-05, FR-99), container hardening (NFR-35), backup settings from `git2.yaml`, retention and snapshot deletion (FR-65, FR-76, FR-100) (#23)
 - docs: identity v0 design (roles, teams, first-admin setup) in `docs/design/identity-v0.md`
@@ -57,6 +59,8 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - config: `GIT_SVC_GRPC_ADDR` (default `localhost:9090`) and `GIT2_EXTERNAL_URL` (clone URLs; default `http://localhost:8000` outside prod, required in prod) for git2 core (#57)
 
 ### Changed
+- deps: git2-codeplane `v0.4.0` → `v0.5.0` in `go.mod`, for the merge request RPCs; nothing calls them yet (#78)
+- contracts: `git.v1` and `events.v1` references pinned to git2-codeplane `v0.5.0`; `events.v1` is unchanged, and the RPCs that were already there changed only in comments (page tokens are encoded, not encrypted) (#78)
 - deps: git2-codeplane `v0.1.0` → `v0.4.0` in `go.mod`, for the code-browsing RPCs; the gateway is unchanged (#57)
 - contracts: `git.v1` and `events.v1` references pinned to git2-codeplane `v0.4.0`; `events.v1` is unchanged (#52)
 - contracts: `git.v1` reference pinned to git2-codeplane `v0.3.0`; git-svc's events are now delivered over `events.v1.EventSink` (#38)
@@ -81,3 +85,4 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - `004_auth_roles_teams.sql`: `auth_svc.roles` (fixed list: admin, user, maintainer, member), `users.role` (default `user`), `auth_svc.teams`, `auth_svc.team_members`
 - `005_auth_setup_token.sql`: `auth_svc.setup_token`, the hash of the one-time first-admin setup token
 - `006_ci_inbox_and_attempts.sql`: job attempts in `ci_svc.jobs` (`attempt`, `retry_of`, `idempotency_key`, `triggered_by`) for ci-svc's `RetryJob`, and `ci_svc.inbox` for events delivered to ci-svc's `EventSink` (git2-runner #16, ADR 0010) (#34)
+- `007_ci_runner_health.sql`: `ci_svc.runners.health` and `ci_svc.jobs.container_stats` (with their times), the latest runner health report and job-container sample for monitoring in the console (git2-runner #51)
