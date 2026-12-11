@@ -7,6 +7,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 ## [Unreleased]
 
 ### Added
+- docs: the Software Design Specification draft in `docs/DesignSpec.md` (WBS-18.6, #79): the combined document's skeleton, with the other lanes' sections marked Draft, and the Pipelines (CI) section written: the system map (`docs/images/design-ci-system-map.svg`), components, ports and where they run, decisions, the `ci_svc` schema and bucket objects, `ci.v1` with health and metrics, a push from start to result, job states, artifacts, failure and restore, deployment, quality attributes, and traceability from each FR and NFR to its design and its Test Specification case
 - docs: the Dash lane's section of the Software Design Report (WBS-18.6) in `docs/reports/software-design-dash.md`: components and why dash-api decides repository access, the `dash_api` schema with merge requests, the REST groups and the gRPC calls behind them, a repository request, merging a merge request and following a live log, failures and quality attributes
 - web: Admin users screens (WBS-3.1): a section menu, the user list (search by username or email, role and status filters, paging), a new-user form, and a user page to change email and role, see teams, and disable or enable the account with a confirmation. Accounts without the admin role see an explanation instead of the pages
 - web: admin-api client in `@git2/api` (`listUsers`, `getUser`, `createUser`, `updateUser`) with types generated from `contracts/admin-api/openapi.yaml`; `User` carries the instance `role`
