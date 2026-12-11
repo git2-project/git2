@@ -5,6 +5,7 @@ import { AdminLayout } from "./AdminLayout";
 import { adminIntro } from "./intro";
 import { AuditLogPage } from "./pages/AuditLogPage";
 import { NewUserPage } from "./pages/NewUserPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { UserPage } from "./pages/UserPage";
 import { UsersPage } from "./pages/UsersPage";
 
@@ -24,6 +25,7 @@ export function App() {
             <Route path="users/new" element={<NewUserPage />} />
             <Route path="users/:id" element={<UserPage />} />
             <Route path="audit-log" element={<AuditLogPage />} />
+            <Route path="settings" element={<SettingsPage />} />
           </Route>
         </Route>
       </Route>

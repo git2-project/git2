@@ -412,3 +412,8 @@ h1 .admin-status {
 .admin-filters .admin-date input {
   width: auto;
 }
+
+/* Settings (WBS-11.1) */
+.admin-settings-elsewhere li + li {
+  margin-top: 6px;
+}

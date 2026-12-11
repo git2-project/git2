@@ -14,6 +14,7 @@ export const actionGroups: { value: string; label: string }[] = [
   { value: "user.", label: "Users" },
   { value: "team.", label: "Teams" },
   { value: "oidc_provider.", label: "Sign-in providers" },
+  { value: "settings.", label: "Settings" },
   { value: "setup.", label: "Setup" },
 ];
 
@@ -31,6 +32,7 @@ const actionLabels: Record<string, string> = {
   "oidc_provider.create": "Added sign-in provider",
   "oidc_provider.update": "Changed sign-in provider",
   "oidc_provider.delete": "Deleted sign-in provider",
+  "settings.instance_update": "Changed instance settings",
 };
 
 // actionLabel reads an action for people; one this page does not know yet
@@ -265,6 +267,8 @@ function objectTypeLabel(t: string): string {
       return "sign-in provider";
     case "user":
       return "user";
+    case "settings":
+      return "settings";
     default:
       return t;
   }

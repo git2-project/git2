@@ -121,3 +121,18 @@ export async function listAuditLog(opts: ListAuditLogOptions = {}): Promise<Audi
   const res = await request(path, { auth: true, signal: opts.signal });
   return (await res.json()) as AuditPage;
 }
+
+export type InstanceSettingsView = Schemas["InstanceSettingsView"];
+export type UpdateInstanceSettingsRequest = Schemas["UpdateInstanceSettingsRequest"];
+
+// getSettings reads the instance settings (FR-65), with GIT2_EXTERNAL_URL
+// read-only.
+export async function getSettings(signal?: AbortSignal): Promise<InstanceSettingsView> {
+  const res = await request(url("/settings"), { auth: true, signal });
+  return (await res.json()) as InstanceSettingsView;
+}
+
+// updateInstanceSettings changes the instance section; admin-api audits it.
+export function updateInstanceSettings(body: UpdateInstanceSettingsRequest): Promise<InstanceSettingsView> {
+  return send(url("/settings/instance"), "PATCH", body);
+}
