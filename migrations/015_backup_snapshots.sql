@@ -13,12 +13,18 @@ CREATE SCHEMA IF NOT EXISTS backup_svc;
 --   requested_by_user_id: the admin who asked (auth-svc ID); NULL for a
 --                         scheduled snapshot. No foreign keys across schemas.
 --   dir_name:             the snapshot's directory under backups/ in the
---                         bucket (snapshot-format.md), set when it starts;
---                         DeleteSnapshot and retention delete it
---   recipient:            age public key the archive is encrypted to; not
---                         a secret
---   failure_reason:       set only when failed; never credentials, bucket
---                         URLs or file paths
+--                         bucket, "<UTC time>_<id>" (snapshot-format.md),
+--                         set when it starts; DeleteSnapshot and retention
+--                         delete it, so it can only name this row's own
+--                         directory
+--   recipient:            age public key ("age1...") the archive is
+--                         encrypted to; not a secret, and never a private key
+--   failure_reason:       a code, set exactly when the snapshot failed;
+--                         backup-svc turns it into the sentence admins read.
+--                         A code and not the error text, so pg_dump output,
+--                         bucket URLs, file paths and SQL never reach the
+--                         Console, the events or later dumps (as
+--                         ci_svc.jobs.failure_reason)
 CREATE TABLE IF NOT EXISTS backup_svc.snapshots (
     id                   UUID        PRIMARY KEY,
     state                TEXT        NOT NULL,
@@ -44,7 +50,19 @@ CREATE TABLE IF NOT EXISTS backup_svc.snapshots (
         (trigger <> 'manual' OR requested_by_user_id IS NOT NULL)
         AND (trigger <> 'scheduled' OR (requested_by_user_id IS NULL AND request_id IS NULL))
     ),
-    CONSTRAINT snapshots_counts_check CHECK (size_bytes >= 0 AND repository_count >= 0)
+    CONSTRAINT snapshots_counts_check CHECK (size_bytes >= 0 AND repository_count >= 0),
+    -- The regex matches only the 16-character UTC time, e.g. 20261211T020000Z.
+    CONSTRAINT snapshots_dir_name_check CHECK (
+        dir_name = ''
+        OR (substr(dir_name, 1, 16) ~ '^[0-9]{8}T[0-9]{6}Z$'
+            AND substr(dir_name, 17) = '_' || id::text)
+    ),
+    CONSTRAINT snapshots_recipient_check CHECK (recipient = '' OR recipient LIKE 'age1%'),
+    CONSTRAINT snapshots_failure_reason_check CHECK (failure_reason IN
+        ('', 'database_failure', 'repository_failure', 'archive_failure',
+         'bucket_failure', 'timeout', 'interrupted', 'system_failure')),
+    CONSTRAINT snapshots_failed_has_reason_check
+        CHECK ((state = 'failed') = (failure_reason <> ''))
 );
 
 -- CreateSnapshot looks a retry up by its key.
