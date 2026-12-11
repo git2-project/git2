@@ -91,4 +91,4 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - `006_ci_inbox_and_attempts.sql`: job attempts in `ci_svc.jobs` (`attempt`, `retry_of`, `idempotency_key`, `triggered_by`) for ci-svc's `RetryJob`, and `ci_svc.inbox` for events delivered to ci-svc's `EventSink` (git2-runner #16, ADR 0010) (#34)
 - `007_ci_runner_health.sql`: `ci_svc.runners.health` and `ci_svc.jobs.container_stats` (with their times), the latest runner health report and job-container sample for monitoring in the console (git2-runner #51)
 - `008_auth_oidc.sql`: `auth_svc.oidc_providers` (client secret sealed with `GIT2_SECRET_KEY`) and `auth_svc.user_identities` (provider subject → user)
-- `017_git_protected_branches.sql`: `git_svc.protected_branches`, one rule per protected branch (push access, merge access, required approvals) for git-svc's `BranchProtectionService` and its pre-receive hook (git2-codeplane#25, ADR 0018)
+- `017_git_protected_branches.sql`: `git_svc.protected_branches`, one rule per protected branch (push access, merge access, required approvals) for git-svc's `BranchProtectionService` and its pre-receive hook (git2-codeplane#25, ADR 0018, #106)
