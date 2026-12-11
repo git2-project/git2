@@ -874,27 +874,42 @@ func TestLDAPDirectoryTLS(t *testing.T) {
 }
 
 // Plain ldap:// sends every password in clear, so it needs start_tls,
-// except on localhost (#65 review).
-func TestCheckLDAPSettingsRefusesPlaintext(t *testing.T) {
-	base := LDAPSettings{BindDN: "cn=git2,dc=example,dc=org", UserBaseDN: "ou=people,dc=example,dc=org"}
-	for url, ok := range map[string]bool{
+// except on localhost, or outside prod (#65 review). It is checked before
+// saving and again on every connection.
+func TestLDAPCheckTransport(t *testing.T) {
+	prod, dev := LDAPDirectory{}, LDAPDirectory{AllowPlaintext: true}
+	for url, okInProd := range map[string]bool{
 		"ldap://ldap.example.org":  false,
+		"ldap://ldap:389":          false,
 		"ldaps://ldap.example.org": true,
 		"ldap://localhost:389":     true,
 		"ldap://127.0.0.1:3389":    true,
 		"ldap://[::1]:389":         true,
 	} {
-		s := base
-		s.URL = url
-		s.ApplyDefaults()
-		if err := CheckLDAPSettings(s); (err == nil) != ok {
-			t.Errorf("%s: err %v, want ok %v", url, err, ok)
+		s := LDAPSettings{URL: url}
+		if err := prod.CheckTransport(s); (err == nil) != okInProd {
+			t.Errorf("prod, %s: err %v, want ok %v", url, err, okInProd)
+		}
+		if err := dev.CheckTransport(s); err != nil {
+			t.Errorf("dev, %s: %v", url, err)
 		}
 	}
-	s := base
-	s.URL, s.StartTLS = "ldap://ldap.example.org", true
-	s.ApplyDefaults()
-	if err := CheckLDAPSettings(s); err != nil {
+	if err := prod.CheckTransport(LDAPSettings{URL: "ldap://ldap.example.org", StartTLS: true}); err != nil {
 		t.Errorf("ldap:// with start_tls: %v", err)
+	}
+
+	// Settings saved in dev do not send passwords in clear in prod: the
+	// connection refuses before dialling.
+	d := LDAPDirectory{Box: testBox(t)}
+	sealed, err := d.SealBindPassword(ldapServicePW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := LDAPSettings{URL: "ldap://ldap.invalid:389", BindDN: ldapServiceDN, SealedBindPassword: sealed, UserBaseDN: ldapPeople}
+	s.ApplyDefaults()
+	_, err = d.Authenticate(context.Background(), s, "ada", "ada-pass")
+	var inErr *InputError
+	if !errors.Is(err, ErrLDAPUnavailable) || !errors.As(err, &inErr) || !strings.Contains(err.Error(), "travel in clear") {
+		t.Errorf("plain ldap:// in prod at sign-in: %v, want unavailable for the transport rule", err)
 	}
 }

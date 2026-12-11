@@ -245,13 +245,14 @@ func TestPutLDAPSettingsValidates(t *testing.T) {
 	h := newHarness(t)
 	dir := testDirectory(t)
 	for name, edit := range map[string]func(map[string]any){
-		"http url":         func(b map[string]any) { b["url"] = "https://ldap.example.org" },
-		"no bind dn":       func(b map[string]any) { delete(b, "bind_dn") },
-		"bad filter":       func(b map[string]any) { b["user_filter"] = "(uid=" },
-		"bad attribute":    func(b map[string]any) { b["username_attribute"] = "uid=*" },
-		"empty password":   func(b map[string]any) { b["bind_password"] = "" },
-		"starttls + ldaps": func(b map[string]any) { b["url"] = "ldaps://ldap.example.org"; b["start_tls"] = true },
-		"unknown field":    func(b map[string]any) { b["bind_pw"] = "x" },
+		"http url":              func(b map[string]any) { b["url"] = "https://ldap.example.org" },
+		"no bind dn":            func(b map[string]any) { delete(b, "bind_dn") },
+		"bad filter":            func(b map[string]any) { b["user_filter"] = "(uid=" },
+		"bad attribute":         func(b map[string]any) { b["username_attribute"] = "uid=*" },
+		"empty password":        func(b map[string]any) { b["bind_password"] = "" },
+		"starttls + ldaps":      func(b map[string]any) { b["url"] = "ldaps://ldap.example.org"; b["start_tls"] = true },
+		"plain ldap:// in prod": func(b map[string]any) { b["url"] = "ldap://ldap.example.org" },
+		"unknown field":         func(b map[string]any) { b["bind_pw"] = "x" },
 	} {
 		b := ldapBody(dir.URL)
 		edit(b)

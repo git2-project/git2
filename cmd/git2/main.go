@@ -105,7 +105,9 @@ func run(ctx context.Context, cfg *config.Config) error {
 		slog.Info("OIDC single sign-on is off: set GIT2_SECRET_KEY to turn it on")
 	}
 	// LDAP uses the same key, for the service account's password.
-	ldapDir := authsvc.LDAPDirectory{Box: oidcSettings.Box}
+	// Plain ldap:// to another host only outside prod: a dev directory in
+	// another container (docs/design/ldap-v0.md).
+	ldapDir := authsvc.LDAPDirectory{Box: oidcSettings.Box, AllowPlaintext: cfg.Environment != "prod"}
 	if !ldapDir.On() {
 		slog.Info("LDAP sign-in is off: set GIT2_SECRET_KEY to turn it on")
 	}

@@ -8,7 +8,7 @@ One directory per instance. UC-05 speaks of "the LDAP directory", and a second o
 
 | Field | Default | |
 |---|---|---|
-| `url` | | `ldaps://host[:port]`, or `ldap://host[:port]` with `start_tls` (plain `ldap://` only on localhost) |
+| `url` | | `ldaps://host[:port]`, or `ldap://host[:port]` with `start_tls` (plain `ldap://` only on localhost, or outside prod) |
 | `start_tls` | `false` | StartTLS on an `ldap://` URL |
 | `bind_dn`, `bind_password` | | the service account that searches the directory |
 | `user_base_dn` | | where users are searched |
@@ -23,7 +23,7 @@ One directory per instance. UC-05 speaks of "the LDAP directory", and a second o
 
 The defaults fit OpenLDAP. For Active Directory: `username_attribute` = `sAMAccountName`, `id_attribute` = `objectGUID`, `user_filter` = `(&(objectClass=user)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))` to leave out disabled accounts.
 
-- **TLS is required.** Every sign-in sends the user's password to the directory, so `ldap://` needs `start_tls` unless the host is localhost or a loopback address (a local directory, or a TLS proxy on the same machine). Certificates are verified against the system roots.
+- **TLS is required.** Every sign-in sends the user's password to the directory, so `ldap://` needs `start_tls` unless the host is localhost or a loopback address (a local directory, or a TLS proxy on the same machine). Outside prod (`ENVIRONMENT` is not `prod`), plain `ldap://` is allowed to any host, for a dev directory in another container ([`helpers/dev/ldap`](../../helpers/dev/ldap/README.md)). The rule is checked before saving and again on every connection, so settings saved in dev do not send passwords in clear once the instance runs in prod. Certificates are verified against the system roots.
 - **Checked before saving (UC-05 step 4, E2).** git2 connects, binds as `bind_dn`, and runs a sample search in `user_base_dn` and, if set, `group_base_dn`. If any step fails, nothing is saved, and the 400 says which step failed and the directory's reason ("LDAP check failed: bind as cn=git2,…: Invalid Credentials"). Saving with `enabled: false` runs no check, so LDAP can be turned off while the directory is down.
 - **The bind password is write-only, and stays with its connection.** It is stored encrypted with `GIT2_SECRET_KEY`, like OIDC client secrets, and never returned: the API says only whether one is set. A `PUT` without `bind_password` keeps the stored one only while `url`, `start_tls` and `bind_dn` are unchanged. Otherwise the answer is 400 `bind_password is required when url, start_tls or bind_dn change`, before anything is dialled. So no request can send the stored password to another server, not even in two steps through a disabled save.
 - **`id_attribute` cannot change while accounts are linked** (409): every link is keyed by the old attribute's values, so with another one each linked user would be refused. To change it, delete the settings and save them again.
@@ -99,7 +99,7 @@ Migration `011_auth_ldap.sql`:
 
 ## Tests
 
-`internal/ldaptest` is a small LDAP server for tests. It speaks LDAPv3 over a real socket, so the tests run the real go-ldap client: bind, search, filters (substrings included), size limits and errors, over plain TCP, ldaps:// and StartTLS. Like a real directory, it accepts an empty-password bind as anonymous, lets only the service account search, and can refuse a bind with any result code. The tests in `auth-svc/ldap_test.go` and `admin-api/ldap_test.go` cover sign-in, linking, team sync, every error, filter injection (the username, and the entry DN in the group filter), certificate checks, the limits, and the settings check, including where the stored bind password may go. `auth-svc/ldap_store_integration_test.go` runs the SQL against Postgres in CI. An end-to-end test against OpenLDAP (R-02) can join CI with the dev Compose directory.
+`internal/ldaptest` is a small LDAP server for tests. It speaks LDAPv3 over a real socket, so the tests run the real go-ldap client: bind, search, filters (substrings included), size limits and errors, over plain TCP, ldaps:// and StartTLS. Like a real directory, it accepts an empty-password bind as anonymous, lets only the service account search, and can refuse a bind with any result code. The tests in `auth-svc/ldap_test.go` and `admin-api/ldap_test.go` cover sign-in, linking, team sync, every error, filter injection (the username, and the entry DN in the group filter), certificate checks, the limits, and the settings check, including where the stored bind password may go. `auth-svc/ldap_store_integration_test.go` runs the SQL against Postgres in CI. An end-to-end test against OpenLDAP (R-02) can join CI with the dev Compose directory, seeded from [`helpers/dev/ldap/seed.ldif`](../../helpers/dev/ldap/README.md). `auth-svc/ldap_seed_test.go` loads that seed into `ldaptest` and checks the README's table, so the seed and the code stay in step.
 
 ## Open for the web side
 

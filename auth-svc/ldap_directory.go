@@ -31,6 +31,27 @@ type LDAPDirectory struct {
 	Timeout time.Duration
 	// MaxGroups bounds the groups read for one user; 0 means maxLDAPGroups.
 	MaxGroups int
+	// AllowPlaintext lets ldap:// without StartTLS reach any host, not only
+	// a loopback address. cmd/git2 sets it outside prod (ENVIRONMENT), for
+	// a dev directory in another container; see CheckTransport.
+	AllowPlaintext bool
+}
+
+// errLDAPPlaintext is the answer to ldap:// without TLS where it is not
+// allowed.
+const errLDAPPlaintext = "use ldaps:// or start_tls: without TLS the bind password and every user's password travel in clear (plain ldap:// is allowed only on localhost, or outside prod)"
+
+// CheckTransport refuses ldap:// without StartTLS to a host that is not a
+// loopback address, unless AllowPlaintext: every sign-in sends the user's
+// password to the directory (#65 review). admin-api runs it before saving,
+// and every connection runs it again, so settings saved in dev do not send
+// passwords in clear once the instance runs in prod.
+func (d LDAPDirectory) CheckTransport(s LDAPSettings) error {
+	u, err := url.Parse(s.URL)
+	if err != nil || u.Scheme != "ldap" || s.StartTLS || d.AllowPlaintext || loopbackHost(u.Hostname()) {
+		return nil
+	}
+	return &InputError{msg: errLDAPPlaintext}
 }
 
 var (
@@ -101,6 +122,9 @@ func (d LDAPDirectory) timeout(ctx context.Context) time.Duration {
 // dial connects and, for ldap:// with StartTLS, upgrades the connection.
 // The connection is closed when ctx ends or when closeConn is called.
 func (d LDAPDirectory) dial(ctx context.Context, s LDAPSettings) (conn *ldap.Conn, closeConn func(), err error) {
+	if err := d.CheckTransport(s); err != nil {
+		return nil, nil, err
+	}
 	u, err := url.Parse(s.URL)
 	if err != nil {
 		return nil, nil, err

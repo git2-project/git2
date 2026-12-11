@@ -244,7 +244,7 @@ export interface paths {
          *     (UC-05 E2).
          *
          *     Empty optional fields get the defaults shown, which fit OpenLDAP.
-         *     `ldap://` needs `start_tls`, except on localhost. With
+         *     `ldap://` needs `start_tls`, except on localhost or outside prod. With
          *     `enabled: false` nothing is checked, so LDAP can be turned off while
          *     the directory is down.
          *
@@ -499,7 +499,7 @@ export interface components {
             updated_at: string;
         };
         PutLdapSettingsRequest: {
-            /** @description `ldaps://host[:port]`, or `ldap://host[:port]` with `start_tls` (plain `ldap://` only on localhost); nothing after the host. */
+            /** @description `ldaps://host[:port]`, or `ldap://host[:port]` with `start_tls` (plain `ldap://` only on localhost, or when the instance runs outside prod); nothing after the host. */
             url: string;
             /**
              * @description Upgrade an `ldap://` connection with StartTLS. Not allowed with `ldaps://`.

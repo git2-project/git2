@@ -97,9 +97,6 @@ func CheckLDAPSettings(s LDAPSettings) error {
 		errs = append(errs, "url must be ldap://host[:port] or ldaps://host[:port]")
 	case s.StartTLS && u.Scheme == "ldaps":
 		errs = append(errs, "start_tls is for ldap:// URLs; ldaps:// is TLS already")
-	case u.Scheme == "ldap" && !s.StartTLS && !loopbackHost(u.Hostname()):
-		// Every user's password goes to the directory on each sign-in.
-		errs = append(errs, "use ldaps:// or start_tls: without TLS the bind password and every user's password travel in clear (plain ldap:// is allowed only on localhost)")
 	}
 	dn := func(field, v string, required bool) {
 		switch {
@@ -139,6 +136,7 @@ func CheckLDAPSettings(s LDAPSettings) error {
 
 // loopbackHost is true for localhost and loopback addresses, where plain
 // ldap:// does not leave the machine (a local directory or a TLS proxy).
+// See LDAPDirectory.CheckTransport.
 func loopbackHost(h string) bool {
 	if strings.EqualFold(h, "localhost") {
 		return true

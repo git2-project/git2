@@ -116,7 +116,7 @@ func (h *Handler) PutLDAPSettings(w http.ResponseWriter, r *http.Request) {
 		GroupMemberAttribute: req.GroupMemberAttribute, Enabled: req.Enabled == nil || *req.Enabled,
 	}
 	in.ApplyDefaults()
-	errs := []error{authsvc.CheckLDAPSettings(in)}
+	errs := []error{authsvc.CheckLDAPSettings(in), h.deps.LDAP.CheckTransport(in)}
 	if req.BindPassword != nil {
 		errs = append(errs, authsvc.CheckBindPassword(*req.BindPassword))
 	}
