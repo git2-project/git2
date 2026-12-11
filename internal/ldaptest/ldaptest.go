@@ -1,7 +1,8 @@
 // Package ldaptest is a small LDAP server for tests. It speaks enough of
 // LDAPv3 (RFC 4511) over a real socket for a go-ldap client to bind and
-// search: simple bind, search with and/or/not/equality/presence filters and
-// the base, one-level and subtree scopes, size limits, and unbind.
+// search: simple bind, search with and/or/not/equality/presence/substring
+// filters and the base, one-level and subtree scopes, size limits, unbind,
+// and TLS: ldaps:// (NewTLS) and StartTLS (Server.StartTLSConfig).
 //
 // It behaves like a real directory where it matters to a client's safety:
 // a simple bind with a DN and an empty password succeeds as an anonymous
@@ -9,11 +10,19 @@
 package ldaptest
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"math/big"
 	"net"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	ber "github.com/go-asn1-ber/asn1-ber"
 	"github.com/go-ldap/ldap/v3"
@@ -25,6 +34,10 @@ type Entry struct {
 	DN       string
 	Password string
 	Attrs    map[string][]string
+	// BindResult, when not 0, is the result code of every bind with a
+	// password as this entry, such as 53 (unwilling to perform) for an
+	// account the directory has locked.
+	BindResult int
 }
 
 // Server is a running test directory.
@@ -33,6 +46,9 @@ type Server struct {
 	URL string
 	// ServiceDN is the only identity allowed to search.
 	ServiceDN string
+	// StartTLSConfig, when set, makes the server accept StartTLS with it.
+	// Set it before the first connection.
+	StartTLSConfig *tls.Config
 
 	ln      net.Listener
 	mu      sync.Mutex
@@ -49,11 +65,60 @@ func New(t testing.TB, serviceDN string, entries ...Entry) *Server {
 	if err != nil {
 		t.Fatalf("ldaptest: listen: %v", err)
 	}
-	s := &Server{URL: "ldap://" + ln.Addr().String(), ServiceDN: serviceDN, ln: ln,
+	return start(t, "ldap://", ln, serviceDN, entries)
+}
+
+// NewTLS starts a directory that speaks TLS from the first byte, for
+// ldaps:// URLs, with this server configuration (see Certificate).
+func NewTLS(t testing.TB, cfg *tls.Config, serviceDN string, entries ...Entry) *Server {
+	t.Helper()
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", cfg)
+	if err != nil {
+		t.Fatalf("ldaptest: listen: %v", err)
+	}
+	return start(t, "ldaps://", ln, serviceDN, entries)
+}
+
+func start(t testing.TB, scheme string, ln net.Listener, serviceDN string, entries []Entry) *Server {
+	s := &Server{URL: scheme + ln.Addr().String(), ServiceDN: serviceDN, ln: ln,
 		entries: slices.Clone(entries), conns: map[net.Conn]struct{}{}}
 	go s.serve()
 	t.Cleanup(s.Close)
 	return s
+}
+
+// Certificate makes a self-signed certificate for 127.0.0.1 and the names
+// given. It returns the server's TLS configuration and a pool that trusts
+// it, for the client.
+func Certificate(t testing.TB, names ...string) (*tls.Config, *x509.CertPool) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "ldaptest"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
+		DNSNames:              names,
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(cert)
+	return &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}, pool
 }
 
 // Close stops the server and drops every connection: the directory is down.
@@ -122,6 +187,8 @@ const (
 	appSearchDone      = 5
 	appExtendedRequest = 23
 	appExtendedResp    = 24
+
+	startTLSOID = "1.3.6.1.4.1.1466.20037"
 )
 
 func (s *Server) handle(c net.Conn) {
@@ -132,8 +199,9 @@ func (s *Server) handle(c net.Conn) {
 		s.mu.Unlock()
 	}()
 	bound := "" // the DN this connection is bound as; "" is anonymous
+	conn := c   // becomes the TLS connection after StartTLS
 	for {
-		p, err := ber.ReadPacket(c)
+		p, err := ber.ReadPacket(conn)
 		if err != nil {
 			return
 		}
@@ -151,13 +219,25 @@ func (s *Server) handle(c net.Conn) {
 			return
 		case appSearchRequest:
 			out = s.search(op, bound)
-		case appExtendedRequest: // StartTLS and the rest: not here
-			out = []*ber.Packet{result(appExtendedResp, resultUnwilling, "not supported by ldaptest")}
+		case appExtendedRequest:
+			if s.StartTLSConfig == nil || len(op.Children) == 0 || op.Children[0].Data.String() != startTLSOID {
+				out = []*ber.Packet{result(appExtendedResp, resultUnwilling, "not supported by ldaptest")}
+				break
+			}
+			if _, err := conn.Write(envelope(id, result(appExtendedResp, resultSuccess, ""))); err != nil {
+				return
+			}
+			tc := tls.Server(conn, s.StartTLSConfig)
+			if err := tc.Handshake(); err != nil {
+				return
+			}
+			conn = tc
+			continue
 		default:
 			out = []*ber.Packet{result(appExtendedResp, resultProtocolError, "unsupported operation")}
 		}
 		for _, o := range out {
-			if _, err := c.Write(envelope(id, o)); err != nil {
+			if _, err := conn.Write(envelope(id, o)); err != nil {
 				return
 			}
 		}
@@ -179,6 +259,9 @@ func (s *Server) bind(op *ber.Packet, bound *string) int {
 		return resultSuccess
 	}
 	i := s.index(dn)
+	if i >= 0 && s.entries[i].BindResult != 0 {
+		return s.entries[i].BindResult
+	}
 	if i < 0 || s.entries[i].Password == "" || s.entries[i].Password != password {
 		return resultInvalidCreds
 	}
@@ -240,8 +323,10 @@ func inScope(dn, base string, scope int64) bool {
 	}
 }
 
-// match evaluates the filters a sign-in uses: and, or, not, equality and
-// presence. Others match nothing.
+// match evaluates the filters a sign-in uses: and, or, not, equality,
+// substrings and presence. Others match nothing. A client that forgets to
+// escape a value sends a substring filter where it meant equality, and
+// matching it here lets a test see the difference.
 func match(e Entry, f *ber.Packet) bool {
 	switch f.Tag {
 	case 0:
@@ -266,10 +351,41 @@ func match(e Entry, f *ber.Packet) bool {
 			}
 		}
 		return false
+	case 4:
+		if len(f.Children) != 2 {
+			return false
+		}
+		return slices.ContainsFunc(values(e, str(f.Children[0])), func(v string) bool {
+			return substringsMatch(strings.ToLower(v), f.Children[1].Children)
+		})
 	case 7:
 		return len(values(e, f.Data.String())) > 0
 	}
 	return false
+}
+
+// substringsMatch checks v against initial (tag 0), any (1) and final (2)
+// parts, in order, without regard to case.
+func substringsMatch(v string, parts []*ber.Packet) bool {
+	for i, part := range parts {
+		sub := strings.ToLower(part.Data.String())
+		switch part.Tag {
+		case 0:
+			if !strings.HasPrefix(v, sub) {
+				return false
+			}
+			v = v[len(sub):]
+		case 2:
+			return i == len(parts)-1 && strings.HasSuffix(v, sub)
+		default:
+			j := strings.Index(v, sub)
+			if j < 0 {
+				return false
+			}
+			v = v[j+len(sub):]
+		}
+	}
+	return true
 }
 
 func values(e Entry, attr string) []string {

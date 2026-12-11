@@ -42,8 +42,10 @@ type memStore struct {
 	lastAdmin uuid.UUID
 	// ldap is the LDAP settings row (nil: none) and mappings its group
 	// mappings; teamFail fails them too.
-	ldap     *authsvc.LDAPSettings
-	mappings []authsvc.LDAPGroupMapping
+	ldap *authsvc.LDAPSettings
+	// ldapLinked plays auth_svc.ldap_identities having rows.
+	ldapLinked bool
+	mappings   []authsvc.LDAPGroupMapping
 }
 
 func newMemStore() *memStore {

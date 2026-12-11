@@ -5,10 +5,13 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/git2-project/git2/internal/httpx"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 )
 
 // LDAP sign-in (FR-23, FR-24, UC-06 A2, docs/design/ldap-v0.md): the user
@@ -55,6 +58,22 @@ var errLDAPEmailInUse = errors.New("the email of your directory entry belongs to
 // in the directory could otherwise take the admin role over.
 var errLDAPAdminEmail = errors.New("the email of your directory entry belongs to an administrator account, which is never linked automatically; sign in with its password")
 
+// errLDAPPasswordAccount: the entry's email belongs to an account with a
+// password, which is never linked automatically (#65 review). Whoever set
+// that password, possibly someone who registered the address before its
+// owner's first LDAP sign-in, would keep signing in with it and would get
+// the entry's teams and their repositories from the sync.
+var errLDAPPasswordAccount = errors.New("the email of your directory entry belongs to a git2 account with a password; sign in with that password")
+
+// LDAP failures per username: a few wrong passwords from anyone who can
+// reach the sign-in page must not get the person locked out at the
+// directory, which often locks an account after a handful of failed binds
+// (#65 review). Past the limit the answer is 429, without a bind.
+const (
+	ldapFailLimit  = 5
+	ldapFailWindow = 15 * time.Minute
+)
+
 // LDAPStatus tells the sign-in page whether to show the LDAP form.
 func (h *Handler) LDAPStatus(w http.ResponseWriter, r *http.Request) {
 	_, ok, err := h.ldapSettings(r.Context())
@@ -93,10 +112,18 @@ func (h *Handler) LDAPLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	failKey := "ldap-fail:" + strings.ToLower(req.Username)
+	if h.ldapFailures(r.Context(), failKey) >= ldapFailLimit {
+		w.Header().Set("Retry-After", strconv.Itoa(int(ldapFailWindow.Seconds())))
+		httpx.Error(w, http.StatusTooManyRequests, "too many failed sign-ins for this username; try again later")
+		return
+	}
+
 	du, err := h.deps.LDAP.Authenticate(r.Context(), s, req.Username, req.Password)
 	var entryErr *LDAPEntryError
 	switch {
 	case errors.Is(err, ErrLDAPBadCredentials):
+		h.countLDAPFailure(r.Context(), failKey)
 		httpx.Error(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	case errors.As(err, &entryErr):
@@ -109,9 +136,11 @@ func (h *Handler) LDAPLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.clearLDAPFailures(r.Context(), failKey)
+
 	u, err := h.resolveLDAPUser(r.Context(), du)
 	switch {
-	case errors.Is(err, errLDAPEmailInUse), errors.Is(err, errLDAPAdminEmail):
+	case errors.Is(err, errLDAPEmailInUse), errors.Is(err, errLDAPAdminEmail), errors.Is(err, errLDAPPasswordAccount):
 		httpx.Error(w, http.StatusConflict, err.Error())
 		return
 	case errors.As(err, &entryErr):
@@ -138,6 +167,42 @@ func (h *Handler) LDAPLogin(w http.ResponseWriter, r *http.Request) {
 	h.issueSession(w, r, u)
 }
 
+// ldapFailures reads the username's failure count. Like the other limits it
+// fails open: a Redis fault counts as none.
+func (h *Handler) ldapFailures(ctx context.Context, key string) int64 {
+	if h.deps.Redis == nil {
+		return 0
+	}
+	n, err := h.deps.Redis.Get(ctx, key).Int64()
+	if err != nil && !errors.Is(err, redis.Nil) {
+		slog.Warn("ldap failure limit: redis", "err", err)
+	}
+	return n
+}
+
+// countLDAPFailure counts a wrong password or unknown username only, never
+// a directory outage, so an outage does not fill the counter.
+func (h *Handler) countLDAPFailure(ctx context.Context, key string) {
+	if h.deps.Redis == nil {
+		return
+	}
+	pipe := h.deps.Redis.TxPipeline()
+	pipe.Incr(ctx, key)
+	pipe.ExpireNX(ctx, key, ldapFailWindow)
+	if _, err := pipe.Exec(ctx); err != nil {
+		slog.Warn("ldap failure limit: redis", "err", err)
+	}
+}
+
+func (h *Handler) clearLDAPFailures(ctx context.Context, key string) {
+	if h.deps.Redis == nil {
+		return
+	}
+	if err := h.deps.Redis.Del(ctx, key).Err(); err != nil {
+		slog.Warn("ldap failure limit: redis", "err", err)
+	}
+}
+
 // ldapSettings returns the settings when LDAP sign-in is on: configured,
 // enabled, and GIT2_SECRET_KEY set.
 func (h *Handler) ldapSettings(ctx context.Context) (LDAPSettings, bool, error) {
@@ -158,11 +223,12 @@ func (h *Handler) ldapSettings(ctx context.Context) (LDAPSettings, bool, error) 
 // (docs/design/ldap-v0.md, "Which account an entry belongs to"):
 //
 //  1. a linked entry: its account;
-//  2. an account with the entry's email: link the entry to it. The admin
-//     chose to trust this directory, so its addresses count as verified;
-//     an account already linked to another entry is refused, and so is an
-//     admin account: one wrong mail attribute must not hand out the admin
-//     role;
+//  2. an account with the entry's email and no password: link the entry to
+//     it. The admin chose to trust this directory, so its addresses count
+//     as verified. Refused instead: an account already linked to another
+//     entry; an admin account, since one wrong mail attribute must not hand
+//     out the admin role; and an account with a password, since whoever set
+//     it would keep signing in with it and get the entry's teams;
 //  3. otherwise: create an account and link it.
 func (h *Handler) resolveLDAPUser(ctx context.Context, du DirectoryUser) (User, error) {
 	store := h.deps.LDAPStore
@@ -187,6 +253,10 @@ func (h *Handler) resolveLDAPUser(ctx context.Context, du DirectoryUser) (User, 
 		if existing.Role == RoleAdmin {
 			slog.Warn("ldap: entry email matches an admin account; not linked", "dn", du.DN, "user_id", existing.ID)
 			return User{}, errLDAPAdminEmail
+		}
+		if existing.PasswordHash != "" {
+			slog.Info("ldap: entry email matches an account with a password; not linked", "dn", du.DN, "user_id", existing.ID)
+			return User{}, errLDAPPasswordAccount
 		}
 		switch err := store.LinkLDAPIdentity(ctx, du.Subject, existing.ID, du.DN); {
 		case err == nil:
@@ -219,6 +289,11 @@ func (h *Handler) resolveLDAPUser(ctx context.Context, du DirectoryUser) (User, 
 			// A concurrent first sign-in of the same entry won.
 			return store.FindUserByLDAPSubject(ctx, du.Subject)
 		case errors.Is(err, ErrEmailExists):
+			// A concurrent first sign-in of the same entry may have won:
+			// its user insert came first, so this one hit the email.
+			if u, err := store.FindUserByLDAPSubject(ctx, du.Subject); err == nil {
+				return u, nil
+			}
 			return User{}, errLDAPEmailInUse
 		default:
 			return User{}, err

@@ -244,9 +244,19 @@ export interface paths {
          *     (UC-05 E2).
          *
          *     Empty optional fields get the defaults shown, which fit OpenLDAP.
-         *     `bind_password` may be left out to keep the stored one; the check
-         *     then uses the stored one. It is stored encrypted with
+         *     `ldap://` needs `start_tls`, except on localhost. With
+         *     `enabled: false` nothing is checked, so LDAP can be turned off while
+         *     the directory is down.
+         *
+         *     `bind_password` may be left out to keep the stored one, but only
+         *     while `url`, `start_tls` and `bind_dn` are unchanged; otherwise the
+         *     answer is 400 `bind_password is required when url, start_tls or
+         *     bind_dn change`, before anything is dialled. The stored password
+         *     never goes to another server. It is stored encrypted with
          *     `GIT2_SECRET_KEY`; without that key the answer is 503.
+         *
+         *     `id_attribute` cannot change while accounts are linked to directory
+         *     entries (409); delete the settings first.
          */
         put: operations["putLdapSettings"];
         post?: never;
@@ -254,7 +264,9 @@ export interface paths {
          * Turn LDAP sign-in off and forget the settings
          * @description Also forgets which account belongs to which directory entry. The
          *     accounts and the group mappings stay; team memberships made by the
-         *     sync stay as they are.
+         *     sync stay as they are, and nothing is revoked: sessions and PATs of
+         *     accounts made through LDAP keep working. To cut someone off,
+         *     disable the account.
          */
         delete: operations["deleteLdapSettings"];
         options?: never;
@@ -487,7 +499,7 @@ export interface components {
             updated_at: string;
         };
         PutLdapSettingsRequest: {
-            /** @description `ldap://host[:port]` or `ldaps://host[:port]`, nothing after the host. */
+            /** @description `ldaps://host[:port]`, or `ldap://host[:port]` with `start_tls` (plain `ldap://` only on localhost); nothing after the host. */
             url: string;
             /**
              * @description Upgrade an `ldap://` connection with StartTLS. Not allowed with `ldaps://`.
@@ -513,7 +525,8 @@ export interface components {
             email_attribute: string;
             /**
              * @description A value that never changes for an entry, which links it to its
-             *     account. `objectGUID` on Active Directory.
+             *     account. `objectGUID` on Active Directory. Cannot change while
+             *     accounts are linked.
              * @default entryUUID
              */
             id_attribute: string;
@@ -522,7 +535,11 @@ export interface components {
              * @default
              */
             group_base_dn: string;
-            /** @default (|(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)(objectClass=group)) */
+            /**
+             * @description Nested groups are not followed. To read groupOfUniqueNames, add
+             *     it here and set `group_member_attribute` to `uniqueMember`.
+             * @default (|(objectClass=groupOfNames)(objectClass=group))
+             */
             group_filter: string;
             /**
              * @description The group attribute holding member DNs. `uniqueMember` for groupOfUniqueNames.
@@ -1205,6 +1222,15 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description `id_attribute cannot change while accounts are linked to directory entries; delete the LDAP settings first` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };

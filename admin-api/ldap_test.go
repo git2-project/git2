@@ -36,6 +36,9 @@ func (s *memStore) PutLDAPSettings(_ context.Context, in authsvc.LDAPSettings) (
 	if err := s.teamFailure(); err != nil {
 		return authsvc.LDAPSettings{}, err
 	}
+	if s.ldap != nil && s.ldapLinked && in.IDAttribute != s.ldap.IDAttribute {
+		return authsvc.LDAPSettings{}, authsvc.ErrLDAPIDAttributeLocked
+	}
 	now := time.Now()
 	in.CreatedAt, in.UpdatedAt = now, now
 	if s.ldap != nil {
@@ -187,7 +190,8 @@ func TestPutLDAPSettings(t *testing.T) {
 		t.Fatalf("get: %d %s", rec.Code, rec.Body)
 	}
 
-	// Without bind_password the stored one is kept, and used for the check.
+	// Without bind_password the stored one is kept (same connection).
+	// Disabling runs no check.
 	body := ldapBody(dir.URL)
 	delete(body, "bind_password")
 	body["enabled"] = false
@@ -261,6 +265,96 @@ func TestPutLDAPSettingsValidates(t *testing.T) {
 	}
 	if h.store.ldap != nil {
 		t.Fatal("saved")
+	}
+}
+
+// Ceyda's #65 review: the stored bind password stays with the connection
+// it was given for. A PUT that changes url, start_tls or bind_dn without a
+// new password is refused before anything is dialled, so it cannot send the
+// stored password to another server, not even in two steps through a
+// disabled save.
+func TestPutLDAPSettingsKeepsThePasswordWithItsConnection(t *testing.T) {
+	h := newHarness(t)
+	dir := testDirectory(t)
+	if rec := h.do(http.MethodPut, "/api/admin/ldap", h.adminToken, ldapBody(dir.URL)); rec.Code != http.StatusOK {
+		t.Fatalf("put: %d %s", rec.Code, rec.Body)
+	}
+	evil := testDirectory(t) // someone else's server
+	saved := *h.store.ldap
+
+	const want = "bind_password is required when url, start_tls or bind_dn change"
+	for name, edit := range map[string]func(map[string]any){
+		"another url":           func(b map[string]any) { b["url"] = evil.URL },
+		"another url, disabled": func(b map[string]any) { b["url"] = evil.URL; b["enabled"] = false },
+		"another bind_dn":       func(b map[string]any) { b["bind_dn"] = "uid=ada,ou=people,dc=example,dc=org" },
+		"start_tls":             func(b map[string]any) { b["start_tls"] = true },
+	} {
+		b := ldapBody(dir.URL)
+		delete(b, "bind_password")
+		edit(b)
+		if rec := h.do(http.MethodPut, "/api/admin/ldap", h.adminToken, b); rec.Code != http.StatusBadRequest || errorOf(t, rec) != want {
+			t.Errorf("%s: %d %s, want 400 %q", name, rec.Code, rec.Body, want)
+		}
+	}
+	if b := evil.Binds(); len(b) != 0 {
+		t.Fatalf("the other server got binds: %v", b)
+	}
+	if h.store.ldap.URL != saved.URL || h.store.ldap.BindDN != saved.BindDN || h.store.ldap.StartTLS {
+		t.Fatalf("a refused PUT changed the connection: %+v", h.store.ldap)
+	}
+
+	// The same connection reuses the stored password.
+	b := ldapBody(dir.URL)
+	delete(b, "bind_password")
+	b["user_filter"] = "(objectClass=inetOrgPerson)"
+	if rec := h.do(http.MethodPut, "/api/admin/ldap", h.adminToken, b); rec.Code != http.StatusOK {
+		t.Fatalf("same connection, no password: %d %s", rec.Code, rec.Body)
+	}
+	// A new connection with its own password is fine.
+	b = ldapBody(evil.URL)
+	if rec := h.do(http.MethodPut, "/api/admin/ldap", h.adminToken, b); rec.Code != http.StatusOK {
+		t.Fatalf("another url with its password: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// Ceyda's #65 review: LDAP can be turned off while the directory is down.
+func TestDisableLDAPWithTheDirectoryDown(t *testing.T) {
+	h := newHarness(t)
+	dir := testDirectory(t)
+	if rec := h.do(http.MethodPut, "/api/admin/ldap", h.adminToken, ldapBody(dir.URL)); rec.Code != http.StatusOK {
+		t.Fatalf("put: %d %s", rec.Code, rec.Body)
+	}
+	dir.Close()
+	b := ldapBody(dir.URL)
+	delete(b, "bind_password")
+	b["enabled"] = false
+	if rec := h.do(http.MethodPut, "/api/admin/ldap", h.adminToken, b); rec.Code != http.StatusOK || decode[LDAPSettings](t, rec).Enabled {
+		t.Fatalf("disable with the directory down: %d %s", rec.Code, rec.Body)
+	}
+	// Enabling again checks, and fails while the directory is down.
+	b["enabled"] = true
+	if rec := h.do(http.MethodPut, "/api/admin/ldap", h.adminToken, b); rec.Code != http.StatusBadRequest {
+		t.Fatalf("enable with the directory down: %d, want 400", rec.Code)
+	}
+	if h.store.ldap.Enabled {
+		t.Fatal("enabled after a failed check")
+	}
+}
+
+// Bilge's #65 review: id_attribute cannot change while links exist.
+func TestPutLDAPSettingsIDAttributeLocked(t *testing.T) {
+	h := newHarness(t)
+	dir := testDirectory(t)
+	if rec := h.do(http.MethodPut, "/api/admin/ldap", h.adminToken, ldapBody(dir.URL)); rec.Code != http.StatusOK {
+		t.Fatalf("put: %d %s", rec.Code, rec.Body)
+	}
+	h.store.mu.Lock()
+	h.store.ldapLinked = true
+	h.store.mu.Unlock()
+	b := ldapBody(dir.URL)
+	b["id_attribute"] = "uid"
+	if rec := h.do(http.MethodPut, "/api/admin/ldap", h.adminToken, b); rec.Code != http.StatusConflict || !strings.Contains(errorOf(t, rec), "id_attribute cannot change") {
+		t.Fatalf("id_attribute change with links: %d %s, want 409", rec.Code, rec.Body)
 	}
 }
 

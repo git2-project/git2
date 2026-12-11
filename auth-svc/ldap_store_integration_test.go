@@ -93,6 +93,23 @@ func TestPostgresLDAP(t *testing.T) {
 	if u, err := store.FindUserByLDAPSubject(ctx, "uuid-ada"); err != nil || u.ID != ada.ID {
 		t.Fatalf("find: %+v, %v", u, err)
 	}
+	// With links, id_attribute is fixed; everything else still changes.
+	locked := in
+	locked.IDAttribute = "objectGUID"
+	if _, err := store.PutLDAPSettings(ctx, locked); !errors.Is(err, ErrLDAPIDAttributeLocked) {
+		t.Fatalf("id_attribute change with links: %v, want ErrLDAPIDAttributeLocked", err)
+	}
+	if got, _ := store.GetLDAPSettings(ctx); got.IDAttribute != "entryUUID" {
+		t.Fatalf("id_attribute = %q after a refused change", got.IDAttribute)
+	}
+	in.Enabled = false
+	if got, err := store.PutLDAPSettings(ctx, in); err != nil || got.Enabled {
+		t.Fatalf("disable with links: %+v, %v", got, err)
+	}
+	in.Enabled = true
+	if _, err := store.PutLDAPSettings(ctx, in); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.TouchLDAPIdentity(ctx, "uuid-ada", "uid=ada,ou=moved,dc=example,dc=org"); err != nil {
 		t.Fatal(err)
 	}
@@ -162,6 +179,21 @@ func TestPostgresLDAP(t *testing.T) {
 	}
 	if r, from, ok := roleIn(leads, ada); !ok || r != RoleMaintainer || !from {
 		t.Fatalf("leads after a partial list: %s %v %v, want maintainer from LDAP", r, from, ok)
+	}
+	// The role follows the mappings (ON CONFLICT DO UPDATE): out of leads,
+	// still in devs, so leads drops to member through devs' mapping; back
+	// in leads, it is maintainer again.
+	if err := store.SyncLDAPTeams(ctx, ada.ID, []string{devsDN}, true); err != nil {
+		t.Fatal(err)
+	}
+	if r, from, ok := roleIn(leads, ada); !ok || r != RoleMember || !from {
+		t.Fatalf("leads after leaving the leads group: %s %v %v, want member", r, from, ok)
+	}
+	if err := store.SyncLDAPTeams(ctx, ada.ID, []string{devsDN, leadsDN}, true); err != nil {
+		t.Fatal(err)
+	}
+	if r, _, _ := roleIn(leads, ada); r != RoleMaintainer {
+		t.Fatalf("leads after joining again: %s, want maintainer", r)
 	}
 	// An admin changes the devs membership: it is the admin's from now on.
 	if _, _, err := store.PutTeamMember(ctx, devs.ID, ada.ID, RoleMaintainer); err != nil {

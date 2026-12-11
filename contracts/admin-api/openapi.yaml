@@ -464,9 +464,19 @@ paths:
         (UC-05 E2).
 
         Empty optional fields get the defaults shown, which fit OpenLDAP.
-        `bind_password` may be left out to keep the stored one; the check
-        then uses the stored one. It is stored encrypted with
+        `ldap://` needs `start_tls`, except on localhost. With
+        `enabled: false` nothing is checked, so LDAP can be turned off while
+        the directory is down.
+
+        `bind_password` may be left out to keep the stored one, but only
+        while `url`, `start_tls` and `bind_dn` are unchanged; otherwise the
+        answer is 400 `bind_password is required when url, start_tls or
+        bind_dn change`, before anything is dialled. The stored password
+        never goes to another server. It is stored encrypted with
         `GIT2_SECRET_KEY`; without that key the answer is 503.
+
+        `id_attribute` cannot change while accounts are linked to directory
+        entries (409); delete the settings first.
       requestBody:
         required: true
         content:
@@ -481,6 +491,11 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: '`id_attribute cannot change while accounts are linked to directory entries; delete the LDAP settings first`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '503': { $ref: '#/components/responses/Unavailable' }
     delete:
       tags: [ldap]
@@ -489,7 +504,9 @@ paths:
       description: |
         Also forgets which account belongs to which directory entry. The
         accounts and the group mappings stay; team memberships made by the
-        sync stay as they are.
+        sync stay as they are, and nothing is revoked: sessions and PATs of
+        accounts made through LDAP keep working. To cut someone off,
+        disable the account.
       responses:
         '204':
           description: Deleted.
@@ -904,7 +921,7 @@ components:
         url:
           type: string
           maxLength: 2048
-          description: '`ldap://host[:port]` or `ldaps://host[:port]`, nothing after the host.'
+          description: '`ldaps://host[:port]`, or `ldap://host[:port]` with `start_tls` (plain `ldap://` only on localhost); nothing after the host.'
         start_tls:
           type: boolean
           default: false
@@ -935,7 +952,8 @@ components:
           default: entryUUID
           description: |
             A value that never changes for an entry, which links it to its
-            account. `objectGUID` on Active Directory.
+            account. `objectGUID` on Active Directory. Cannot change while
+            accounts are linked.
         group_base_dn:
           type: string
           maxLength: 1024
@@ -944,7 +962,10 @@ components:
         group_filter:
           type: string
           maxLength: 1024
-          default: '(|(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)(objectClass=group))'
+          default: '(|(objectClass=groupOfNames)(objectClass=group))'
+          description: |
+            Nested groups are not followed. To read groupOfUniqueNames, add
+            it here and set `group_member_attribute` to `uniqueMember`.
         group_member_attribute:
           type: string
           default: member

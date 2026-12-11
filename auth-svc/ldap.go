@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"regexp"
 	"slices"
@@ -25,16 +26,22 @@ var (
 	ErrLDAPNotConfigured = errors.New("LDAP is not configured")
 	ErrMappingNotFound   = errors.New("group mapping not found")
 	ErrMappingExists     = errors.New("this group is already mapped to this team")
+	// ErrLDAPIDAttributeLocked: every link is keyed by the old id
+	// attribute's values, so with another one each linked user would be
+	// refused as "belongs to another git2 account" (#65 review).
+	ErrLDAPIDAttributeLocked = errors.New("id_attribute cannot change while accounts are linked to directory entries; delete the LDAP settings first")
 )
 
 // Defaults for the fields an admin may leave empty. They fit OpenLDAP; an
 // Active Directory needs sAMAccountName and objectGUID, see the design note.
 const (
-	DefaultLDAPUserFilter      = "(objectClass=person)"
-	DefaultLDAPUsernameAttr    = "uid"
-	DefaultLDAPEmailAttr       = "mail"
-	DefaultLDAPIDAttr          = "entryUUID"
-	DefaultLDAPGroupFilter     = "(|(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)(objectClass=group))"
+	DefaultLDAPUserFilter   = "(objectClass=person)"
+	DefaultLDAPUsernameAttr = "uid"
+	DefaultLDAPEmailAttr    = "mail"
+	DefaultLDAPIDAttr       = "entryUUID"
+	// groupOfUniqueNames is left out: its members are in uniqueMember, so
+	// it needs group_member_attribute uniqueMember too (#65 review).
+	DefaultLDAPGroupFilter     = "(|(objectClass=groupOfNames)(objectClass=group))"
 	DefaultLDAPGroupMemberAttr = "member"
 )
 
@@ -90,6 +97,9 @@ func CheckLDAPSettings(s LDAPSettings) error {
 		errs = append(errs, "url must be ldap://host[:port] or ldaps://host[:port]")
 	case s.StartTLS && u.Scheme == "ldaps":
 		errs = append(errs, "start_tls is for ldap:// URLs; ldaps:// is TLS already")
+	case u.Scheme == "ldap" && !s.StartTLS && !loopbackHost(u.Hostname()):
+		// Every user's password goes to the directory on each sign-in.
+		errs = append(errs, "use ldaps:// or start_tls: without TLS the bind password and every user's password travel in clear (plain ldap:// is allowed only on localhost)")
 	}
 	dn := func(field, v string, required bool) {
 		switch {
@@ -125,6 +135,16 @@ func CheckLDAPSettings(s LDAPSettings) error {
 	// Map iteration order varies; the message should not.
 	slices.Sort(errs)
 	return &InputError{msg: strings.Join(errs, "; ")}
+}
+
+// loopbackHost is true for localhost and loopback addresses, where plain
+// ldap:// does not leave the machine (a local directory or a TLS proxy).
+func loopbackHost(h string) bool {
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }
 
 // CheckBindPassword allows 1-1024 bytes.
@@ -175,8 +195,10 @@ func (s *PostgresStore) GetLDAPSettings(ctx context.Context) (LDAPSettings, erro
 // PutLDAPSettings creates or replaces the settings. A nil
 // SealedBindPassword keeps the stored password; with no row yet it is an
 // error, so callers check first.
+// ErrLDAPIDAttributeLocked when id_attribute changes while identities are
+// linked; the check is part of the same statement.
 func (s *PostgresStore) PutLDAPSettings(ctx context.Context, in LDAPSettings) (LDAPSettings, error) {
-	return scanLDAPSettings(s.db.QueryRow(ctx, `
+	out, err := scanLDAPSettings(s.db.QueryRow(ctx, `
 		INSERT INTO auth_svc.ldap_settings (id, url, start_tls, bind_dn, bind_password_sealed, user_base_dn,
 			user_filter, username_attribute, email_attribute, id_attribute, group_base_dn, group_filter,
 			group_member_attribute, enabled)
@@ -189,10 +211,19 @@ func (s *PostgresStore) PutLDAPSettings(ctx context.Context, in LDAPSettings) (L
 			id_attribute = EXCLUDED.id_attribute, group_base_dn = EXCLUDED.group_base_dn,
 			group_filter = EXCLUDED.group_filter, group_member_attribute = EXCLUDED.group_member_attribute,
 			enabled = EXCLUDED.enabled, updated_at = now()
+		WHERE ldap_settings.id_attribute = EXCLUDED.id_attribute
+			OR NOT EXISTS (SELECT 1 FROM auth_svc.ldap_identities)
 		RETURNING `+ldapSettingsColumns,
 		in.URL, in.StartTLS, in.BindDN, in.SealedBindPassword, in.UserBaseDN, in.UserFilter,
 		in.UsernameAttribute, in.EmailAttribute, in.IDAttribute, in.GroupBaseDN, in.GroupFilter,
 		in.GroupMemberAttribute, in.Enabled))
+	if errors.Is(err, ErrLDAPNotConfigured) {
+		// An upsert always returns its row, unless the WHERE of the update
+		// held it back: the row exists, links exist, and id_attribute
+		// changed.
+		return LDAPSettings{}, ErrLDAPIDAttributeLocked
+	}
+	return out, err
 }
 
 // DeleteLDAPSettings removes the settings and every LDAP identity link

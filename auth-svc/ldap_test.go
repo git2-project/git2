@@ -3,6 +3,7 @@ package authsvc
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"maps"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/git2-project/git2/internal/ldaptest"
 	"github.com/git2-project/git2/internal/secretbox"
@@ -74,6 +76,9 @@ type memLDAP struct {
 	mappings   []LDAPGroupMapping
 	members    map[uuid.UUID]map[uuid.UUID]membership // team → user
 	syncFail   error
+	// beforeCreate runs before a first sign-in creates its account, to play
+	// a concurrent first sign-in of the same entry.
+	beforeCreate func()
 }
 
 func (s *memLDAP) GetLDAPSettings(context.Context) (LDAPSettings, error) {
@@ -117,17 +122,26 @@ func (s *memLDAP) LinkLDAPIdentity(_ context.Context, subject string, userID uui
 	return s.linkLocked(subject, userID)
 }
 
+// CreateUserWithLDAPIdentity inserts the user before the identity, as
+// PostgresStore does, so a concurrent first sign-in shows up as
+// ErrEmailExists, as it does in Postgres.
 func (s *memLDAP) CreateUserWithLDAPIdentity(ctx context.Context, u User, subject, _ string) (User, error) {
+	if s.beforeCreate != nil {
+		s.beforeCreate()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.identities[subject]; ok {
-		return User{}, ErrIdentityTaken
-	}
 	created, err := s.memStore.Create(ctx, u)
 	if err != nil {
 		return User{}, err
 	}
-	return created, s.linkLocked(subject, created.ID)
+	if err := s.linkLocked(subject, created.ID); err != nil {
+		s.memStore.mu.Lock()
+		delete(s.memStore.users, created.ID)
+		s.memStore.mu.Unlock()
+		return User{}, err
+	}
+	return created, nil
 }
 
 func (s *memLDAP) TouchLDAPIdentity(context.Context, string, string) error { return nil }
@@ -243,6 +257,16 @@ func (h *ldapHarness) ldapLogin(username, password string) (int, string) {
 		h.t.Fatalf("a token in the body: %s", rec.Body)
 	}
 	return rec.Code, rec.Body.String()
+}
+
+// passwordless makes an account without a password, as OIDC sign-in does.
+func (h *ldapHarness) passwordless(email, username string) User {
+	h.t.Helper()
+	u, err := h.store.Create(context.Background(), User{Email: email, Username: username, IsActive: true, Role: RoleUser})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return u
 }
 
 func (h *ldapHarness) user(email string) User {
@@ -367,18 +391,33 @@ func TestLDAPUsernameIsAmbiguous(t *testing.T) {
 	}
 }
 
+// An account without a password (made by OIDC, say) is linked by email.
 func TestLDAPLinksAnAccountWithTheSameEmail(t *testing.T) {
 	h := newLDAPHarness(t)
-	h.register("ada@example.com", "ada-local")
+	sso := h.passwordless("ada@example.com", "ada-sso")
 	if code, body := h.ldapLogin("ada", "ada-pass"); code != http.StatusOK {
 		t.Fatalf("sign-in: %d %s", code, body)
 	}
-	u := h.user("ada@example.com")
-	if h.ldap.identities["uuid-ada"] != u.ID || len(h.store.users) != 1 {
+	if h.ldap.identities["uuid-ada"] != sso.ID || len(h.store.users) != 1 {
 		t.Fatalf("not linked to the existing account: %v", h.ldap.identities)
 	}
-	// The local password still works for that account.
-	h.login("ada@example.com")
+}
+
+// Ceyda's #65 review: someone registers the victim's address with their
+// own password before the victim's first LDAP sign-in. Linking would hand
+// them the victim's teams, and their repositories, through the sync. An
+// account with a password is never linked.
+func TestLDAPDoesNotLinkAnAccountWithAPassword(t *testing.T) {
+	h := newLDAPHarness(t)
+	h.register("ada@example.com", "ada-local") // the pre-registered account
+	code, body := h.ldapLogin("ada", "ada-pass")
+	if code != http.StatusConflict || !strings.Contains(body, "belongs to a git2 account with a password; sign in with that password") {
+		t.Fatalf("sign-in: %d %s, want 409", code, body)
+	}
+	u := h.user("ada@example.com")
+	if len(h.ldap.identities) != 0 || len(h.ldap.teamsOf(u.ID)) != 0 || len(h.store.users) != 1 {
+		t.Fatalf("linked, synced or created: identities %v, teams %v, %d users", h.ldap.identities, h.ldap.teamsOf(u.ID), len(h.store.users))
+	}
 }
 
 func TestLDAPRefusesAnEmailLinkedToAnotherEntry(t *testing.T) {
@@ -405,8 +444,9 @@ func TestLDAPDoesNotLinkAnAdminAccount(t *testing.T) {
 	// The admin still signs in with the password.
 	h.login("ada@example.com")
 
-	// A user account with a matching email is still linked.
-	h.register("bob@example.com", "bob-local")
+	// A user account without a password and with a matching email is still
+	// linked.
+	h.passwordless("bob@example.com", "bob-sso")
 	if code, body := h.ldapLogin("bob", "bob-pass"); code != http.StatusOK {
 		t.Fatalf("bob: %d %s", code, body)
 	}
@@ -653,5 +693,208 @@ func TestLDAPSubject(t *testing.T) {
 	}
 	if ldapSubject(nil) != "" {
 		t.Fatal("empty")
+	}
+}
+
+// Ceyda's #65 review: two first sign-ins of one entry at once. The loser's
+// user insert hits the winner's email; it must find the winner's account,
+// not answer "belongs to another git2 account".
+func TestLDAPConcurrentFirstSignIn(t *testing.T) {
+	h := newLDAPHarness(t)
+	h.ldap.beforeCreate = func() {
+		h.ldap.beforeCreate = nil
+		if _, err := h.ldap.CreateUserWithLDAPIdentity(context.Background(),
+			User{Email: "ada@example.com", Username: "ada", IsActive: true, Role: RoleUser}, "uuid-ada", ""); err != nil {
+			t.Errorf("the other sign-in: %v", err)
+		}
+	}
+	if code, body := h.ldapLogin("ada", "ada-pass"); code != http.StatusOK {
+		t.Fatalf("sign-in: %d %s, want 200 as the account the other sign-in made", code, body)
+	}
+	if len(h.store.users) != 1 {
+		t.Fatalf("%d users", len(h.store.users))
+	}
+}
+
+// Ceyda's #65 review: a directory that answers a locked account with 53
+// (or an expired one with 19) gives the same 401 as a wrong password or an
+// unknown user, so a caller without the password learns nothing.
+func TestLDAPAnyBindRefusalIsUnauthorized(t *testing.T) {
+	locked := person("ada", "ada@example.com", "ada-pass")
+	locked.BindResult = 53
+	expired := person("bob", "bob@example.com", "bob-pass")
+	expired.BindResult = 19
+	h := newLDAPHarness(t, locked, expired)
+	for _, c := range []struct{ user, pass string }{{"ada", "ada-pass"}, {"bob", "bob-pass"}, {"nobody", "x"}} {
+		code, body := h.ldapLogin(c.user, c.pass)
+		if code != http.StatusUnauthorized || !strings.Contains(body, "invalid credentials") {
+			t.Errorf("%s: %d %s, want 401 invalid credentials", c.user, code, body)
+		}
+	}
+}
+
+// Bilge's #65 review: a few wrong passwords for one username, from any
+// IP, must not lock the person out at the directory. After ldapFailLimit
+// failures, git2 answers 429 without a bind.
+func TestLDAPFailuresPerUsername(t *testing.T) {
+	h := newLDAPHarness(t)
+	for i := range ldapFailLimit {
+		if code, _ := h.ldapLogin("ada", "wrong"); code != http.StatusUnauthorized {
+			t.Fatalf("failure %d: %d, want 401", i+1, code)
+		}
+	}
+	binds := len(h.dir.Binds())
+	rec := h.do(http.MethodPost, "/api/auth/ldap/login", "", LDAPLoginRequest{Username: " ADA ", Password: "ada-pass"})
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "900" {
+		t.Fatalf("over the limit, other case and spaces: %d Retry-After %q, want 429 and 900", rec.Code, rec.Header().Get("Retry-After"))
+	}
+	if len(h.dir.Binds()) != binds {
+		t.Fatal("the directory was contacted over the limit")
+	}
+	// Another username is not affected.
+	if code, _ := h.ldapLogin("bob", "bob-pass"); code != http.StatusOK {
+		t.Fatalf("bob: %d", code)
+	}
+	// The window ends; a success clears the count.
+	h.mr.FastForward(ldapFailWindow + time.Second)
+	h.ldapLogin("ada", "wrong")
+	if code, _ := h.ldapLogin("ada", "ada-pass"); code != http.StatusOK {
+		t.Fatalf("after the window: %d", code)
+	}
+	for range ldapFailLimit - 1 {
+		h.ldapLogin("ada", "wrong")
+	}
+	if code, _ := h.ldapLogin("ada", "ada-pass"); code != http.StatusOK {
+		t.Fatalf("a success did not clear the count: %d", code)
+	}
+}
+
+// A directory outage is not counted against the username.
+func TestLDAPOutageDoesNotCountAsFailure(t *testing.T) {
+	h := newLDAPHarness(t)
+	h.dir.Close()
+	for range ldapFailLimit + 1 {
+		if code, _ := h.ldapLogin("ada", "ada-pass"); code != http.StatusServiceUnavailable {
+			t.Fatalf("directory down: %d, want 503", code)
+		}
+	}
+	if n, _ := h.mr.Get("ldap-fail:ada"); n != "" {
+		t.Fatalf("outages counted: %q", n)
+	}
+}
+
+// Ceyda's #65 review: the guards that no test proved.
+func TestLDAPLoginLimits(t *testing.T) {
+	h := newLDAPHarness(t)
+	// Over the length caps: refused without contacting the directory.
+	for _, req := range []LDAPLoginRequest{
+		{Username: strings.Repeat("a", maxLDAPUsername+1), Password: "x"},
+		{Username: "ada", Password: strings.Repeat("p", maxLDAPPassword+1)},
+	} {
+		if rec := h.do(http.MethodPost, "/api/auth/ldap/login", "", req); rec.Code != http.StatusUnauthorized {
+			t.Errorf("over the cap: %d, want 401", rec.Code)
+		}
+	}
+	if n := len(h.dir.Binds()); n != 0 {
+		t.Errorf("%d binds for requests over the caps", n)
+	}
+	// The per-IP limit: ldapLoginLimit sign-ins a minute.
+	for range ldapLoginLimit - 2 {
+		h.ldapLogin("bob", "bob-pass")
+	}
+	if rec := h.do(http.MethodPost, "/api/auth/ldap/login", "", LDAPLoginRequest{Username: "bob", Password: "bob-pass"}); rec.Code != http.StatusTooManyRequests {
+		t.Errorf("past the per-IP limit: %d, want 429", rec.Code)
+	}
+}
+
+// Ceyda's #65 review: the entry's DN is escaped in the group filter. A DN
+// with "*" would otherwise be a wildcard and match other people's groups.
+func TestLDAPGroupFilterEscapesTheDN(t *testing.T) {
+	star := person("a*", "star@example.com", "star-pass")
+	h := newLDAPHarness(t, star, person("ab", "ab@example.com", "ab-pass"), group(devsDN, "ab"), group(leadsDN, "ab"))
+	if code, body := h.ldapLogin("a*", "star-pass"); code != http.StatusOK {
+		t.Fatalf("sign-in: %d %s", code, body)
+	}
+	if teams := h.ldap.teamsOf(h.user("star@example.com").ID); len(teams) != 0 {
+		t.Fatalf("a* got ab's teams: %+v", teams)
+	}
+}
+
+// Ceyda's #65 review: TLS is verified, for ldaps:// and for StartTLS.
+func TestLDAPDirectoryTLS(t *testing.T) {
+	serverTLS, roots := ldaptest.Certificate(t)
+	service := ldaptest.Entry{DN: ldapServiceDN, Password: ldapServicePW, Attrs: map[string][]string{"objectClass": {"applicationProcess"}}}
+	entries := []ldaptest.Entry{service, person("ada", "ada@example.com", "ada-pass")}
+	box := testBox(t)
+	auth := func(dirURL string, startTLS bool, trusted bool) error {
+		t.Helper()
+		d := LDAPDirectory{Box: box}
+		if trusted {
+			d.TLSConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+		}
+		sealed, err := d.SealBindPassword(ldapServicePW)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := LDAPSettings{URL: dirURL, StartTLS: startTLS, BindDN: ldapServiceDN, SealedBindPassword: sealed, UserBaseDN: ldapPeople}
+		s.ApplyDefaults()
+		_, err = d.Authenticate(context.Background(), s, "ada", "ada-pass")
+		return err
+	}
+
+	ldaps := ldaptest.NewTLS(t, serverTLS, ldapServiceDN, entries...)
+	if err := auth(ldaps.URL, false, true); err != nil {
+		t.Errorf("ldaps with a trusted certificate: %v", err)
+	}
+	if err := auth(ldaps.URL, false, false); !errors.Is(err, ErrLDAPUnavailable) {
+		t.Errorf("ldaps with an untrusted certificate: %v, want unavailable", err)
+	}
+
+	plain := ldaptest.New(t, ldapServiceDN, entries...)
+	plain.StartTLSConfig = serverTLS
+	if err := auth(plain.URL, true, true); err != nil {
+		t.Errorf("StartTLS with a trusted certificate: %v", err)
+	}
+	if err := auth(plain.URL, true, false); !errors.Is(err, ErrLDAPUnavailable) {
+		t.Errorf("StartTLS with an untrusted certificate: %v, want unavailable", err)
+	}
+	// Only the trusted run bound (the service account, then ada); the
+	// untrusted one stopped at the handshake and sent no password.
+	if binds := plain.Binds(); len(binds) != 2 {
+		t.Errorf("binds over StartTLS = %v, want the trusted run's two only", binds)
+	}
+
+	noTLS := ldaptest.New(t, ldapServiceDN, entries...)
+	if err := auth(noTLS.URL, true, true); !errors.Is(err, ErrLDAPUnavailable) {
+		t.Errorf("StartTLS refused by the server: %v, want unavailable", err)
+	}
+	if n := len(noTLS.Binds()); n != 0 {
+		t.Errorf("bound in clear after StartTLS failed: %v", noTLS.Binds())
+	}
+}
+
+// Plain ldap:// sends every password in clear, so it needs start_tls,
+// except on localhost (#65 review).
+func TestCheckLDAPSettingsRefusesPlaintext(t *testing.T) {
+	base := LDAPSettings{BindDN: "cn=git2,dc=example,dc=org", UserBaseDN: "ou=people,dc=example,dc=org"}
+	for url, ok := range map[string]bool{
+		"ldap://ldap.example.org":  false,
+		"ldaps://ldap.example.org": true,
+		"ldap://localhost:389":     true,
+		"ldap://127.0.0.1:3389":    true,
+		"ldap://[::1]:389":         true,
+	} {
+		s := base
+		s.URL = url
+		s.ApplyDefaults()
+		if err := CheckLDAPSettings(s); (err == nil) != ok {
+			t.Errorf("%s: err %v, want ok %v", url, err, ok)
+		}
+	}
+	s := base
+	s.URL, s.StartTLS = "ldap://ldap.example.org", true
+	s.ApplyDefaults()
+	if err := CheckLDAPSettings(s); err != nil {
+		t.Errorf("ldap:// with start_tls: %v", err)
 	}
 }

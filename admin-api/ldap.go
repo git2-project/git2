@@ -129,28 +129,44 @@ func (h *Handler) PutLDAPSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The password to check with: the new one, else the stored one.
+	stored, err := h.deps.LDAPStore.GetLDAPSettings(r.Context())
+	configured := err == nil
+	if !configured && !errors.Is(err, authsvc.ErrLDAPNotConfigured) && !ldapStoreOK(w, err, "get ldap settings") {
+		return
+	}
+
+	// The stored bind password stays with the connection it was given for:
+	// it is reused only while url, start_tls and bind_dn are unchanged, so
+	// no request can send it to another server or bind it as someone else
+	// (#65 review). This holds when disabling too, or a disabled save could
+	// move the URL and a later enabling one send the password there.
+	sameConnection := configured && stored.URL == in.URL && stored.StartTLS == in.StartTLS && stored.BindDN == in.BindDN
+	if req.BindPassword == nil && !sameConnection {
+		msg := "bind_password is required"
+		if configured {
+			msg = "bind_password is required when url, start_tls or bind_dn change"
+		}
+		httpx.Error(w, http.StatusBadRequest, msg)
+		return
+	}
+
+	// Disabling needs no working directory: LDAP must be possible to turn
+	// off while the directory is down (#65 review).
 	var password string
-	if req.BindPassword != nil {
-		password = *req.BindPassword
-	} else {
-		stored, err := h.deps.LDAPStore.GetLDAPSettings(r.Context())
-		if errors.Is(err, authsvc.ErrLDAPNotConfigured) {
-			httpx.Error(w, http.StatusBadRequest, "bind_password is required")
-			return
-		}
-		if !ldapStoreOK(w, err, "get ldap settings") {
-			return
-		}
-		if password, err = h.deps.LDAP.BindPassword(stored); err != nil {
+	if in.Enabled {
+		if req.BindPassword != nil {
+			password = *req.BindPassword
+		} else if password, err = h.deps.LDAP.BindPassword(stored); err != nil {
 			slog.Error("admin: open ldap bind password", "err", err)
 			httpx.Error(w, http.StatusBadRequest, "the stored bind_password cannot be read; send it again")
 			return
 		}
-	}
-	if err := h.deps.LDAP.Check(r.Context(), in, password); err != nil {
-		httpx.Error(w, http.StatusBadRequest, err.Error())
-		return
+		if err := h.deps.LDAP.Check(r.Context(), in, password); err != nil {
+			httpx.Error(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	} else if req.BindPassword != nil {
+		password = *req.BindPassword
 	}
 	if req.BindPassword != nil {
 		sealed, err := h.deps.LDAP.SealBindPassword(password)
@@ -228,6 +244,9 @@ func (h *Handler) DeleteLDAPGroupMapping(w http.ResponseWriter, r *http.Request)
 
 func ldapStoreOK(w http.ResponseWriter, err error, op string) bool {
 	switch {
+	case errors.Is(err, authsvc.ErrLDAPIDAttributeLocked):
+		httpx.Error(w, http.StatusConflict, err.Error())
+		return false
 	case err == nil:
 		return true
 	case errors.Is(err, authsvc.ErrLDAPNotConfigured):

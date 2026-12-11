@@ -211,7 +211,16 @@ func (d LDAPDirectory) Authenticate(ctx context.Context, s LDAPSettings, usernam
 	entry := res.Entries[0]
 
 	if err := conn.Bind(entry.DN, password); err != nil {
-		if ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
+		// Any answer from the directory is "no", whatever its code:
+		// directories answer a locked or expired account with 53 or 19,
+		// and a different status would tell a caller without the password
+		// that the account exists (#65 review). Only a failure to get an
+		// answer (go-ldap's own codes, 200 and up) means unavailable.
+		var le *ldap.Error
+		if errors.As(err, &le) && le.ResultCode < ldap.ErrorNetwork {
+			if le.ResultCode != ldap.LDAPResultInvalidCredentials {
+				slog.Warn("ldap: user bind refused", "dn", entry.DN, "code", le.ResultCode, "reason", ldap.LDAPResultCodeMap[le.ResultCode])
+			}
 			return DirectoryUser{}, ErrLDAPBadCredentials
 		}
 		return DirectoryUser{}, unavailable("user bind", err)
