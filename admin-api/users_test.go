@@ -40,6 +40,9 @@ type memStore struct {
 	// lastAdmin, when set, is treated as the last active admin, as if
 	// another admin had just been removed concurrently.
 	lastAdmin uuid.UUID
+	// audit is the audit log; auditFail, when set, fails every write to it.
+	audit     []authsvc.AuditEntry
+	auditFail error
 }
 
 func newMemStore() *memStore {
@@ -247,7 +250,7 @@ func (h *harness) setOIDC(s authsvc.OIDCSettings) {
 	h.oidc = s
 	r := chi.NewRouter()
 	r.Route("/api", NewHandler(Deps{
-		Users: h.store, Teams: h.store, OIDCProviders: h.store, OIDC: s,
+		Users: h.store, Teams: h.store, OIDCProviders: h.store, OIDC: s, Audit: h.store,
 		JWT: h.jwt, Redis: h.redis,
 	}).Mount)
 	// A route behind RequireAuth only, like every Dash route: it reads no

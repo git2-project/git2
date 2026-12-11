@@ -7,6 +7,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 ## [Unreleased]
 
 ### Added
+- auth-svc, admin-api: audit log (WBS-11.2, FR-68): every admin action is recorded after it happens (actor, action, object, what changed, request id, client IP; never a secret), and `GET /api/admin/audit-log` searches it by actor, action or action prefix, object and time, newest first. The log is append-only: no update or delete route, and the table refuses `UPDATE`, `DELETE` and `TRUNCATE`. Recorded so far: the first admin's setup, users, teams and members, OIDC providers. A write that fails is logged in full instead. Design: `docs/design/audit-log-v0.md`
 - docs: the Dash lane's section of the Software Design Report (WBS-18.6) in `docs/reports/software-design-dash.md`: components and why dash-api decides repository access, the `dash_api` schema with merge requests, the REST groups and the gRPC calls behind them, a repository request, merging a merge request and following a live log, failures and quality attributes
 - web: Admin users screens (WBS-3.1): a section menu, the user list (search by username or email, role and status filters, paging), a new-user form, and a user page to change email and role, see teams, and disable or enable the account with a confirmation. Accounts without the admin role see an explanation instead of the pages
 - web: admin-api client in `@git2/api` (`listUsers`, `getUser`, `createUser`, `updateUser`) with types generated from `contracts/admin-api/openapi.yaml`; `User` carries the instance `role`
@@ -91,3 +92,4 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - `006_ci_inbox_and_attempts.sql`: job attempts in `ci_svc.jobs` (`attempt`, `retry_of`, `idempotency_key`, `triggered_by`) for ci-svc's `RetryJob`, and `ci_svc.inbox` for events delivered to ci-svc's `EventSink` (git2-runner #16, ADR 0010) (#34)
 - `007_ci_runner_health.sql`: `ci_svc.runners.health` and `ci_svc.jobs.container_stats` (with their times), the latest runner health report and job-container sample for monitoring in the console (git2-runner #51)
 - `008_auth_oidc.sql`: `auth_svc.oidc_providers` (client secret sealed with `GIT2_SECRET_KEY`) and `auth_svc.user_identities` (provider subject → user)
+- `015_auth_audit_log.sql`: `auth_svc.audit_log`, append-only (a trigger refuses `UPDATE`, `DELETE` and `TRUNCATE`), with indexes for searches by time, actor and action

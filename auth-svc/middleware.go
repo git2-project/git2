@@ -83,7 +83,9 @@ func RequirePermission(users UserFinder, p Permission) func(http.Handler) http.H
 				httpx.Error(w, http.StatusForbidden, "your role does not allow this")
 				return
 			}
-			next.ServeHTTP(w, r)
+			// The caller, as just read: Audit names them without a second
+			// lookup.
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey, u)))
 		})
 	}
 }

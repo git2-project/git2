@@ -22,7 +22,10 @@ type Deps struct {
 	OIDCProviders OIDCProviderStore
 	// OIDC holds GIT2_SECRET_KEY and GIT2_EXTERNAL_URL; providers cannot be
 	// saved without them.
-	OIDC  authsvc.OIDCSettings
+	OIDC authsvc.OIDCSettings
+	// Audit records every admin action and serves GET /admin/audit-log
+	// (FR-68, docs/design/audit-log-v0.md).
+	Audit authsvc.AuditStore
 	JWT   *authjwt.Manager
 	Redis *redis.Client
 }
@@ -62,6 +65,9 @@ func (h *Handler) Mount(r chi.Router) {
 		r.With(read).Get("/oidc-providers/{provider_id}", h.GetOIDCProvider)
 		r.With(write).Patch("/oidc-providers/{provider_id}", h.UpdateOIDCProvider)
 		r.With(write).Delete("/oidc-providers/{provider_id}", h.DeleteOIDCProvider)
+
+		// Read only: the log has no update or delete (FR-68).
+		r.With(read).Get("/audit-log", h.ListAuditLog)
 	})
 }
 

@@ -24,6 +24,8 @@ import (
 type memStore struct {
 	mu    sync.Mutex
 	users map[uuid.UUID]User
+	// audit is the audit log (RecordAudit and ListAudit in audit_test.go).
+	audit []AuditEntry
 	// fail, when set, is returned by every lookup to simulate a database fault.
 	fail error
 	// lookupDelay slows FindByID down, widening any race around it.
@@ -241,6 +243,7 @@ func newHarness(t *testing.T) *harness {
 	h, err := NewHandler(Deps{
 		Users: store,
 		Setup: store,
+		Audit: store,
 		JWT:   jwtMgr,
 		Redis: rdb,
 	})

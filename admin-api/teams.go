@@ -154,6 +154,10 @@ func (h *Handler) CreateTeam(w http.ResponseWriter, r *http.Request) {
 	if !h.teamStoreOK(w, err, "create team") {
 		return
 	}
+	h.audit(r, authsvc.AuditEntry{
+		Action: "team.create", ObjectType: "team", ObjectID: t.ID.String(), ObjectName: t.Name,
+		Details: map[string]any{"description": t.Description},
+	})
 	httpx.JSON(w, http.StatusCreated, toTeam(t))
 }
 
@@ -194,9 +198,20 @@ func (h *Handler) UpdateTeam(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	before, _ := h.deps.Teams.FindTeam(r.Context(), id)
 	t, err := h.deps.Teams.UpdateTeam(r.Context(), id, authsvc.TeamUpdate{Name: req.Name, Description: req.Description})
 	if !h.teamStoreOK(w, err, "update team") {
 		return
+	}
+	changes := map[string]any{}
+	if before.Name != t.Name {
+		changes["name"] = fromTo(before.Name, t.Name)
+	}
+	if before.Description != t.Description {
+		changes["description"] = fromTo(before.Description, t.Description)
+	}
+	if len(changes) > 0 {
+		h.audit(r, authsvc.AuditEntry{Action: "team.update", ObjectType: "team", ObjectID: id.String(), ObjectName: t.Name, Details: changes})
 	}
 	httpx.JSON(w, http.StatusOK, toTeam(t))
 }
@@ -206,9 +221,11 @@ func (h *Handler) DeleteTeam(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	before, _ := h.deps.Teams.FindTeam(r.Context(), id)
 	if !h.teamStoreOK(w, h.deps.Teams.DeleteTeam(r.Context(), id), "delete team") {
 		return
 	}
+	h.audit(r, authsvc.AuditEntry{Action: "team.delete", ObjectType: "team", ObjectID: id.String(), ObjectName: before.Name})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -275,6 +292,11 @@ func (h *Handler) PutTeamMember(w http.ResponseWriter, r *http.Request) {
 	if !h.teamStoreOK(w, err, "put team member") {
 		return
 	}
+	team, _ := h.deps.Teams.FindTeam(r.Context(), teamID)
+	h.audit(r, authsvc.AuditEntry{
+		Action: "team.member_put", ObjectType: "team", ObjectID: teamID.String(), ObjectName: team.Name,
+		Details: map[string]any{"user_id": userID.String(), "username": m.Username, "role": m.Role, "added": added},
+	})
 	status := http.StatusOK
 	if added {
 		status = http.StatusCreated
@@ -294,6 +316,12 @@ func (h *Handler) DeleteTeamMember(w http.ResponseWriter, r *http.Request) {
 	if !h.teamStoreOK(w, h.deps.Teams.DeleteTeamMember(r.Context(), teamID, userID), "delete team member") {
 		return
 	}
+	team, _ := h.deps.Teams.FindTeam(r.Context(), teamID)
+	member, _ := h.deps.Users.FindByID(r.Context(), userID)
+	h.audit(r, authsvc.AuditEntry{
+		Action: "team.member_remove", ObjectType: "team", ObjectID: teamID.String(), ObjectName: team.Name,
+		Details: map[string]any{"user_id": userID.String(), "username": member.Username},
+	})
 	w.WriteHeader(http.StatusNoContent)
 }
 
