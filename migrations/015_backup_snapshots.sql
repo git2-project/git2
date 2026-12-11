@@ -1,9 +1,10 @@
 -- backup-svc: snapshots, backup settings and the outbox in the backup_svc schema
 -- Contract: git2-deploy proto/backup/v1/backup.proto; design: git2-deploy
 -- docs/reports/software-design-platform.md §3.1. The bucket, its
--- credentials and the age recipient are not here: they are in git2.yaml,
--- so a restore needs only the bucket and the private key. The source of
--- truth for this file is git2's migrations/. Every statement is idempotent.
+-- credentials and the configured age recipient are not here: they are in
+-- git2.yaml, so a restore needs only the bucket and the private key. The
+-- source of truth for this file is git2's migrations/. Every statement is
+-- idempotent.
 CREATE SCHEMA IF NOT EXISTS backup_svc;
 
 -- One backup of the whole instance (backup.v1.Snapshot).
@@ -39,11 +40,11 @@ CREATE TABLE IF NOT EXISTS backup_svc.snapshots (
         CHECK (trigger IN ('manual', 'scheduled')),
     -- A manual snapshot names its admin; a scheduled one has none and no
     -- idempotency key.
-    CONSTRAINT snapshots_requested_by_check CHECK (
+    CONSTRAINT snapshots_trigger_requester_check CHECK (
         (trigger <> 'manual' OR requested_by_user_id IS NOT NULL)
         AND (trigger <> 'scheduled' OR (requested_by_user_id IS NULL AND request_id IS NULL))
     ),
-    CONSTRAINT snapshots_size_check CHECK (size_bytes >= 0 AND repository_count >= 0)
+    CONSTRAINT snapshots_counts_check CHECK (size_bytes >= 0 AND repository_count >= 0)
 );
 
 -- CreateSnapshot looks a retry up by its key.
@@ -61,22 +62,24 @@ CREATE UNIQUE INDEX IF NOT EXISTS snapshots_one_in_flight_key
 CREATE INDEX IF NOT EXISTS snapshots_created_idx
     ON backup_svc.snapshots (created_at DESC, id DESC);
 
--- The schedule and retention (backup.v1.BackupSettings), one row.
+-- The schedule and retention (backup.v1.BackupSettings). At most one row:
+-- singleton is always TRUE and is the primary key, as in auth_svc.setup_token.
 --   schedule:        five-field cron in UTC; NULL means the schedule in
 --                    git2.yaml (02:00 when it has none), '' turns
 --                    scheduled snapshots off. Set by UpdateBackupSettings.
 --   retention_count: succeeded snapshots to keep, 1 to 365
 CREATE TABLE IF NOT EXISTS backup_svc.backup_settings (
-    id                 SMALLINT    PRIMARY KEY DEFAULT 1,
+    singleton          BOOLEAN     NOT NULL DEFAULT TRUE,
     schedule           TEXT,
     retention_count    INTEGER     NOT NULL DEFAULT 7,
     updated_by_user_id UUID,
     updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT backup_settings_single_row_check CHECK (id = 1),
+    CONSTRAINT backup_settings_pkey PRIMARY KEY (singleton),
+    CONSTRAINT backup_settings_singleton CHECK (singleton),
     CONSTRAINT backup_settings_retention_check CHECK (retention_count BETWEEN 1 AND 365)
 );
 
-INSERT INTO backup_svc.backup_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+INSERT INTO backup_svc.backup_settings DEFAULT VALUES ON CONFLICT (singleton) DO NOTHING;
 
 -- Domain events (backup.v1.* in events.proto), written in the same
 -- transaction as the change they describe. A relay delivers pending rows at
