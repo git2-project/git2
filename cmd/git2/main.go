@@ -110,6 +110,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 		Setup:     store,
 		Providers: store,
 		OIDC:      oidcSettings,
+		PATs:      store,
 		JWT:       jwtMgr,
 		Redis:     rdb,
 	})
@@ -137,6 +138,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 		Commits:     gitv1.NewCommitServiceClient(gitConn),
 		JWT:         jwtMgr,
 		Redis:       rdb,
+		PATs:        store,
 		ExternalURL: cfg.ExternalURL,
 	})
 	if err != nil {

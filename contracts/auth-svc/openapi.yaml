@@ -4,13 +4,20 @@ info:
   version: 0.1.0-draft
   description: |
     Sign-in for both planes: accounts, the access/refresh token pair, and the
-    one-time setup of the first admin, and single sign-on through OIDC
-    providers. Design notes: docs/design/identity-v0.md and
-    docs/design/oidc-v0.md.
+    one-time setup of the first admin, single sign-on through OIDC
+    providers, and personal access tokens (PATs). Design notes:
+    docs/design/identity-v0.md, docs/design/oidc-v0.md and
+    docs/design/pat-v0.md.
 
     Tokens are never in response bodies. Sign-in and refresh return them in
     the `X-Access-Token` / `X-Refresh-Token` headers; send the access token as
     `Authorization: Bearer <token>`.
+
+    A personal access token (`git2_pat_…`) goes in the same header. It works
+    only where an operation lists the `pat` scheme (and on Git over HTTPS, as
+    the password), and a token without the `write` scope may only `GET` and
+    `HEAD`. Elsewhere a PAT answers 403, not 401: the token is not invalid,
+    so clients must keep it.
 
     Request bodies are a single JSON object of at most 64 KiB; unknown fields
     are rejected with 400. Every error is `{"error": "..."}`. A database or
@@ -25,6 +32,7 @@ servers:
 tags:
   - name: auth
   - name: oidc
+  - name: tokens
   - name: setup
 
 paths:
@@ -172,8 +180,10 @@ paths:
       tags: [auth]
       operationId: me
       summary: The signed-in user
+      description: Also takes a personal access token, so a client can check the one it holds.
       security:
         - bearer: []
+        - pat: []
       responses:
         '200':
           description: Current user.
@@ -191,6 +201,83 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/tokens:
+    get:
+      tags: [tokens]
+      operationId: listPersonalAccessTokens
+      summary: The caller's personal access tokens, newest first
+      description: Never returns a token's value, only its first characters.
+      security:
+        - bearer: []
+      responses:
+        '200':
+          description: The tokens.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PersonalAccessTokenList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SessionRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    post:
+      tags: [tokens]
+      operationId: createPersonalAccessToken
+      summary: Create a personal access token (FR-17)
+      description: |
+        The value is in the `X-Personal-Access-Token` header of this answer
+        and is never shown again; only its SHA-256 is stored. `["write"]` is
+        stored as `["read", "write"]`. A user holds at most 100 tokens.
+        `expires_at` is optional and has no upper bound.
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePersonalAccessTokenRequest' }
+      responses:
+        '201':
+          description: Created.
+          headers:
+            X-Personal-Access-Token: { $ref: '#/components/headers/X-Personal-Access-Token' }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PersonalAccessToken' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SessionRequired' }
+        '409':
+          description: The caller already has a token with this name, or already holds 100 tokens.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /auth/tokens/{token_id}:
+    delete:
+      tags: [tokens]
+      operationId: revokePersonalAccessToken
+      summary: Revoke a personal access token (FR-18)
+      description: The token is refused from the next request on.
+      security:
+        - bearer: []
+      parameters:
+        - name: token_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Revoked. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SessionRequired' }
+        '404':
+          description: No such token among the caller's.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/Unavailable' }
 
   /auth/oidc/providers:
     get:
@@ -440,6 +527,11 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Access token from `X-Access-Token`.
+    pat:
+      type: http
+      scheme: bearer
+      bearerFormat: git2_pat_ followed by 40 base62 characters
+      description: Personal access token, limited by its scopes.
 
   headers:
     OidcBindingCookie:
@@ -458,6 +550,9 @@ components:
     X-Access-Expires-In:
       description: Access token lifetime in seconds.
       schema: { type: integer }
+    X-Personal-Access-Token:
+      description: The new token's value, shown this once.
+      schema: { type: string, pattern: '^git2_pat_[0-9A-Za-z]{40}$' }
 
   responses:
     BadRequest:
@@ -467,6 +562,14 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
     Unauthorized:
       description: Missing, malformed, expired or revoked access token.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    SessionRequired:
+      description: |
+        A personal access token was used where only a signed-in session is
+        accepted, or a read-only token tried to write. The token is not
+        invalid: keep it.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -587,6 +690,58 @@ components:
       additionalProperties: false
       properties:
         refresh_token: { type: string }
+
+    TokenScope:
+      type: string
+      enum: [read, write]
+      description: '`read`: GET and HEAD, Git clone and fetch. `write`: also every other method and Git push.'
+
+    PersonalAccessToken:
+      type: object
+      required: [id, name, scopes, token_prefix, created_at, last_used_at, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        scopes:
+          type: array
+          items: { $ref: '#/components/schemas/TokenScope' }
+        token_prefix:
+          type: string
+          description: The first characters of the token, to recognise it.
+          examples: [git2_pat_AbCd]
+        created_at: { type: string, format: date-time }
+        last_used_at:
+          type: [string, 'null']
+          format: date-time
+          description: Updated at most once a minute.
+        expires_at: { type: [string, 'null'], format: date-time }
+
+    PersonalAccessTokenList:
+      type: object
+      required: [tokens]
+      properties:
+        tokens:
+          type: array
+          items: { $ref: '#/components/schemas/PersonalAccessToken' }
+
+    CreatePersonalAccessTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [name, scopes]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Trimmed; unique among the caller's tokens.
+        scopes:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/TokenScope' }
+        expires_at:
+          type: string
+          format: date-time
+          description: Optional; must be in the future. Without it the token does not expire.
 
     OidcExchangeResponse:
       allOf:

@@ -41,7 +41,19 @@ func (h *Handler) Mount(r chi.Router) {
 		// Logout works with or without a valid token, so it stays public.
 		r.With(ratelimit.ByIP(rdb, "auth-logout", logoutLimit, publicWindow)).Post("/logout", h.Logout)
 
-		r.With(RequireAuth(h.deps.JWT, rdb)).Get("/me", h.Me)
+		if h.deps.PATs != nil {
+			// The CLI checks its token with /me (FR-83), so /me takes PATs.
+			// Managing tokens takes a session: a leaked token cannot make more.
+			r.With(RequireAuth(h.deps.JWT, rdb, AcceptPATs(h.deps.PATs))).Get("/me", h.Me)
+			r.Route("/tokens", func(r chi.Router) {
+				r.Use(RequireAuth(h.deps.JWT, rdb))
+				r.Get("/", h.ListPATs)
+				r.Post("/", h.CreatePAT)
+				r.Delete("/{token_id}", h.DeletePAT)
+			})
+		} else {
+			r.With(RequireAuth(h.deps.JWT, rdb)).Get("/me", h.Me)
+		}
 
 		r.With(ratelimit.ByIP(rdb, "oidc-providers", oidcLimit, publicWindow)).Get("/oidc/providers", h.OIDCProviders)
 		r.With(ratelimit.ByIP(rdb, "oidc-start", oidcLimit, publicWindow)).Get("/oidc/{slug}/start", h.OIDCStart)
