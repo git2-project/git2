@@ -375,3 +375,40 @@ h1 .admin-status {
   color: var(--g2-error-bg);
   background: var(--g2-error-text);
 }
+
+/* Audit log (WBS-11.2) */
+.admin-date {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--g2-muted, inherit);
+}
+
+.admin-audit td {
+  vertical-align: top;
+}
+
+.admin-audit-details {
+  margin: 0;
+  font-size: 13px;
+}
+
+.admin-audit-origin {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+.admin-link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.admin-filters .admin-date input {
+  width: auto;
+}

@@ -1,6 +1,6 @@
 # Audit log v0
 
-Owner: Beste. Scope: WBS-11.2, Requirements Specification FR-68 (and FR-65, FR-100, which ask for their changes to be audited). The wire shape is in [`contracts/admin-api/openapi.yaml`](../../contracts/admin-api/openapi.yaml) (`GET /admin/audit-log`). The Admin page that reads it comes in its own PR.
+Owner: Beste. Scope: WBS-11.2, Requirements Specification FR-68 (and FR-65, FR-100, which ask for their changes to be audited). The wire shape is in [`contracts/admin-api/openapi.yaml`](../../contracts/admin-api/openapi.yaml) (`GET /admin/audit-log`), and Admin shows it at `/admin/audit-log`.
 
 ## What is recorded
 
@@ -57,6 +57,13 @@ Writing the entry in the same transaction as the change would close that gap. It
 | `from`, `to` | RFC 3339 times; `from` inclusive, `to` exclusive |
 
 Indexes cover the three searches FR-68 names: by time, by actor, and by action (with `text_pattern_ops` for the prefix).
+
+## The Admin page
+
+`/admin/audit-log`, in Admin's menu:
+- **The list:** a table, newest first: when, the actor (a link to their account), the action in words ("Disabled user"), what it was on (a link for users), and what changed ("role: user → admin", "client secret changed", "added bob as maintainer"). Under the details are the client IP and the request id, to find the request in the server log.
+- **Filters:** the actor's username, the kind of action (users, teams, sign-in providers, setup), and a date range; "To" includes that whole day. They live in the address, so a search can be linked to. "Load more" reads the next page.
+- **From a user's page:** "Changes to this account" opens the log for that user. For an admin, "Actions by …" opens what they did.
 
 ## Tests
 
