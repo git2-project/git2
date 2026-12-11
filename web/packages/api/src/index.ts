@@ -4,6 +4,8 @@ export type { RequestOptions } from "./client";
 export { hasSession, login, logout, me, register } from "./auth";
 export type { User } from "./auth";
 export { TOKENS_STORAGE_KEY } from "./tokens";
+export { createFirstAdmin, getSetupStatus } from "./setup";
+export type { CreateFirstAdminRequest } from "./setup";
 export { createUser, getUser, listUsers, updateUser } from "./admin";
 export type {
   AdminUser,

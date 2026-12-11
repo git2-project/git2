@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -75,17 +76,21 @@ func run(ctx context.Context, cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
+	// The setup wizard (WBS-11.1) takes the token: the operator opens it and
+	// pastes the token printed here.
+	wizard := strings.TrimSuffix(cfg.ExternalURL, "/") + "/admin/setup"
 	switch {
 	case setup.Done:
 	case setup.Token != "":
 		// Printed once: only its hash is stored.
-		slog.Warn("no admin yet: create the first one with POST /api/setup/admin and this one-time setup token",
-			"setup_token", setup.Token, "expires_at", setup.ExpiresAt)
+		slog.Warn("no admin yet: open the setup wizard and paste this one-time setup token to create the first admin",
+			"setup_wizard", wizard, "setup_token", setup.Token, "expires_at", setup.ExpiresAt)
 	case setup.Kept:
 		slog.Warn("no admin yet: the setup token printed by an earlier start is still valid; restart after it expires for a new one",
-			"expires_at", setup.ExpiresAt)
+			"setup_wizard", wizard, "expires_at", setup.ExpiresAt)
 	default:
-		slog.Info("no admin yet: setup token taken from GIT2_SETUP_TOKEN", "expires_at", setup.ExpiresAt)
+		slog.Info("no admin yet: open the setup wizard with the token from GIT2_SETUP_TOKEN",
+			"setup_wizard", wizard, "expires_at", setup.ExpiresAt)
 	}
 
 	// config.Load has already checked GIT2_EXTERNAL_URL, so this parse cannot fail.

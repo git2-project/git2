@@ -7,6 +7,8 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 ## [Unreleased]
 
 ### Added
+- admin-web: setup wizard at `/admin/setup` (WBS-11.1, FR-64): creates the first admin with the one-time setup token, signs them in and opens Admin; once an admin exists the address shows sign-in, and on a fresh install Admin's sign-in page sends people to the wizard. `@git2/api`: `getSetupStatus`, `createFirstAdmin`
+- git2 core: the startup log names the setup wizard's address next to the setup token
 - docs: the Dash lane's section of the Software Design Report (WBS-18.6) in `docs/reports/software-design-dash.md`: components and why dash-api decides repository access, the `dash_api` schema with merge requests, the REST groups and the gRPC calls behind them, a repository request, merging a merge request and following a live log, failures and quality attributes
 - web: Admin users screens (WBS-3.1): a section menu, the user list (search by username or email, role and status filters, paging), a new-user form, and a user page to change email and role, see teams, and disable or enable the account with a confirmation. Accounts without the admin role see an explanation instead of the pages
 - web: admin-api client in `@git2/api` (`listUsers`, `getUser`, `createUser`, `updateUser`) with types generated from `contracts/admin-api/openapi.yaml`; `User` carries the instance `role`
