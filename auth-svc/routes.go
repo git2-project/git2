@@ -16,6 +16,7 @@ const (
 	logoutLimit   = 30
 	refreshLimit  = 60
 	setupLimit    = 10
+	instanceLimit = 120
 	// oidcLimit is per client IP for each of start, callback and exchange.
 	// Behind a campus or company NAT many people share one IP, and a
 	// sign-in takes one of each; states and codes are single-use 256-bit
@@ -42,6 +43,10 @@ func (h *Handler) Mount(r chi.Router) {
 		r.With(ratelimit.ByIP(rdb, "auth-logout", logoutLimit, publicWindow)).Post("/logout", h.Logout)
 
 		r.With(RequireAuth(h.deps.JWT, rdb)).Get("/me", h.Me)
+
+		// The instance's name, for the sign-in pages: public, like the
+		// sign-in routes, and read on every sign-in page load.
+		r.With(ratelimit.ByIP(rdb, "auth-instance", instanceLimit, publicWindow)).Get("/instance", h.Instance)
 
 		r.With(ratelimit.ByIP(rdb, "oidc-providers", oidcLimit, publicWindow)).Get("/oidc/providers", h.OIDCProviders)
 		r.With(ratelimit.ByIP(rdb, "oidc-start", oidcLimit, publicWindow)).Get("/oidc/{slug}/start", h.OIDCStart)

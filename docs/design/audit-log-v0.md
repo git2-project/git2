@@ -20,8 +20,9 @@ Every admin action, after it has happened:
 | `oidc_provider.create` | the provider (slug) | `issuer`, `client_id`, `enabled` |
 | `oidc_provider.update` | the provider | the fields that changed as `{from, to}`; `client_secret: "changed"` |
 | `oidc_provider.delete` | the provider | `issuer` |
+| `settings.instance_update` | `settings` / `instance` | the fields that changed as `{from, to}` (`name`) |
 
-The LDAP routes (#65) add `ldap.*` actions when they merge. Instance settings (FR-65) and backup retention (FR-100) add theirs as they come.
+The LDAP routes (#65) add `ldap.*` actions when they merge. Backup retention (FR-100) adds its own as it comes.
 
 **Rules:**
 - **Only a change is an action.** A request that is refused (400, 403, 404, 409) records nothing, and neither does one that changes nothing, such as enabling an active account or setting a role it already has.

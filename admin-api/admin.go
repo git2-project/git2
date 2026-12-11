@@ -26,8 +26,12 @@ type Deps struct {
 	// Audit records every admin action and serves GET /admin/audit-log
 	// (FR-68, docs/design/audit-log-v0.md).
 	Audit authsvc.AuditStore
-	JWT   *authjwt.Manager
-	Redis *redis.Client
+	// Settings holds the instance settings (FR-65); ExternalURL is
+	// GIT2_EXTERNAL_URL, shown read-only next to them.
+	Settings    authsvc.SettingsStore
+	ExternalURL string
+	JWT         *authjwt.Manager
+	Redis       *redis.Client
 }
 
 type Handler struct {
@@ -68,6 +72,9 @@ func (h *Handler) Mount(r chi.Router) {
 
 		// Read only: the log has no update or delete (FR-68).
 		r.With(read).Get("/audit-log", h.ListAuditLog)
+
+		r.With(read).Get("/settings", h.GetSettings)
+		r.With(write).Patch("/settings/instance", h.UpdateInstanceSettings)
 	})
 }
 

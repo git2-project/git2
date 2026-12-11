@@ -43,6 +43,10 @@ type memStore struct {
 	// audit is the audit log; auditFail, when set, fails every write to it.
 	audit     []authsvc.AuditEntry
 	auditFail error
+	// instance and instanceMeta are the instance settings; nil is the
+	// defaults.
+	instance     *authsvc.InstanceSettings
+	instanceMeta authsvc.SettingsMeta
 }
 
 func newMemStore() *memStore {
@@ -251,6 +255,7 @@ func (h *harness) setOIDC(s authsvc.OIDCSettings) {
 	r := chi.NewRouter()
 	r.Route("/api", NewHandler(Deps{
 		Users: h.store, Teams: h.store, OIDCProviders: h.store, OIDC: s, Audit: h.store,
+		Settings: h.store, ExternalURL: "https://git.example.test",
 		JWT: h.jwt, Redis: h.redis,
 	}).Mount)
 	// A route behind RequireAuth only, like every Dash route: it reads no
