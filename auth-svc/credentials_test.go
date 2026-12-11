@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/git2-project/git2/internal/password"
 	"github.com/google/uuid"
@@ -56,6 +57,36 @@ func TestCredentialsCheck(t *testing.T) {
 				t.Fatalf("user = %v, want %v", u.ID, active.ID)
 			}
 		})
+	}
+}
+
+// An SSO-only account (no password) is refused for every password, even the
+// one the dummy hash was made from, and costs a bcrypt check like a wrong
+// password, so its timing does not reveal that the username exists.
+func TestCredentialsPasswordlessAccount(t *testing.T) {
+	sso := User{ID: uuid.New(), Username: "selin", IsActive: true}
+	creds, err := NewCredentials(usernames{users: map[string]User{"selin": sso}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if creds.dummyHash, err = password.Hash("dummy-password"); err != nil {
+		t.Fatal(err)
+	}
+	for _, pw := range []string{"", "dummy-password", "anything"} {
+		if _, err := creds.Check(context.Background(), "selin", pw); !errors.Is(err, ErrBadCredentials) {
+			t.Fatalf("password %q: err = %v, want ErrBadCredentials", pw, err)
+		}
+	}
+
+	// bcrypt takes milliseconds; comparing an empty hash takes microseconds.
+	elapsed := func(username string) time.Duration {
+		start := time.Now()
+		_, _ = creds.Check(context.Background(), username, "anything")
+		return time.Since(start)
+	}
+	unknown, passwordless := elapsed("nobody"), elapsed("selin")
+	if passwordless < unknown/4 {
+		t.Fatalf("passwordless account took %v, unknown user %v: the dummy hash was skipped", passwordless, unknown)
 	}
 }
 
