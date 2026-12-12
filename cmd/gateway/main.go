@@ -1,6 +1,6 @@
 // Command gateway is git2's one entry point (WBS-1.2): it routes /api to
-// git2 core after the token check, Git over HTTPS to git-svc after a password
-// sign-in, and serves the web apps. Contract: docs/api/gateway.md in
+// git2 core after the token check, Git over HTTPS to git-svc after a
+// personal access token sign-in, and serves the web apps. Contract: docs/api/gateway.md in
 // git2-deploy.
 package main
 
@@ -46,7 +46,14 @@ func run(ctx context.Context, cfg *gateway.Config) error {
 	}
 	defer rdb.Close()
 
-	git, closeGit, err := gitDeps(ctx, cfg, rdb)
+	pool, err := database.NewPostgresPool(ctx, cfg.PostgresDSN, poolSize)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	store := authsvc.NewPostgresStore(pool)
+
+	git, closeGit, err := gitDeps(cfg, rdb, store)
 	if err != nil {
 		return err
 	}
@@ -59,6 +66,7 @@ func run(ctx context.Context, cfg *gateway.Config) error {
 		Core:   cfg.CoreURL,
 		WebDir: cfg.WebDir,
 		Git:    git,
+		PATs:   store,
 		HSTS:   cfg.TLS(),
 	})
 	if err != nil {
@@ -128,36 +136,21 @@ func serve(ctx context.Context, servers []*listener) error {
 	return runErr
 }
 
-// gitPoolSize bounds the gateway's database connections. Each Git request
-// makes one short user lookup; the bcrypt check that follows, not the
-// query, is what takes time.
-const gitPoolSize = 4
+// poolSize bounds the gateway's database connections. Each API request with
+// a personal access token and each Git request makes one short token lookup.
+const poolSize = 4
 
-// gitDeps connects what the Git route needs: auth-svc's users for the
-// password check and git-svc for the repository lookup.
-func gitDeps(ctx context.Context, cfg *gateway.Config, rdb *redis.Client) (*gateway.GitDeps, func(), error) {
-	pool, err := database.NewPostgresPool(ctx, cfg.PostgresDSN, gitPoolSize)
-	if err != nil {
-		return nil, nil, err
-	}
-	creds, err := authsvc.NewCredentials(authsvc.NewPostgresStore(pool))
-	if err != nil {
-		pool.Close()
-		return nil, nil, err
-	}
+// gitDeps connects what the Git route needs: auth-svc's tokens for the
+// sign-in and git-svc for the repository lookup.
+func gitDeps(cfg *gateway.Config, rdb *redis.Client, store *authsvc.PostgresStore) (*gateway.GitDeps, func(), error) {
 	repos, conn, err := gateway.NewGitSvcRepos(cfg.GitSvcGRPC)
 	if err != nil {
-		pool.Close()
 		return nil, nil, err
 	}
-	closeAll := func() {
-		_ = conn.Close()
-		pool.Close()
-	}
 	return &gateway.GitDeps{
-		Creds:   creds,
+		Creds:   authsvc.NewCredentials(store),
 		Repos:   repos,
 		Limiter: gateway.NewSignInLimiter(rdb),
 		GitSvc:  cfg.GitSvcHTTP,
-	}, closeAll, nil
+	}, func() { _ = conn.Close() }, nil
 }

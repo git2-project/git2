@@ -143,7 +143,9 @@ func (h *Handler) OIDCStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		httpx.Error(w, http.StatusNotFound, "no enabled sign-in provider with this name")
+		// A browser navigation: a sign-in page loaded before an admin
+		// disabled the provider must not end on a JSON error (#92 review).
+		ssoRedirect(w, r, returnTo, ssoFailed)
 		return
 	}
 	pctx, cancel := context.WithTimeout(r.Context(), h.providerDeadline())
@@ -505,14 +507,17 @@ func (h *Handler) verifyCallback(ctx context.Context, p OIDCProvider, code strin
 // (docs/design/oidc-v0.md, "Which account the identity belongs to"):
 //
 //  1. a known identity: its account;
-//  2. a verified email that matches an account with the user role: link the
-//     identity to it;
+//  2. a verified email that matches an account with the user role and no
+//     password: link the identity to it;
 //  3. a verified email that no account has: create an account and link it;
 //  4. anything else is refused, nothing is created or linked:
 //     - an admin account has the email (email_in_use): v0 never links one
 //     automatically;
 //     - an account has the email, but it is not verified (email_in_use), or
 //     anyone who can set that address at the provider could take it over;
+//     - the account has a password (email_in_use): whoever set it, possibly
+//     someone who registered the address before its owner's first sign-in,
+//     would keep signing in with it (#96);
 //     - the account is already linked to another sub here (email_in_use);
 //     - no account has it and it is not verified (email_unverified), or the
 //     real owner, verified at another provider, would later be linked into
@@ -547,6 +552,10 @@ func (h *Handler) resolveOIDCUser(ctx context.Context, p OIDCProvider, c oidcCla
 		}
 		if existing.Role == RoleAdmin {
 			slog.Info("oidc: not linking an admin account by email", "provider", p.Slug, "user_id", existing.ID)
+			return User{}, ssoEmailInUse
+		}
+		if existing.PasswordHash != "" {
+			slog.Info("oidc: not linking an account with a password by email", "provider", p.Slug, "user_id", existing.ID)
 			return User{}, ssoEmailInUse
 		}
 		if err := store.LinkIdentity(ctx, p, c.Subject, existing.ID, email); err != nil {
