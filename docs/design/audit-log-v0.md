@@ -11,17 +11,20 @@ Every admin action, after it has happened:
 | `setup.first_admin` | the new admin | `email`. The actor is the new admin. |
 | `user.create` | the user | `email`, `role` |
 | `user.update` | the user | the fields that changed, each `{from, to}` (`email`, `role`) |
-| `user.disable`, `user.enable` | the user | `sessions_ended: false` when the account is off but its sessions could not be ended yet |
+| `user.disable`, `user.enable` | the user | `sessions_ended: false` when the account is off but its sessions could not be ended yet; the retry that ends them records `user.disable` with `sessions_ended: true` |
 | `team.create` | the team | `description` |
 | `team.update` | the team | `name`, `description` as `{from, to}` |
 | `team.delete` | the team | |
-| `team.member_put` | the team | `user_id`, `username`, `role`, `added` (new member or role change) |
+| `team.member_put` | the team | `user_id`, `username`, `role` (`{from, to}` on a change), `added`; `taken_over_from_ldap` when the admin took over a membership the LDAP sync made. The same role again records nothing |
 | `team.member_remove` | the team | `user_id`, `username` |
 | `oidc_provider.create` | the provider (slug) | `issuer`, `client_id`, `enabled` |
 | `oidc_provider.update` | the provider | the fields that changed as `{from, to}`; `client_secret: "changed"` |
 | `oidc_provider.delete` | the provider | `issuer` |
+| `ldap.settings_create`, `ldap.settings_update` | `ldap_settings` (named by its URL) | every field on create; the fields that changed as `{from, to}` on update; `bind_password: "changed"` |
+| `ldap.settings_delete` | `ldap_settings` | |
+| `ldap.mapping_create`, `ldap.mapping_delete` | the mapping (named by its group DN) | `team`, `role` (and `group_dn`, `team_id` on create) |
 
-The LDAP routes (#65) add `ldap.*` actions when they merge. Instance settings (FR-65) and backup retention (FR-100) add theirs as they come.
+Instance settings (FR-65) add theirs as they come. Backup actions an admin starts are recorded where they enter git2: admin-api (see "For other lanes").
 
 **Rules:**
 - **Only a change is an action.** A request that is refused (400, 403, 404, 409) records nothing, and neither does one that changes nothing, such as enabling an active account or setting a role it already has.
@@ -35,7 +38,7 @@ An action name is the object type, a dot, and a verb: `^[a-z][a-z_]*(\.[a-z][a-z
 
 `auth_svc.audit_log` (migration `015_auth_audit_log.sql`) is append-only:
 - **The API** has a read route and no other: no update or delete endpoint (FR-68's acceptance condition).
-- **The database** refuses `UPDATE`, `DELETE` and `TRUNCATE` on the table with a trigger, so a bug or a stray SQL session cannot change the log either. Only dropping the table removes rows, which a restore with `--clean` does on purpose before it loads the backup's rows back.
+- **The database** refuses `UPDATE`, `DELETE` and `TRUNCATE` on the table with a trigger, so a bug or a mistaken SQL session cannot change the log either. This protects against mistakes, not against the database owner, who can disable the trigger. Only dropping the table removes rows, which a restore with `--clean` does on purpose before it loads the backup's rows back.
 
 Rows are never pruned in v0. At a few hundred admin actions a day that is well under a gigabyte a year.
 
@@ -74,4 +77,5 @@ Indexes cover the three searches FR-68 names: by time, by actor, and by action (
 - **Backup (Ceyda):**
   - The table is in `auth_svc`, so the snapshot has it.
   - A restore that empties tables with `TRUNCATE` is refused by the trigger; one that drops and re-creates them (`pg_restore --clean`) works.
-  - When retention deletes snapshots (FR-100), it records `backup.snapshot_delete` entries. Without a signed-in actor, `actor_id` is null and `actor_username` names the job.
+  - **Admin-started backup actions** (a manual snapshot, a change of schedule or retention) reach backup-svc through admin-api, which records them like every other admin action.
+  - **Retention deletions are system events**, not admin actions. backup-svc already publishes them as `SnapshotDeleted` in `backup_svc.outbox` (#99). backup-svc never writes into `auth_svc`: each service keeps to its own schema.
