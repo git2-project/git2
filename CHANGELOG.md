@@ -72,6 +72,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - deps: `github.com/go-ldap/ldap/v3` v3.4.15
 
 ### Changed
+- auth-svc: `POST /api/auth/register` is development only (FR-20): git2 mounts it only when `ENVIRONMENT` is not `prod`, so a release has no unauthenticated account creation and answers 404. Accounts come from admins, the setup wizard, OIDC and LDAP
 - deps: git2-codeplane `v0.4.0` → `v0.5.0` in `go.mod`, for the merge request RPCs; nothing calls them yet (#78)
 - contracts: `git.v1` and `events.v1` references pinned to git2-codeplane `v0.5.0`; `events.v1` is unchanged, and the RPCs that were already there changed only in comments (page tokens are encoded, not encrypted) (#78)
 - deps: git2-codeplane `v0.1.0` → `v0.4.0` in `go.mod`, for the code-browsing RPCs; the gateway is unchanged (#57)

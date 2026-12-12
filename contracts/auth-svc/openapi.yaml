@@ -43,13 +43,16 @@ paths:
     post:
       tags: [auth]
       operationId: register
-      summary: Create an account
+      x-dev-only: true
+      summary: Create an account (development only)
       description: |
+        **Development only (FR-20).** git2 mounts this route only when
+        `ENVIRONMENT` is not `prod`. A release has no unauthenticated account
+        creation and answers 404: accounts come from admins
+        (`POST /api/admin/users`), the setup wizard, OIDC and LDAP.
+
         Email and username are trimmed and lowercased before validation.
         Rate limit: 10 requests per minute per client IP.
-
-        Planned: answers 403 when self-registration is turned off in the
-        instance settings (the default after setup).
       requestBody:
         required: true
         content:

@@ -38,7 +38,10 @@ func (h *Handler) Mount(r chi.Router) {
 
 	r.Route("/auth", func(r chi.Router) {
 		rdb := h.deps.Redis
-		r.With(ratelimit.ByIP(rdb, "auth-register", registerLimit, publicWindow)).Post("/register", h.Register)
+		// Self-registration exists in development only (FR-20).
+		if h.deps.Registration {
+			r.With(ratelimit.ByIP(rdb, "auth-register", registerLimit, publicWindow)).Post("/register", h.Register)
+		}
 		r.With(ratelimit.ByIP(rdb, "auth-login", loginLimit, publicWindow)).Post("/login", h.Login)
 		r.With(ratelimit.ByIP(rdb, "auth-refresh", refreshLimit, publicWindow)).Post("/refresh", h.Refresh)
 		// Logout works with or without a valid token, so it stays public.

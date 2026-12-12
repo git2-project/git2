@@ -337,7 +337,7 @@ func newOIDCHarness(t *testing.T) *oidcHarness {
 	store.providers = []OIDCProvider{p}
 
 	jwtMgr := authjwt.NewManager("test-secret-that-is-at-least-32-chars", time.Minute, time.Hour)
-	h, err := NewHandler(Deps{Users: store, Providers: store, OIDC: settings, JWT: jwtMgr, Redis: rdb})
+	h, err := NewHandler(Deps{Users: store, Providers: store, OIDC: settings, JWT: jwtMgr, Redis: rdb, Registration: true})
 	if err != nil {
 		t.Fatal(err)
 	}

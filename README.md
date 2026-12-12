@@ -72,7 +72,7 @@ Outside the devcontainer, `make deps` starts Redis from `docker-compose.dev.yml`
 
 | Method | Path | |
 | :--- | :--- | :--- |
-| `POST` | `/api/auth/register` | `{email, username, password}` → `201` user |
+| `POST` | `/api/auth/register` | `{email, username, password}` → `201` user. **Development only** (FR-20): not mounted when `ENVIRONMENT=prod` (404) |
 | `POST` | `/api/auth/login` | `{email, password}` → user; tokens in `X-Access-Token` / `X-Refresh-Token` headers |
 | `POST` | `/api/auth/refresh` | `{refresh_token}` → new token pair in the same headers; a replayed old token ends the session |
 | `POST` | `/api/auth/logout` | bearer access token + optional `{refresh_token}`; revokes both, always `200` |
