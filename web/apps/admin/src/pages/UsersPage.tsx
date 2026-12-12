@@ -1,9 +1,8 @@
 import { listUsers, type AdminUser, type InstanceRole } from "@git2/api";
-import { useAuth } from "@git2/ui";
+import { fullDate, timeAgo, useAuth } from "@git2/ui";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ErrorView, Loading } from "../components/Status";
-import { fullDate, timeAgo } from "../lib/format";
 
 type StatusFilter = "" | "active" | "disabled";
 
@@ -71,8 +70,8 @@ export function UsersPage() {
   const filtered = query !== "" || role !== "" || status !== "";
 
   return (
-    <section className="admin-page">
-      <header className="admin-page-header admin-page-header-row">
+    <section className="g2-page">
+      <header className="g2-page-header g2-page-header-row">
         <div>
           <h1>Users</h1>
           <p className="g2-muted">Accounts on this instance. Disabled accounts keep their history.</p>
@@ -139,7 +138,7 @@ export function UsersPage() {
                 <td>
                   <StatusBadge active={u.is_active} />
                 </td>
-                <td className="g2-muted admin-nowrap" title={fullDate(u.created_at)}>
+                <td className="g2-muted g2-nowrap" title={fullDate(u.created_at)}>
                   {timeAgo(u.created_at)}
                 </td>
               </tr>
@@ -149,7 +148,7 @@ export function UsersPage() {
       )}
 
       {!loading && !error && users.length === 0 && (
-        <div className="admin-empty">
+        <div className="g2-empty">
           <p>{filtered ? "No users match these filters." : "There are no users yet."}</p>
         </div>
       )}

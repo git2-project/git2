@@ -1,10 +1,12 @@
 import { act, render, screen } from "@testing-library/react";
+import { StrictMode } from "react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "./AuthProvider";
 import { RegisterPage } from "./RegisterPage";
 import { RequireAuth } from "./RequireAuth";
+import { SignInCallbackPage, pathInApp } from "./SignInCallbackPage";
 import { SignInPage } from "./SignInPage";
 
 const user = { id: "u1", email: "ada@git2.dev", username: "ada", created_at: "2026-10-29T00:00:00Z" };
@@ -17,11 +19,18 @@ function json(status: number, body: unknown, headers: Record<string, string> = {
 }
 
 const fetchMock = vi.fn<typeof fetch>();
+// The sign-in page lists the OIDC providers as it opens. That request is
+// answered here, apart from fetchMock, so each test's queued answers go to
+// the requests it is about.
+let providersAnswer: () => Response;
 
 beforeEach(() => {
   localStorage.clear();
   fetchMock.mockReset();
-  vi.stubGlobal("fetch", fetchMock);
+  providersAnswer = () => json(200, { providers: [] });
+  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input) === "/api/auth/oidc/providers" ? Promise.resolve(providersAnswer()) : fetchMock(input, init),
+  );
 });
 
 afterEach(() => {
@@ -30,12 +39,17 @@ afterEach(() => {
 
 const intro = { eyebrow: "e", headline: "h", highlight: "x", text: "t", features: [] };
 
-function renderApp(initialPath: string) {
-  return render(
-    <MemoryRouter initialEntries={[initialPath]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+function renderApp(initialPath: string, basename?: string, strict = false) {
+  const app = (
+    <MemoryRouter
+      initialEntries={[(basename ?? "") + initialPath]}
+      basename={basename}
+      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+    >
       <AuthProvider>
         <Routes>
           <Route path="/sign-in" element={<SignInPage plane="Dash" intro={intro} otherPlane={{ label: "Admin", href: "/admin/" }} registerPath="/register" />} />
+          <Route path="/sign-in/callback" element={<SignInCallbackPage />} />
           <Route path="/register" element={<RegisterPage plane="Dash" intro={intro} />} />
           <Route element={<RequireAuth />}>
             <Route path="/" element={<p>home page</p>} />
@@ -43,8 +57,10 @@ function renderApp(initialPath: string) {
           </Route>
         </Routes>
       </AuthProvider>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+  // strict runs effects twice, as the apps do in development.
+  return render(strict ? <StrictMode>{app}</StrictMode> : app);
 }
 
 async function fillAndSubmit(email: string, password: string) {
@@ -180,6 +196,118 @@ describe("sign-in flow", () => {
     await u.click(screen.getByRole("button", { name: "Switch to light theme" }));
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(localStorage.getItem("git2.theme")).toBe("light");
+  });
+});
+
+describe("sign-in through a provider", () => {
+  const providers = [
+    { slug: "acme", display_name: "Acme SSO" },
+    { slug: "campus", display_name: "Campus" },
+  ];
+
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("offers a button per provider that comes back to the page asked for", async () => {
+    providersAnswer = () => json(200, { providers });
+    renderApp("/repos");
+
+    const acme = await screen.findByRole("link", { name: "Continue with Acme SSO" });
+    expect(acme).toHaveAttribute("href", "/api/auth/oidc/acme/start?return_to=%2Frepos");
+    expect(screen.getByRole("link", { name: "Continue with Campus" })).toBeInTheDocument();
+    expect(screen.getByText("or sign in with your password")).toBeInTheDocument();
+  });
+
+  it("puts Admin's prefix in the return path", async () => {
+    providersAnswer = () => json(200, { providers });
+    renderApp("/repos", "/admin");
+
+    const acme = await screen.findByRole("link", { name: "Continue with Acme SSO" });
+    expect(acme).toHaveAttribute("href", "/api/auth/oidc/acme/start?return_to=%2Fadmin%2Frepos");
+  });
+
+  it("keeps the password form alone when the providers cannot be listed", async () => {
+    providersAnswer = () => json(503, { error: "could not list sign-in providers, try again" });
+    renderApp("/sign-in");
+
+    expect(await screen.findByLabelText("Email")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Continue with/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("or sign in with your password")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["cancelled", "Sign-in was cancelled."],
+    ["email_unverified", "has not verified your email address"],
+    ["expired", "started in another browser"],
+    ["something_new", "Sign-in failed."],
+  ])("explains sso_error=%s", async (reason, text) => {
+    renderApp(`/sign-in?sso_error=${reason}`);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(text);
+  });
+
+  it("takes the code out of the address bar, signs in and goes where the sign-in started", async () => {
+    window.history.replaceState(null, "", "/sign-in/callback?code=c0de");
+    fetchMock.mockResolvedValueOnce(
+      json(200, { message: "login successful", user, return_to: "/repos" }, {
+        "X-Access-Token": "a1",
+        "X-Refresh-Token": "r1",
+        "X-Access-Expires-In": "900",
+      }),
+    );
+    renderApp("/sign-in/callback", undefined, true);
+
+    expect(await screen.findByText("repos page")).toBeInTheDocument();
+    expect(window.location.search).toBe("");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [path, init] = fetchMock.mock.calls[0];
+    expect(path).toBe("/api/auth/oidc/exchange");
+    expect(init?.body).toBe(JSON.stringify({ code: "c0de" }));
+    expect(localStorage.getItem("git2.tokens")).not.toBeNull();
+  });
+
+  it("maps Admin's return path into its router", async () => {
+    window.history.replaceState(null, "", "/admin/sign-in/callback?code=c0de");
+    fetchMock.mockResolvedValueOnce(
+      json(200, { message: "login successful", user, return_to: "/admin/repos" }, {
+        "X-Access-Token": "a1",
+        "X-Refresh-Token": "r1",
+        "X-Access-Expires-In": "900",
+      }),
+    );
+    renderApp("/sign-in/callback", "/admin");
+
+    expect(await screen.findByText("repos page")).toBeInTheDocument();
+  });
+
+  it("sends a used or foreign code back to sign-in with a reason", async () => {
+    window.history.replaceState(null, "", "/sign-in/callback?code=used");
+    fetchMock.mockResolvedValueOnce(json(401, { error: "invalid or expired sign-in code" }));
+    renderApp("/sign-in/callback");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("started in another browser");
+    expect(localStorage.getItem("git2.tokens")).toBeNull();
+  });
+
+  it("treats a callback without a code as failed", async () => {
+    window.history.replaceState(null, "", "/sign-in/callback");
+    renderApp("/sign-in/callback");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sign-in failed.");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["/", "/x/y?q=1", "/x/y?q=1"],
+    ["/admin", "/admin", "/"],
+    ["/admin", "/admin/users/1", "/users/1"],
+    ["/admin", "/admin?tab=a", "/?tab=a"],
+    ["/admin", "/ada/web", null],
+    ["/admin", "/administrator", null],
+    ["/admin", "/abcdef/g", null],
+  ])("maps %s + %s to %s", (base, path, want) => {
+    expect(pathInApp(base, path)).toBe(want);
   });
 });
 

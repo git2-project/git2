@@ -1,5 +1,4 @@
-// timeAgo and fullDate are Dash's (apps/dash/src/lib/format.ts), so dates
-// read the same in both planes.
+// Dates and sizes as Dash and Admin show them, so both planes read alike.
 
 const units = [
   { limit: 60, div: 1, unit: "second" },
@@ -23,4 +22,11 @@ export function timeAgo(iso: string, now = Date.now()): string {
 // fullDate is the tooltip for timeAgo: the date and time in the viewer's zone.
 export function fullDate(iso: string): string {
   return new Date(iso).toLocaleString();
+}
+
+// fileSize formats bytes as "512 B", "1.4 KiB", "3.2 MiB".
+export function fileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }

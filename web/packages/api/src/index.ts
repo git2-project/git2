@@ -1,8 +1,17 @@
 export { ApiError } from "./errors";
 export { REFRESH_LOCK_NAME, onSessionEnd, refreshSession, request } from "./client";
 export type { RequestOptions } from "./client";
-export { hasSession, login, logout, me, register } from "./auth";
-export type { User } from "./auth";
+export {
+  exchangeOidcCode,
+  hasSession,
+  listSignInProviders,
+  login,
+  logout,
+  me,
+  oidcStartUrl,
+  register,
+} from "./auth";
+export type { OidcSignIn, SignInProvider, User } from "./auth";
 export { TOKENS_STORAGE_KEY } from "./tokens";
 export { createUser, getUser, listUsers, updateUser } from "./admin";
 export type {

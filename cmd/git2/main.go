@@ -105,12 +105,23 @@ func run(ctx context.Context, cfg *config.Config) error {
 	if !oidcSettings.On() {
 		slog.Info("OIDC single sign-on is off: set GIT2_SECRET_KEY to turn it on")
 	}
+	// LDAP uses the same key, for the service account's password.
+	// Plain ldap:// to another host only outside prod: a dev directory in
+	// another container (docs/design/ldap-v0.md).
+	ldapDir := authsvc.LDAPDirectory{Box: oidcSettings.Box, AllowPlaintext: cfg.Environment != "prod"}
+	if !ldapDir.On() {
+		slog.Info("LDAP sign-in is off: set GIT2_SECRET_KEY to turn it on")
+	}
 	jwtMgr := authjwt.NewManager(cfg.JWTSecret, cfg.AccessTokenExpiry, cfg.RefreshTokenExpiry)
 	auth, err := authsvc.NewHandler(authsvc.Deps{
 		Users:     store,
 		Setup:     store,
 		Providers: store,
 		OIDC:      oidcSettings,
+		PATs:      store,
+		SSHKeys:   store,
+		LDAPStore: store,
+		LDAP:      ldapDir,
 		JWT:       jwtMgr,
 		Redis:     rdb,
 	})
@@ -119,6 +130,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 	}
 	admin := adminapi.NewHandler(adminapi.Deps{
 		Users: store, Teams: store, OIDCProviders: store, OIDC: oidcSettings,
+		LDAPStore: store, LDAP: ldapDir,
 		JWT: jwtMgr, Redis: rdb,
 	})
 
@@ -156,6 +168,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 		Pipelines:   pipelines,
 		JWT:         jwtMgr,
 		Redis:       rdb,
+		PATs:        store,
 		ExternalURL: cfg.ExternalURL,
 	})
 	if err != nil {

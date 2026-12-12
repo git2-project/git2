@@ -33,21 +33,21 @@ export function NewUserPage() {
   }
 
   return (
-    <section className="admin-page admin-narrow">
-      <header className="admin-page-header">
+    <section className="g2-page g2-narrow">
+      <header className="g2-page-header">
         <p className="admin-crumb">
           <Link to="/users">Users</Link>
         </p>
         <h1>New user</h1>
       </header>
 
-      <form className="admin-form" onSubmit={onSubmit} noValidate>
+      <form className="g2-page-form" onSubmit={onSubmit} noValidate>
         {error && (
           <p className="g2-error" role="alert">
             {error}
           </p>
         )}
-        <div className="admin-field">
+        <div className="g2-field">
           <label htmlFor="user-email">Email</label>
           <input
             id="user-email"
@@ -61,7 +61,7 @@ export function NewUserPage() {
             onChange={(e) => setEmail(e.target.value)}
           />
         </div>
-        <div className="admin-field">
+        <div className="g2-field">
           <label htmlFor="user-username">Username</label>
           <input
             id="user-username"
@@ -73,14 +73,14 @@ export function NewUserPage() {
             value={username}
             onChange={(e) => setUsername(e.target.value)}
           />
-          <p id="user-username-hint" className="g2-muted admin-hint">
+          <p id="user-username-hint" className="g2-muted g2-hint">
             3 to 39 lowercase letters, digits, <code>_</code> and <code>-</code>, starting with a letter or digit. It
             appears in repository URLs and cannot be changed later.
           </p>
         </div>
-        <div className="admin-field">
+        <div className="g2-field">
           <label htmlFor="user-password">Initial password</label>
-          <div className="admin-input-row">
+          <div className="g2-field-row">
             <input
               id="user-password"
               type={showPassword ? "text" : "password"}
@@ -100,11 +100,11 @@ export function NewUserPage() {
               {showPassword ? "Hide" : "Show"}
             </button>
           </div>
-          <p id="user-password-hint" className="g2-muted admin-hint">
+          <p id="user-password-hint" className="g2-muted g2-hint">
             8 to 72 characters. Give it to the user over a channel you trust.
           </p>
         </div>
-        <fieldset className="admin-field admin-choice">
+        <fieldset className="g2-field admin-choice">
           <legend>Role</legend>
           <label>
             <input type="radio" name="role" checked={role === "user"} onChange={() => setRole("user")} />
@@ -121,7 +121,7 @@ export function NewUserPage() {
             </span>
           </label>
         </fieldset>
-        <div className="admin-form-actions">
+        <div className="g2-form-actions">
           <button type="submit" className="g2-button g2-primary" disabled={submitting || !complete}>
             {submitting ? "Creating…" : "Create user"}
           </button>

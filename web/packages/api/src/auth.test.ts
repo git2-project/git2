@@ -1,5 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, REFRESH_LOCK_NAME, login, logout, me, onSessionEnd } from "./index";
+import {
+  ApiError,
+  REFRESH_LOCK_NAME,
+  exchangeOidcCode,
+  listSignInProviders,
+  login,
+  logout,
+  me,
+  oidcStartUrl,
+  onSessionEnd,
+} from "./index";
 import { loadTokens, saveTokens } from "./tokens";
 
 const user = { id: "u1", email: "a@b.co", username: "ada", created_at: "2026-10-29T00:00:00Z" };
@@ -192,5 +202,40 @@ describe("stored tokens", () => {
 
     expect(loadTokens()).toBeNull();
     expect(localStorage.getItem("git2.tokens")).toBeNull();
+  });
+});
+
+describe("OIDC sign-in", () => {
+  it("lists the enabled providers", async () => {
+    const providers = [{ slug: "acme", display_name: "Acme SSO" }];
+    fetchMock.mockResolvedValueOnce(json(200, { providers }));
+
+    await expect(listSignInProviders()).resolves.toEqual(providers);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/auth/oidc/providers");
+  });
+
+  it("builds the start URL with the full return path", () => {
+    expect(oidcStartUrl("acme", "/admin/users?q=a b")).toBe(
+      "/api/auth/oidc/acme/start?return_to=%2Fadmin%2Fusers%3Fq%3Da+b",
+    );
+    expect(oidcStartUrl("a/b", "/")).toBe("/api/auth/oidc/a%2Fb/start?return_to=%2F");
+  });
+
+  it("trades the code for a token pair and returns where to go", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { message: "login successful", user, return_to: "/ada/web" }, tokenHeaders("a1", "r1")));
+
+    await expect(exchangeOidcCode("c0de")).resolves.toEqual({ user, returnTo: "/ada/web" });
+    expect(loadTokens()).toMatchObject({ access: "a1", refresh: "r1" });
+    const [path, init] = fetchMock.mock.calls[0];
+    expect(path).toBe("/api/auth/oidc/exchange");
+    expect(init).toMatchObject({ method: "POST", body: JSON.stringify({ code: "c0de" }) });
+  });
+
+  it("keeps a stored session when the code is refused", async () => {
+    saveTokens({ access: "a0", refresh: "r0", accessExpiresAt: Date.now() + 60_000 });
+    fetchMock.mockResolvedValueOnce(json(401, { error: "invalid or expired sign-in code" }));
+
+    await expect(exchangeOidcCode("used")).rejects.toMatchObject({ status: 401 });
+    expect(loadTokens()).toMatchObject({ access: "a0", refresh: "r0" });
   });
 });

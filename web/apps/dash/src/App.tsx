@@ -1,4 +1,4 @@
-import { AppShell, RegisterPage, RequireAuth, SignInPage } from "@git2/ui";
+import { AppShell, RegisterPage, RequireAuth, SignInCallbackPage, SignInPage } from "@git2/ui";
 import { Navigate, Route, Routes } from "react-router-dom";
 import "./dash.css";
 import { dashIntro } from "./intro";
@@ -36,6 +36,7 @@ export function App() {
           />
         }
       />
+      <Route path="/sign-in/callback" element={<SignInCallbackPage />} />
       {import.meta.env.DEV && (
         <Route path="/register" element={<RegisterPage plane="Dash" intro={dashIntro} />} />
       )}

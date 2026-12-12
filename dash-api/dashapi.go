@@ -70,6 +70,9 @@ type Deps struct {
 
 	JWT   *authjwt.Manager
 	Redis *redis.Client
+	// PATs lets personal access tokens call Dash's routes within their
+	// scopes (docs/design/pat-v0.md). Nil refuses them with 403.
+	PATs authsvc.PATVerifier
 
 	// ExternalURL is scheme://host[:port] without a trailing slash, for
 	// clone URLs (config.Config.ExternalURL).
@@ -97,7 +100,11 @@ func NewHandler(deps Deps) (*Handler, error) {
 // Mount registers the Dash routes on r, which is mounted at /api.
 func (h *Handler) Mount(r chi.Router) {
 	r.Group(func(r chi.Router) {
-		r.Use(authsvc.RequireAuth(h.deps.JWT, h.deps.Redis))
+		var patOpts []authsvc.AuthOption
+		if h.deps.PATs != nil {
+			patOpts = append(patOpts, authsvc.AcceptPATs(h.deps.PATs))
+		}
+		r.Use(authsvc.RequireAuth(h.deps.JWT, h.deps.Redis, patOpts...))
 
 		r.Get("/repos", h.listRepositories)
 		r.Post("/repos", h.createRepository)

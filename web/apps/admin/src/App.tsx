@@ -1,4 +1,4 @@
-import { AppShell, RequireAuth, SignInPage } from "@git2/ui";
+import { AppShell, RequireAuth, SignInCallbackPage, SignInPage } from "@git2/ui";
 import { Navigate, Route, Routes } from "react-router-dom";
 import "./admin.css";
 import { AdminLayout } from "./AdminLayout";
@@ -15,6 +15,7 @@ export function App() {
   return (
     <Routes>
       <Route path="/sign-in" element={<SignInPage plane="Admin" intro={adminIntro} otherPlane={dashPlane} />} />
+      <Route path="/sign-in/callback" element={<SignInCallbackPage />} />
       <Route element={<RequireAuth />}>
         <Route element={<AppShell plane="Admin" otherPlane={dashPlane} />}>
           <Route element={<AdminLayout />}>
