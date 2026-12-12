@@ -39,6 +39,8 @@ export interface paths {
          *     shape as one entry here without `name`: `{"status": "ok" |
          *     "unhealthy", "checks": {"postgres": "up" | "down", "redis": ...},
          *     "checked_at": ...}`, 200 when every check is up, 503 otherwise.
+         *     Use it for readiness; `/livez` (200 while git2 serves) is the
+         *     liveness check.
          *
          *     This route needs Postgres to check the caller's role, so while
          *     git2's database is down it answers 503 and only `/healthz` tells.

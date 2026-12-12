@@ -74,7 +74,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - deps: `github.com/go-ldap/ldap/v3` v3.4.15
 
 ### Changed
-- git2 core: `/healthz` reports Postgres and Redis (FR-07) in ci-svc's shape, `{"status", "checks", "checked_at"}`, and answers 503 while either is down, so the gateway's `/readyz` turns not ready; checks run every 10 s in the background, never per request (`internal/health`, `docs/design/health-v0.md`)
+- git2 core: `/healthz` reports Postgres and Redis (FR-07) in ci-svc's shape, `{"status", "checks", "checked_at"}`, and answers 503 while either is down, so the gateway's `/readyz` turns not ready; checks run every 10 s in the background, never per request (`internal/health`, `docs/design/health-v0.md`); new `/livez` (200 while serving) is the liveness check, `/healthz` the readiness one
 - deps: git2-codeplane `v0.4.0` → `v0.5.0` in `go.mod`, for the merge request RPCs; nothing calls them yet (#78)
 - contracts: `git.v1` and `events.v1` references pinned to git2-codeplane `v0.5.0`; `events.v1` is unchanged, and the RPCs that were already there changed only in comments (page tokens are encoded, not encrypted) (#78)
 - deps: git2-codeplane `v0.1.0` → `v0.4.0` in `go.mod`, for the code-browsing RPCs; the gateway is unchanged (#57)

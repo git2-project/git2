@@ -13,6 +13,7 @@ What git2 reports about itself and the services next to it, and how Admin shows 
   The status code is 200 when every check is `up`, and 503 otherwise.
 - **Checks run in the background,** every 10 s, each bounded by 3 s (`internal/health.Checker`). A request only reads the last result. So `/healthz` cannot be used to make git2 ping its database, and it answers at once while a dependency hangs.
 - **The answer says only up or down.** No error text and no host names. The log records each change (`health: dependency down`, `health: dependency up again`) with the error.
+- **Liveness is `/livez`, not `/healthz`.** `/livez` answers 200 while the process serves; use it for liveness probes. A restart does not bring a database back, so a liveness probe on `/healthz` would restart git2 for nothing while Postgres is down. `/healthz` is for readiness.
 - **The gateway's `/readyz` reads this endpoint.** While Postgres or Redis is down, git2 is therefore not ready there either. The gateway's own `/healthz` stays a plain liveness check.
 
 ## Admin → Health

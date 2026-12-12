@@ -24,6 +24,7 @@ import (
 	"github.com/git2-project/git2/internal/config"
 	"github.com/git2-project/git2/internal/database"
 	"github.com/git2-project/git2/internal/health"
+	"github.com/git2-project/git2/internal/httpx"
 	authjwt "github.com/git2-project/git2/internal/jwt"
 	"github.com/git2-project/git2/internal/realip"
 	"github.com/git2-project/git2/internal/secretbox"
@@ -178,8 +179,13 @@ func run(ctx context.Context, cfg *config.Config) error {
 	// realip first, so the logger and the rate limits see the client, not the gateway.
 	r.Use(realip.FromTrusted(cfg.TrustedProxies), middleware.RequestID, middleware.Logger, middleware.Recoverer, middleware.Timeout(30*time.Second))
 	// 503 while Postgres or Redis is down, which takes git2 out of the
-	// gateway's /readyz too.
+	// gateway's /readyz too: use it for readiness.
 	r.Method(http.MethodGet, "/healthz", checker.Handler())
+	// Liveness: 200 while the process serves. A restart does not bring a
+	// database back, so a liveness probe must not use /healthz.
+	r.Get("/livez", func(w http.ResponseWriter, _ *http.Request) {
+		httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
 	r.Route("/api", func(r chi.Router) {
 		auth.Mount(r)
 		admin.Mount(r)
