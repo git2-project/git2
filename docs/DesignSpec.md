@@ -73,7 +73,7 @@
 
 ### 2.2 Deployment view
 
-*Draft (Platform & Backup).* Compose publishes only 443 and 80; Helm uses the gateway's LoadBalancer. The detail is in 3.2.2. Build hosts are the CI lane (3.1).
+*Draft (Platform & Backup).* With TLS, Compose publishes 443 and 80, and 9091 when CI is on. Without TLS the gateway is on loopback 8080. Helm uses the gateway's LoadBalancer. Detail is in 3.2.2. Build hosts are the CI lane (3.1).
 
 ### 2.3 Events between services
 
@@ -516,10 +516,10 @@ flowchart LR
   backup -- "snapshot" --> bucket
 ```
 
-*Figure 3.2-1. The gateway is the only public entry. Arrows point from the caller.*
+*Figure 3.2-1. Clients reach the instance through the gateway. Arrows point from the caller.*
 
-- **The gateway is its own process and the only public port** (ADR 0004). It holds nothing durable: TLS, HSTS, the HTTP redirect, both web apps, and the sign-in check, which reuses auth-svc. It strips client `X-Git2-*`, `X-Real-IP` and `X-Forwarded-*` and sets its own (FR-99). An API call has a 30 s timeout; a push is streamed, and a silent stream is cut after 5 minutes.
-- **migrate applies git2's migrations and exits.** Services wait for it. Redis is not persisted and is not in a snapshot (NFR-21). Compose publishes only 443 and 80. Helm uses the gateway's LoadBalancer, a migrate Job and a NetworkPolicy, with one git-svc per volume (NFR-25). Containers are non-root, read-only, with no capabilities (NFR-35).
+- **The gateway is its own process** (ADR 0004). It holds nothing durable: TLS, HSTS, the HTTP redirect, both web apps, and the sign-in check, which reuses auth-svc. It strips client `X-Git2-*`, `X-Real-IP` and `X-Forwarded-*` and sets its own (FR-99). An API call has a 30 s timeout; a push is streamed, and a silent stream is cut after 5 minutes.
+- **migrate applies git2's migrations and exits.** Services wait for it. Redis is not persisted and is not in a snapshot (NFR-21). With TLS, Compose publishes 443 and 80, and the runner port 9091 when CI is on. Without TLS the gateway is on loopback 8080. Helm uses the gateway's LoadBalancer, a migrate Job and a NetworkPolicy, with one git-svc per volume (NFR-25). Service containers are non-root and read-only, with no capabilities (NFR-35). The one-shot that prepares the CI bucket runs as root.
 
 | ADR | Decision |
 |---|---|
@@ -561,7 +561,7 @@ erDiagram
 *Figure 3.2-2. Schema `backup_svc`, designed from `backup.v1`. The migration is git2 #99 and lands with WBS-12.3.*
 
 - At most one snapshot is `PENDING` or `RUNNING`. The same `request_id` returns that snapshot. A different `CreateSnapshot` gets `ABORTED`.
-- Bucket credentials and the age private key stay in `git2.yaml` and are not returned. The public recipient is stored on the snapshot and shown read-only with the destination (FR-65, NFR-05).
+- Bucket credentials and the public age recipient stay in `git2.yaml`. The recipient is shown read-only with the destination (FR-65). The private key stays with the operator, off the server, and is not in the snapshot (NFR-05).
 
 Format version 1 (`docs/api/snapshot-format.md` in git2-deploy):
 
@@ -585,7 +585,7 @@ backups/latest            the newest succeeded snapshot, written last
 | Snapshot format v1 | the writer; `git2ctl restore` reads it | No RPC. A restore works with no instance running |
 | `git2ctl` | operators | `install` and `upgrade` are built; `restore` comes with WBS-12.3 |
 
-The API needs an access token or a personal access token (FR-03). Git over HTTPS is HTTP Basic with the username and password until personal access tokens exist (FR-27). The gateway answers `401` for a missing, expired or tampered token, and for a revoked one when Redis answers, before git2 core; `404`, never `403`, for a hidden repository; and `429` with `Retry-After` after 30 Git failures per IP or 100 per username in 10 minutes. A database or upstream fault is `503`, never `401` (NFR-22). A Redis fault fails open: signature and expiry are still checked, and revocation and the Git sign-in limit are skipped. backup-svc does not authorize: admin-api does. API rate limits (FR-05, WBS-1.4) are not built.
+The API accepts an access token today. A personal access token is the same check once WBS-3.2 lands (FR-03). Git over HTTPS is HTTP Basic with the username and password until then (FR-27). The gateway answers `401` for a missing, expired or tampered token, and for a revoked one when Redis answers, before git2 core; `404`, never `403`, for a hidden repository; and `429` with `Retry-After` after 30 Git failures per IP or 100 per username in 10 minutes. A database or upstream fault is `503`, never `401` (NFR-22). A Redis fault fails open: signature and expiry are still checked, and revocation, the disabled-account marker and the Git sign-in limit are skipped. backup-svc does not authorize: admin-api does. API rate limits (FR-05, WBS-1.4) are not built.
 
 #### 3.2.5 Dynamic behaviour
 
@@ -619,8 +619,8 @@ A run is `PENDING`, then `RUNNING`, then `SUCCEEDED` or `FAILED`, with a reason 
 
 | Requirement | Design | Section |
 |---|---|---|
-| FR-02, NFR-04, NFR-35 | One public port, TLS, hardened containers | 3.2.2 |
-| FR-03, FR-99 | Token or PAT; trusted headers set only here | 3.2.4 |
+| FR-02, NFR-04, NFR-35 | Gateway TLS ports; CI also publishes 9091; service containers are hardened | 3.2.2 |
+| FR-03, FR-99 | Access token today, PAT with WBS-3.2; trusted headers set only here | 3.2.4 |
 | FR-70, FR-71, NFR-05 | age archive, dump then bundles, key off the bucket | 3.2.3 |
 | FR-72, FR-73, FR-100, NFR-26 | S3 or disk, nightly schedule, retention after success | 3.2.3, 3.2.5 |
 | FR-74 | Snapshot row: state, size, failure reason. The Console is Admin | 3.2.3 |
