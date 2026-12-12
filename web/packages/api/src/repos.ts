@@ -47,11 +47,14 @@ export interface RepoName {
   repo: string;
 }
 
-type Query = Record<string, string | number | undefined>;
+export type Query = Record<string, string | number | undefined>;
+
+// The helpers below are shared with the other dash-api clients in this
+// package; index.ts does not export them.
 
 // url builds an /api path. Owner and repository names never contain "/",
 // but they are escaped anyway; ref and path go in the query because they do.
-function url(path: string, query: Query = {}): string {
+export function url(path: string, query: Query = {}): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     if (value !== undefined && value !== "") params.set(key, String(value));
@@ -60,16 +63,16 @@ function url(path: string, query: Query = {}): string {
   return `/api${path}${qs ? `?${qs}` : ""}`;
 }
 
-function repoPath({ owner, repo }: RepoName, rest = ""): string {
+export function repoPath({ owner, repo }: RepoName, rest = ""): string {
   return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}${rest}`;
 }
 
-async function getJSON<T>(path: string, signal?: AbortSignal): Promise<T> {
+export async function getJSON<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await request(path, { auth: true, signal });
   return (await res.json()) as T;
 }
 
-function page(opts: PageOptions): Query {
+export function page(opts: PageOptions): Query {
   return { page_size: opts.pageSize, page_token: opts.pageToken };
 }
 
@@ -138,8 +141,9 @@ export async function getRaw(name: RepoName, path: string, opts: RefOptions = {}
   return { name: fileNameFrom(res) ?? path.split("/").pop() ?? path, data: await res.blob() };
 }
 
-// fileNameFrom reads the name from Content-Disposition: attachment; filename="x".
-function fileNameFrom(res: Response): string | undefined {
+// fileNameFrom reads the name from Content-Disposition: attachment;
+// filename="x", filename=x or filename*=UTF-8''x.
+export function fileNameFrom(res: Response): string | undefined {
   const header = res.headers.get("Content-Disposition") ?? "";
   const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(header);
   if (utf8) {
@@ -149,7 +153,8 @@ function fileNameFrom(res: Response): string | undefined {
       // Malformed escape: fall back to the plain filename.
     }
   }
-  return /filename="([^"]*)"/i.exec(header)?.[1];
+  const plain = /filename=(?:"([^"]*)"|([^";\s]+))/i.exec(header);
+  return plain ? (plain[1] ?? plain[2]) : undefined;
 }
 
 // listCommits lists commits reachable from ref, newest first; with path,

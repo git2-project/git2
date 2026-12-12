@@ -18,6 +18,7 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
+	civ1 "github.com/git2-project/git2-runner/app/gen/go/ci/v1"
 	authsvc "github.com/git2-project/git2/auth-svc"
 	authjwt "github.com/git2-project/git2/internal/jwt"
 	"github.com/go-chi/chi/v5"
@@ -574,6 +575,7 @@ type harness struct {
 	repos   *fakeRepos
 	refs    *fakeRefs
 	commits *fakeCommits
+	ci      *fakePipelines
 	jwt     *authjwt.Manager
 
 	ada, bob           authsvc.User
@@ -587,6 +589,9 @@ type harnessOption func(*Deps)
 
 // withAccess replaces the v0 owner-only rule.
 func withAccess(a AccessChecker) harnessOption { return func(d *Deps) { d.Access = a } }
+
+// withoutCI leaves ci-svc out, as on an instance without CI.
+func withoutCI() harnessOption { return func(d *Deps) { d.Pipelines = nil } }
 
 // withRealAccess uses Access over the harness's store and teams, as cmd/git2
 // does.
@@ -607,6 +612,7 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 		repos:   &fakeRepos{},
 		refs:    &fakeRefs{},
 		commits: &fakeCommits{},
+		ci:      newFakePipelines(),
 		jwt:     authjwt.NewManager("test-secret-that-is-at-least-32-chars", time.Minute, time.Hour),
 	}
 	h.ada = h.addUser("ada", "ada@example.com")
@@ -631,6 +637,7 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 	gitv1.RegisterRepositoryServiceServer(srv, h.repos)
 	gitv1.RegisterRefServiceServer(srv, h.refs)
 	gitv1.RegisterCommitServiceServer(srv, h.commits)
+	civ1.RegisterPipelineServiceServer(srv, h.ci)
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
 	conn, err := grpc.NewClient("passthrough:///bufnet",
@@ -648,6 +655,7 @@ func newHarness(t *testing.T, opts ...harnessOption) *harness {
 		Repos:       gitv1.NewRepositoryServiceClient(conn),
 		Refs:        gitv1.NewRefServiceClient(conn),
 		Commits:     gitv1.NewCommitServiceClient(conn),
+		Pipelines:   civ1.NewPipelineServiceClient(conn),
 		JWT:         h.jwt,
 		Redis:       rdb,
 		ExternalURL: testExternalURL + "/",

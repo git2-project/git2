@@ -144,6 +144,6 @@ func attachment(name string) string {
 // connection without finishing the body; chi's Recoverer passes the panic
 // on without logging it.
 func abort(r *http.Request, err error) {
-	logFault(r, "raw download aborted", err)
+	logFault(r, "download aborted", err)
 	panic(http.ErrAbortHandler)
 }

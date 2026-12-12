@@ -48,6 +48,10 @@ type Config struct {
 	// GitSvcGRPCAddr is git-svc's gRPC address (GIT_SVC_GRPC_ADDR), the same
 	// variable the gateway reads.
 	GitSvcGRPCAddr string
+	// CiSvcGRPCAddr is ci-svc's internal gRPC address (CI_SVC_GRPC_ADDR),
+	// for dash-api's pipeline pages. Empty means the instance has no CI:
+	// the pipeline routes answer 503 and merge requests show no pipeline.
+	CiSvcGRPCAddr string
 	// ExternalURL (GIT2_EXTERNAL_URL) is the address users type,
 	// scheme://host[:port] without a trailing slash; dash-api builds clone
 	// URLs from it. Required in prod; in dev it defaults to the gateway on
@@ -72,6 +76,7 @@ func Load() (*Config, error) {
 		SecretKey:     os.Getenv("GIT2_SECRET_KEY"),
 
 		GitSvcGRPCAddr: getenv("GIT_SVC_GRPC_ADDR", "localhost:9090"),
+		CiSvcGRPCAddr:  os.Getenv("CI_SVC_GRPC_ADDR"),
 	}
 
 	maxConns, err := strconv.Atoi(getenv("POSTGRES_MAX_CONNS", "10"))

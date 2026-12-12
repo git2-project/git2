@@ -664,10 +664,21 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** List pipelines */
+        /**
+         * List pipelines
+         * @description Newest first, each with its jobs (ci-svc's `ListPipelines`). Only the newest attempt
+         *     of each job is listed; earlier attempts are reached through `retry_of_id`.
+         *     Page tokens are ci-svc's and only valid for the same `ref`.
+         */
         get: operations["listPipelines"];
         put?: never;
-        post?: never;
+        /**
+         * Run a pipeline on a branch or tag
+         * @description Needs `write` (FR-60). Starts a manual pipeline for the newest commit of `ref`, read
+         *     from git-svc at the time of the call. A `.git2-ci.yml` that is invalid still makes a
+         *     pipeline: it has no jobs, status `failed`, and `error_message` says what is wrong.
+         */
+        post: operations["runPipeline"];
         delete?: never;
         options?: never;
         head?: never;
@@ -682,7 +693,8 @@ export interface paths {
                 /** @description Name of the user or organization that owns the repository. */
                 owner: components["parameters"]["Owner"];
                 repo: components["parameters"]["Repo"];
-                id: string;
+                /** @description `Pipeline.id`. A pipeline of another repository is a `404`. */
+                id: components["parameters"]["PipelineID"];
             };
             cookie?: never;
         };
@@ -690,6 +702,116 @@ export interface paths {
         get: operations["getPipeline"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{repo}/pipelines/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description `Pipeline.id`. A pipeline of another repository is a `404`. */
+                id: components["parameters"]["PipelineID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel pipeline
+         * @description Needs `write` (FR-60). Waiting jobs are canceled at once; running jobs are stopped
+         *     by their runner within about 15 seconds and show `running` until then. Canceling a
+         *     finished pipeline changes nothing and is not an error.
+         */
+        post: operations["cancelPipeline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{repo}/pipelines/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description `Pipeline.id`. A pipeline of another repository is a `404`. */
+                id: components["parameters"]["PipelineID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run a pipeline again
+         * @description Needs `write` (FR-60). Starts a new pipeline for the same ref and commit, with
+         *     trigger `manual` and the caller as `triggered_by`; the old pipeline stays as it is.
+         *     To run only failed jobs again, retry them one by one (`retryJob`).
+         */
+        post: operations["retryPipeline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{repo}/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description `Job.id`, of any attempt. A job of another repository is a `404`. */
+                id: components["parameters"]["JobID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get job
+         * @description Any attempt of a job, with a summary of its pipeline.
+         */
+        get: operations["getJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{repo}/jobs/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description `Job.id`, of any attempt. A job of another repository is a `404`. */
+                id: components["parameters"]["JobID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry job
+         * @description Needs `write` (FR-60). Runs the job again as a new attempt in the same pipeline,
+         *     together with the later jobs that never ran, so the pipeline continues. The earlier
+         *     attempt keeps its status and log.
+         */
+        post: operations["retryJob"];
         delete?: never;
         options?: never;
         head?: never;
@@ -704,18 +826,31 @@ export interface paths {
                 /** @description Name of the user or organization that owns the repository. */
                 owner: components["parameters"]["Owner"];
                 repo: components["parameters"]["Repo"];
-                id: string;
+                /** @description `Job.id`, of any attempt. A job of another repository is a `404`. */
+                id: components["parameters"]["JobID"];
             };
             cookie?: never;
         };
         /**
-         * Stream job log
-         * @description Server-sent events while the job runs (dash-api relays ci-svc's StreamJobLog).
-         *     Each `data:` is a chunk of log text; the stream ends with `event: end` when the
-         *     job finishes. `offset` resumes after a reconnect.
+         * Follow a job's log
+         * @description Server-sent events (FR-56). The log is raw bytes as the job printed them, usually
+         *     UTF-8 with ANSI colour codes; secrets are already `[MASKED]`. `EventSource` cannot
+         *     send the bearer header, so Dash reads the stream with `fetch` and parses the events
+         *     itself (open question 6).
          *
-         *     `EventSource` cannot send the bearer header, so Dash reads the stream with `fetch`
-         *     (a `ReadableStream`) and parses the events itself (open question 6).
+         *     Every request ends within 30 seconds, so one request follows the log for at most
+         *     25 seconds and then tells the client where to go on. The events are:
+         *
+         *     | `event` | `id` | `data` |
+         *     |---|---|---|
+         *     | `log` | byte offset after this piece | the piece of log, base64 (it may end inside a UTF-8 character) |
+         *     | `more` | offset to ask from next | `{}` |
+         *     | `end` | final size of the log | `{}`: the job has finished and every byte was sent |
+         *     | `error` | offset to ask from next | `{"error": "..."}` |
+         *
+         *     After `more`, ask again at once with `offset` = `id`; after `error`, ask again after
+         *     a pause. A stream that stops without `more`, `end` or `error` was cut: resume from
+         *     the last `id`. A finished job's log is sent whole and ends with `end`.
          */
         get: operations["streamJobLog"];
         put?: never;
@@ -734,12 +869,49 @@ export interface paths {
                 /** @description Name of the user or organization that owns the repository. */
                 owner: components["parameters"]["Owner"];
                 repo: components["parameters"]["Repo"];
-                id: string;
+                /** @description `Job.id`, of any attempt. A job of another repository is a `404`. */
+                id: components["parameters"]["JobID"];
             };
             cookie?: never;
         };
-        /** List job artifacts */
+        /**
+         * List job artifacts
+         * @description The files this job attempt kept (FR-57) that have not expired. A job keeps
+         *     artifacts only when its script succeeded, so the list is often empty. In v0 there is
+         *     at most one, `artifacts.tar.gz`.
+         */
         get: operations["listJobArtifacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/repos/{owner}/{repo}/jobs/{id}/artifacts/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description `Job.id`, of any attempt. A job of another repository is a `404`. */
+                id: components["parameters"]["JobID"];
+                /** @description `Artifact.name`. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Download an artifact
+         * @description Like `getRaw`: Dash fetches the bytes with the bearer header and hands them to the
+         *     browser as a Blob URL. Artifacts over 10 MiB answer `413`. The response is always a
+         *     download (`attachment`, `nosniff`, `default-src 'none'; sandbox`, `private`). Compare
+         *     its SHA-256 with `Artifact.sha256` if in doubt.
+         */
+        get: operations["downloadJobArtifact"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1068,32 +1240,111 @@ export interface components {
             /** Format: date-time */
             created_at?: string;
         };
-        PipelineSummary: {
-            id?: string;
-            status?: components["schemas"]["PipelineStatus"];
-            ref?: string;
-            commit_sha?: string;
-        };
         /**
-         * @description Final list follows ci.v1.
+         * @description `pending` and `running` are not final; the others are. A final pipeline changes again only when one of its jobs is retried.
          * @enum {string}
          */
         PipelineStatus: "pending" | "running" | "success" | "failed" | "canceled";
+        /**
+         * @description `created` waits for an earlier stage, `pending` waits for a runner. `success`,
+         *     `failed`, `canceled` and `skipped` (an earlier stage failed) are final.
+         * @enum {string}
+         */
+        JobStatus: "created" | "pending" | "running" | "success" | "failed" | "canceled" | "skipped";
+        /**
+         * @description Why a job failed (FR-61).
+         * @enum {string}
+         */
+        FailureReason: "script_failure" | "timeout" | "runner_lost" | "image_pull_failure" | "runner_system_failure";
+        RunPipelineRequest: {
+            /**
+             * @description Full name of the branch or tag.
+             * @example refs/heads/main
+             */
+            ref: string;
+        };
+        PipelineSummary: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Full ref name.
+             * @example refs/heads/main
+             */
+            ref: string;
+            commit_sha: string;
+            status: components["schemas"]["PipelineStatus"];
+        };
         Pipeline: components["schemas"]["PipelineSummary"] & {
-            stages?: {
-                name?: string;
-                jobs?: {
-                    id?: string;
-                    name?: string;
-                    status?: components["schemas"]["PipelineStatus"];
-                    /** Format: date-time */
-                    started_at?: string | null;
-                    /** Format: date-time */
-                    finished_at?: string | null;
-                }[];
-            }[];
+            /** @enum {string} */
+            trigger: "push" | "manual";
+            /** @description Who pushed or pressed "run"; `null` if unknown or deleted. */
+            triggered_by: components["schemas"]["UserRef"] | null;
+            /** @description Why the pipeline failed before any job ran, such as a `.git2-ci.yml` error with its line. Then `stages` is empty. */
+            error_message: string | null;
+            /** @description In the order they run; each stage's jobs by name. */
+            stages: components["schemas"]["Stage"][];
             /** Format: date-time */
-            created_at?: string;
+            created_at: string;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        Stage: {
+            name: string;
+            jobs: components["schemas"]["Job"][];
+        };
+        Job: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            pipeline_id: string;
+            name: string;
+            stage: string;
+            status: components["schemas"]["JobStatus"];
+            /** @description Set when `status` is `failed`. */
+            failure_reason: components["schemas"]["FailureReason"] | null;
+            /** @description The script's exit code; `null` until it exited, or when the job failed for another reason. */
+            exit_code: number | null;
+            image: string;
+            /**
+             * Format: int64
+             * @description Bytes of log so far.
+             */
+            log_size: number;
+            /** @description 1 for the first run, one more for each retry. */
+            attempt: number;
+            /**
+             * Format: uuid
+             * @description The attempt this one retries.
+             */
+            retry_of_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
+        JobDetail: components["schemas"]["Job"] & {
+            pipeline: components["schemas"]["PipelineSummary"];
+        };
+        Artifact: {
+            /** @example artifacts.tar.gz */
+            name: string;
+            /**
+             * Format: int64
+             * @description Bytes.
+             */
+            size: number;
+            /** @description Lowercase hex. */
+            sha256: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
         };
     };
     responses: {
@@ -1174,6 +1425,60 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /**
+         * @description As `Unavailable`, or the instance has no CI (`pipelines are not available on this
+         *     instance`).
+         */
+        CIUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": "ci service unavailable"
+                 *     }
+                 */
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description No such repository, or no such pipeline in it. */
+        PipelineNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": "pipeline not found"
+                 *     }
+                 */
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description No such repository, or no such job in it. */
+        JobNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": "job not found"
+                 *     }
+                 */
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description `Idempotency-Key` is longer than 200 characters or not printable ASCII. */
+        BadIdempotencyKey: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
     };
     parameters: {
         /** @description Name of the user or organization that owns the repository. */
@@ -1199,6 +1504,15 @@ export interface components {
         PageSize: number;
         /** @description `next_page_token` of the previous page. Opaque. */
         PageToken: string;
+        /** @description `Pipeline.id`. A pipeline of another repository is a `404`. */
+        PipelineID: string;
+        /** @description `Job.id`, of any attempt. A job of another repository is a `404`. */
+        JobID: string;
+        /**
+         * @description Make one per click and send it again when the request is repeated, so a repeat
+         *     never starts a second run. Without it every request runs.
+         */
+        IdempotencyKey: string;
     };
     requestBodies: never;
     headers: never;
@@ -2890,6 +3204,7 @@ export interface operations {
     listPipelines: {
         parameters: {
             query?: {
+                /** @description Only pipelines of this full ref name. Omit for every ref. */
                 ref?: string;
                 page_size?: components["parameters"]["PageSize"];
                 /** @description `next_page_token` of the previous page. Opaque. */
@@ -2905,19 +3220,110 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description One page of pipelines, newest first. */
+            /** @description One page of pipelines. A repository without CI has none. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        pipelines?: components["schemas"]["Pipeline"][];
+                        pipelines: components["schemas"]["Pipeline"][];
                         next_page_token?: components["schemas"]["NextPageToken"];
                     };
                 };
             };
-            503: components["responses"]["Unavailable"];
+            /** @description `ref` is not a full ref name, `page_size` is out of range, or `page_token` belongs to another `ref`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "ref must be a full ref name, such as refs/heads/main"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["CIUnavailable"];
+        };
+    };
+    runPipeline: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Make one per click and send it again when the request is repeated, so a repeat
+                 *     never starts a second run. Without it every request runs.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunPipelineRequest"];
+            };
+        };
+        responses: {
+            /** @description The pipeline this `Idempotency-Key` already made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pipeline"];
+                };
+            };
+            /** @description The new pipeline. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pipeline"];
+                };
+            };
+            /** @description `ref` is not a full ref name or does not exist, or `Idempotency-Key` is malformed. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "ref does not exist"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The commit has no `.git2-ci.yml`, or the `Idempotency-Key` was used for another request. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "the commit has no .git2-ci.yml"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["CIUnavailable"];
         };
     };
     getPipeline: {
@@ -2928,7 +3334,8 @@ export interface operations {
                 /** @description Name of the user or organization that owns the repository. */
                 owner: components["parameters"]["Owner"];
                 repo: components["parameters"]["Repo"];
-                id: string;
+                /** @description `Pipeline.id`. A pipeline of another repository is a `404`. */
+                id: components["parameters"]["PipelineID"];
             };
             cookie?: never;
         };
@@ -2943,12 +3350,198 @@ export interface operations {
                     "application/json": components["schemas"]["Pipeline"];
                 };
             };
-            503: components["responses"]["Unavailable"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["PipelineNotFound"];
+            503: components["responses"]["CIUnavailable"];
+        };
+    };
+    cancelPipeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description `Pipeline.id`. A pipeline of another repository is a `404`. */
+                id: components["parameters"]["PipelineID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pipeline after the cancel. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pipeline"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["PipelineNotFound"];
+            503: components["responses"]["CIUnavailable"];
+        };
+    };
+    retryPipeline: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Make one per click and send it again when the request is repeated, so a repeat
+                 *     never starts a second run. Without it every request runs.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description `Pipeline.id`. A pipeline of another repository is a `404`. */
+                id: components["parameters"]["PipelineID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pipeline an earlier request with the same `Idempotency-Key` started. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pipeline"];
+                };
+            };
+            /** @description The new pipeline. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pipeline"];
+                };
+            };
+            400: components["responses"]["BadIdempotencyKey"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["PipelineNotFound"];
+            /** @description The commit no longer has a `.git2-ci.yml`, or the `Idempotency-Key` was used for another pipeline. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "the commit has no .git2-ci.yml"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["CIUnavailable"];
+        };
+    };
+    getJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description `Job.id`, of any attempt. A job of another repository is a `404`. */
+                id: components["parameters"]["JobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The job. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["JobNotFound"];
+            503: components["responses"]["CIUnavailable"];
+        };
+    };
+    retryJob: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Make one per click and send it again when the request is repeated, so a repeat
+                 *     never starts a second run. Without it every request runs.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description `Job.id`, of any attempt. A job of another repository is a `404`. */
+                id: components["parameters"]["JobID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The attempt an earlier request with the same `Idempotency-Key` made. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDetail"];
+                };
+            };
+            /** @description The new attempt. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDetail"];
+                };
+            };
+            400: components["responses"]["BadIdempotencyKey"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["JobNotFound"];
+            /**
+             * @description The job cannot be retried: its pipeline has not finished, it is not the newest
+             *     attempt, it was skipped (retry the job it waited for), or a job of an earlier
+             *     stage did not succeed. Or the `Idempotency-Key` was used for another job.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "the pipeline has not finished"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["CIUnavailable"];
         };
     };
     streamJobLog: {
         parameters: {
             query?: {
+                /** @description Byte offset to start from. */
                 offset?: number;
             };
             header?: never;
@@ -2956,22 +3549,43 @@ export interface operations {
                 /** @description Name of the user or organization that owns the repository. */
                 owner: components["parameters"]["Owner"];
                 repo: components["parameters"]["Repo"];
-                id: string;
+                /** @description `Job.id`, of any attempt. A job of another repository is a `404`. */
+                id: components["parameters"]["JobID"];
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Log stream. */
+            /** @description The event stream. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example event: log
+                     *     id: 12
+                     *     data: G1szMm1vaxtbMG0gZG9uZQo=
+                     *
+                     *     event: end
+                     *     id: 12
+                     *     data: {}
+                     */
                     "text/event-stream": string;
                 };
             };
-            503: components["responses"]["Unavailable"];
+            /** @description `offset` is not a whole number of 0 or more. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["JobNotFound"];
+            503: components["responses"]["CIUnavailable"];
         };
     };
     listJobArtifacts: {
@@ -2982,28 +3596,94 @@ export interface operations {
                 /** @description Name of the user or organization that owns the repository. */
                 owner: components["parameters"]["Owner"];
                 repo: components["parameters"]["Repo"];
-                id: string;
+                /** @description `Job.id`, of any attempt. A job of another repository is a `404`. */
+                id: components["parameters"]["JobID"];
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Artifacts of the job. */
+            /** @description The artifacts, by name. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": {
-                        artifacts?: {
-                            name?: string;
-                            size?: number;
-                            download_url?: string;
-                        }[];
+                        artifacts: components["schemas"]["Artifact"][];
                     };
                 };
             };
-            503: components["responses"]["Unavailable"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["JobNotFound"];
+            503: components["responses"]["CIUnavailable"];
+        };
+    };
+    downloadJobArtifact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description `Job.id`, of any attempt. A job of another repository is a `404`. */
+                id: components["parameters"]["JobID"];
+                /** @description `Artifact.name`. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The artifact's bytes. */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description No such job in the repository, or no such artifact, or it expired. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "artifact not found"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The artifact is larger than 10 MiB. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "artifact is larger than 10 MiB, more than Dash can download"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description As `CIUnavailable`, or the instance keeps no artifacts (`artifact storage is not configured`). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
 }

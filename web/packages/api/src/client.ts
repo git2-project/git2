@@ -86,6 +86,8 @@ export interface RequestOptions {
   auth?: boolean;
   // Aborts the request, for example when the page that asked for it is left.
   signal?: AbortSignal;
+  // Extra request headers, such as Idempotency-Key.
+  headers?: Record<string, string>;
 }
 
 // request sends one JSON request to the git2 API and returns the raw response
@@ -94,7 +96,7 @@ export async function request(path: string, opts: RequestOptions = {}): Promise<
   const { method = "GET", body, auth = false, signal } = opts;
 
   const attempt = () => {
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = { ...opts.headers };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     const tokens = auth ? loadTokens() : null;
     if (tokens) headers["Authorization"] = `Bearer ${tokens.access}`;

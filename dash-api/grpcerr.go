@@ -13,8 +13,8 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// rpcTimeout bounds each unary call to git-svc. Streams are bounded by the
-// request's own deadline instead.
+// rpcTimeout bounds each unary call to git-svc and ci-svc. Streams are
+// bounded by the request's own deadline instead.
 //
 // It must leave git-svc room for its own budgets: GetTree lists the
 // directory and then gives last_commit 10 s of its own, answering without
@@ -27,20 +27,30 @@ func rpcContext(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(r.Context(), rpcTimeout)
 }
 
-// writeGitError answers a failed git-svc call. It is the only place where
-// gRPC codes become HTTP statuses:
+// writeGitError answers a failed git-svc call (see writeRPCError).
+func writeGitError(w http.ResponseWriter, r *http.Request, err error) {
+	writeRPCError(w, r, "git", err)
+}
+
+// writeCIError answers a failed ci-svc call (see writeRPCError).
+func writeCIError(w http.ResponseWriter, r *http.Request, err error) {
+	writeRPCError(w, r, "ci", err)
+}
+
+// writeRPCError answers a failed call to git-svc or ci-svc (service "git"
+// or "ci"). It is the only place where gRPC codes become HTTP statuses:
 //
 //	NOT_FOUND                                  404
 //	INVALID_ARGUMENT                           400
 //	ALREADY_EXISTS, FAILED_PRECONDITION        409
 //	UNAVAILABLE, DEADLINE_EXCEEDED             503
-//	UNAUTHENTICATED, PERMISSION_DENIED         503 (git-svc refused dash-api itself, not the caller)
+//	UNAUTHENTICATED, PERMISSION_DENIED         503 (the service refused dash-api itself, not the caller)
 //	anything else                              500
 //
-// For 4xx the message is git-svc's, which never holds internal details
-// (git.v1 conventions). A fault is logged and answered with a generic
-// message. Never 401: clients drop their tokens on a 401.
-func writeGitError(w http.ResponseWriter, r *http.Request, err error) {
+// For 4xx the message is the service's, which never holds internal details
+// (git.v1 and ci.v1 conventions). A fault is logged and answered with a
+// generic message. Never 401: clients drop their tokens on a 401.
+func writeRPCError(w http.ResponseWriter, r *http.Request, service string, err error) {
 	st := status.Convert(err)
 	msg := st.Message()
 	switch st.Code() {
@@ -51,16 +61,16 @@ func writeGitError(w http.ResponseWriter, r *http.Request, err error) {
 	case codes.AlreadyExists, codes.FailedPrecondition:
 		httpx.Error(w, http.StatusConflict, orDefault(msg, "conflict"))
 	case codes.Unavailable, codes.DeadlineExceeded, codes.Unauthenticated, codes.PermissionDenied:
-		logFault(r, "git-svc call failed", err)
-		httpx.Error(w, http.StatusServiceUnavailable, "git service unavailable")
+		logFault(r, service+"-svc call failed", err)
+		httpx.Error(w, http.StatusServiceUnavailable, service+" service unavailable")
 	default:
-		logFault(r, "git-svc call failed", err)
+		logFault(r, service+"-svc call failed", err)
 		httpx.Error(w, http.StatusInternalServerError, "internal error")
 	}
 }
 
-// writeUnavailable answers a fault outside git-svc, such as auth-svc's
-// database, with 503.
+// writeUnavailable answers a fault outside git-svc and ci-svc, such as
+// auth-svc's database, with 503.
 func writeUnavailable(w http.ResponseWriter, r *http.Request, what string, err error) {
 	logFault(r, what, err)
 	httpx.Error(w, http.StatusServiceUnavailable, "service unavailable, try again")

@@ -1,6 +1,7 @@
 // Package dashapi is git2's Dash plane API (contracts/dash-api):
-// repositories and code browsing. Repository content lives in git-svc
-// (git.v1, contracts/git), users and teams in auth-svc. Neither git-svc nor
+// repositories, code browsing and pipelines. Repository content lives in
+// git-svc (git.v1, contracts/git), pipelines in ci-svc (ci.v1,
+// contracts/ci), users and teams in auth-svc. Neither git-svc, ci-svc nor
 // the gateway checks repository access, so dash-api checks it on every call
 // (docs/design/repo-access-v0.md).
 package dashapi
@@ -13,6 +14,7 @@ import (
 	"strings"
 
 	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
+	civ1 "github.com/git2-project/git2-runner/app/gen/go/ci/v1"
 	authsvc "github.com/git2-project/git2/auth-svc"
 	"github.com/git2-project/git2/internal/httpx"
 	authjwt "github.com/git2-project/git2/internal/jwt"
@@ -54,6 +56,10 @@ type Deps struct {
 	Repos   gitv1.RepositoryServiceClient
 	Refs    gitv1.RefServiceClient
 	Commits gitv1.CommitServiceClient
+
+	// Pipelines is ci-svc's PipelineService (ci.v1). Nil means the instance
+	// has no CI: the pipeline routes answer 503.
+	Pipelines civ1.PipelineServiceClient
 
 	// Store is dash-api's own schema, dash_api: visibility and grants.
 	Store RepoStore
@@ -107,7 +113,7 @@ func (h *Handler) Mount(r chi.Router) {
 		// level first (resolveRepo); each route then names the level it needs.
 		r.Route("/repos/{owner}/{repo}", func(r chi.Router) {
 			r.Use(h.resolveRepo)
-			read, maintain := requireLevel(LevelRead), requireLevel(LevelMaintain)
+			read, write, maintain := requireLevel(LevelRead), requireLevel(LevelWrite), requireLevel(LevelMaintain)
 
 			r.With(read).Get("/", h.getRepository)
 			r.With(maintain).Patch("/", h.updateRepository)
@@ -126,6 +132,22 @@ func (h *Handler) Mount(r chi.Router) {
 			r.With(read).Get("/raw", h.getRaw)
 			r.With(read).Get("/commits", h.listCommits)
 			r.With(read).Get("/commits/{sha}", h.getCommit)
+
+			// Pipelines (WBS-10.5). Each route also checks that the pipeline
+			// or job in the URL belongs to this repository.
+			r.Group(func(r chi.Router) {
+				r.Use(h.requireCI)
+				r.With(read).Get("/pipelines", h.listPipelines)
+				r.With(write).Post("/pipelines", h.runPipeline)
+				r.With(read).Get("/pipelines/{id}", h.getPipeline)
+				r.With(write).Post("/pipelines/{id}/cancel", h.cancelPipeline)
+				r.With(write).Post("/pipelines/{id}/retry", h.retryPipeline)
+				r.With(read).Get("/jobs/{id}", h.getJob)
+				r.With(write).Post("/jobs/{id}/retry", h.retryJob)
+				r.With(read).Get("/jobs/{id}/log", h.streamJobLog)
+				r.With(read).Get("/jobs/{id}/artifacts", h.listArtifacts)
+				r.With(read).Get("/jobs/{id}/artifacts/{name}", h.downloadArtifact)
+			})
 		})
 	})
 }

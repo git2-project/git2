@@ -6,9 +6,9 @@ info:
   description: |
     Contract v0 (WBS-1.1). Owner: Dash lane (Bilge Bostanbaşı).
 
-    **Status.** Operations tagged `Repositories` and `Code browsing` are complete for v0:
-    WBS-6.1 builds against them from W2. Operations marked `x-status: draft` only fix the
-    shape of later work (merge requests W4, issues W5, pipelines W6) and will change.
+    **Status.** Operations tagged `Repositories`, `Code browsing` and `Pipelines` are
+    complete for v0. Operations marked `x-status: draft` only fix the shape of later work
+    (merge requests, issues) and will change.
 
     **Authentication.** Every operation needs `Authorization: Bearer <access token>` from
     auth-svc (`POST /api/auth/login`). The gateway checks the token (valid, not expired,
@@ -66,7 +66,7 @@ tags:
   - name: Notifications
     description: Draft (WBS-9.1, W5)
   - name: Pipelines
-    description: Draft (WBS-10.5, W6). Aligns with the ci.v1 contract in git2-runner.
+    description: Pipelines, jobs, live job logs and artifacts (WBS-10.5, M3), from ci-svc's ci.v1. Run, retry and cancel need `write`.
 
 paths:
   # ---------------------------------------------------------------- Repositories
@@ -1174,95 +1174,351 @@ paths:
       tags: [Pipelines]
       operationId: listPipelines
       summary: List pipelines
-      x-status: draft
+      description: |
+        Newest first, each with its jobs (ci-svc's `ListPipelines`). Only the newest attempt
+        of each job is listed; earlier attempts are reached through `retry_of_id`.
+        Page tokens are ci-svc's and only valid for the same `ref`.
       parameters:
-        - { name: ref, in: query, schema: { type: string } }
+        - name: ref
+          in: query
+          description: Only pipelines of this full ref name. Omit for every ref.
+          schema: { type: string, maxLength: 255, examples: [refs/heads/main, refs/tags/v1.0.0] }
         - $ref: "#/components/parameters/PageSize"
         - $ref: "#/components/parameters/PageToken"
       responses:
         "200":
-          description: One page of pipelines, newest first.
+          description: One page of pipelines. A repository without CI has none.
           content:
             application/json:
               schema:
                 type: object
+                required: [pipelines]
                 properties:
                   pipelines: { type: array, items: { $ref: "#/components/schemas/Pipeline" } }
                   next_page_token: { $ref: "#/components/schemas/NextPageToken" }
-        "503": { $ref: "#/components/responses/Unavailable" }
+        "400":
+          description: "`ref` is not a full ref name, `page_size` is out of range, or `page_token` belongs to another `ref`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "ref must be a full ref name, such as refs/heads/main" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/CIUnavailable" }
+    post:
+      tags: [Pipelines]
+      operationId: runPipeline
+      summary: Run a pipeline on a branch or tag
+      description: |
+        Needs `write` (FR-60). Starts a manual pipeline for the newest commit of `ref`, read
+        from git-svc at the time of the call. A `.git2-ci.yml` that is invalid still makes a
+        pipeline: it has no jobs, status `failed`, and `error_message` says what is wrong.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RunPipelineRequest" }
+      responses:
+        "201":
+          description: The new pipeline.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Pipeline" }
+        "200":
+          description: "The pipeline this `Idempotency-Key` already made."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Pipeline" }
+        "400":
+          description: "`ref` is not a full ref name or does not exist, or `Idempotency-Key` is malformed."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "ref does not exist" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "The commit has no `.git2-ci.yml`, or the `Idempotency-Key` was used for another request."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "the commit has no .git2-ci.yml" }
+        "503": { $ref: "#/components/responses/CIUnavailable" }
 
   /repos/{owner}/{repo}/pipelines/{id}:
     parameters:
       - $ref: "#/components/parameters/Owner"
       - $ref: "#/components/parameters/Repo"
-      - { name: id, in: path, required: true, schema: { type: string } }
+      - $ref: "#/components/parameters/PipelineID"
     get:
       tags: [Pipelines]
       operationId: getPipeline
       summary: Get pipeline
-      x-status: draft
       responses:
         "200":
           description: The pipeline with its jobs, grouped by stage.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Pipeline" }
-        "503": { $ref: "#/components/responses/Unavailable" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/PipelineNotFound" }
+        "503": { $ref: "#/components/responses/CIUnavailable" }
+
+  /repos/{owner}/{repo}/pipelines/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/Owner"
+      - $ref: "#/components/parameters/Repo"
+      - $ref: "#/components/parameters/PipelineID"
+    post:
+      tags: [Pipelines]
+      operationId: cancelPipeline
+      summary: Cancel pipeline
+      description: |
+        Needs `write` (FR-60). Waiting jobs are canceled at once; running jobs are stopped
+        by their runner within about 15 seconds and show `running` until then. Canceling a
+        finished pipeline changes nothing and is not an error.
+      responses:
+        "200":
+          description: The pipeline after the cancel.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Pipeline" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/PipelineNotFound" }
+        "503": { $ref: "#/components/responses/CIUnavailable" }
+
+  /repos/{owner}/{repo}/pipelines/{id}/retry:
+    parameters:
+      - $ref: "#/components/parameters/Owner"
+      - $ref: "#/components/parameters/Repo"
+      - $ref: "#/components/parameters/PipelineID"
+    post:
+      tags: [Pipelines]
+      operationId: retryPipeline
+      summary: Run a pipeline again
+      description: |
+        Needs `write` (FR-60). Starts a new pipeline for the same ref and commit, with
+        trigger `manual` and the caller as `triggered_by`; the old pipeline stays as it is.
+        To run only failed jobs again, retry them one by one (`retryJob`).
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "201":
+          description: The new pipeline.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Pipeline" }
+        "200":
+          description: The pipeline an earlier request with the same `Idempotency-Key` started.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Pipeline" }
+        "400": { $ref: "#/components/responses/BadIdempotencyKey" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/PipelineNotFound" }
+        "409":
+          description: The commit no longer has a `.git2-ci.yml`, or the `Idempotency-Key` was used for another pipeline.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "the commit has no .git2-ci.yml" }
+        "503": { $ref: "#/components/responses/CIUnavailable" }
+
+  /repos/{owner}/{repo}/jobs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Owner"
+      - $ref: "#/components/parameters/Repo"
+      - $ref: "#/components/parameters/JobID"
+    get:
+      tags: [Pipelines]
+      operationId: getJob
+      summary: Get job
+      description: Any attempt of a job, with a summary of its pipeline.
+      responses:
+        "200":
+          description: The job.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/JobNotFound" }
+        "503": { $ref: "#/components/responses/CIUnavailable" }
+
+  /repos/{owner}/{repo}/jobs/{id}/retry:
+    parameters:
+      - $ref: "#/components/parameters/Owner"
+      - $ref: "#/components/parameters/Repo"
+      - $ref: "#/components/parameters/JobID"
+    post:
+      tags: [Pipelines]
+      operationId: retryJob
+      summary: Retry job
+      description: |
+        Needs `write` (FR-60). Runs the job again as a new attempt in the same pipeline,
+        together with the later jobs that never ran, so the pipeline continues. The earlier
+        attempt keeps its status and log.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "201":
+          description: The new attempt.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobDetail" }
+        "200":
+          description: The attempt an earlier request with the same `Idempotency-Key` made.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobDetail" }
+        "400": { $ref: "#/components/responses/BadIdempotencyKey" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/JobNotFound" }
+        "409":
+          description: |
+            The job cannot be retried: its pipeline has not finished, it is not the newest
+            attempt, it was skipped (retry the job it waited for), or a job of an earlier
+            stage did not succeed. Or the `Idempotency-Key` was used for another job.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "the pipeline has not finished" }
+        "503": { $ref: "#/components/responses/CIUnavailable" }
 
   /repos/{owner}/{repo}/jobs/{id}/log:
     parameters:
       - $ref: "#/components/parameters/Owner"
       - $ref: "#/components/parameters/Repo"
-      - { name: id, in: path, required: true, schema: { type: string } }
+      - $ref: "#/components/parameters/JobID"
     get:
       tags: [Pipelines]
       operationId: streamJobLog
-      summary: Stream job log
-      x-status: draft
+      summary: Follow a job's log
       description: |
-        Server-sent events while the job runs (dash-api relays ci-svc's StreamJobLog).
-        Each `data:` is a chunk of log text; the stream ends with `event: end` when the
-        job finishes. `offset` resumes after a reconnect.
+        Server-sent events (FR-56). The log is raw bytes as the job printed them, usually
+        UTF-8 with ANSI colour codes; secrets are already `[MASKED]`. `EventSource` cannot
+        send the bearer header, so Dash reads the stream with `fetch` and parses the events
+        itself (open question 6).
 
-        `EventSource` cannot send the bearer header, so Dash reads the stream with `fetch`
-        (a `ReadableStream`) and parses the events itself (open question 6).
+        Every request ends within 30 seconds, so one request follows the log for at most
+        25 seconds and then tells the client where to go on. The events are:
+
+        | `event` | `id` | `data` |
+        |---|---|---|
+        | `log` | byte offset after this piece | the piece of log, base64 (it may end inside a UTF-8 character) |
+        | `more` | offset to ask from next | `{}` |
+        | `end` | final size of the log | `{}`: the job has finished and every byte was sent |
+        | `error` | offset to ask from next | `{"error": "..."}` |
+
+        After `more`, ask again at once with `offset` = `id`; after `error`, ask again after
+        a pause. A stream that stops without `more`, `end` or `error` was cut: resume from
+        the last `id`. A finished job's log is sent whole and ends with `end`.
       parameters:
-        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - name: offset
+          in: query
+          description: Byte offset to start from.
+          schema: { type: integer, format: int64, minimum: 0, default: 0 }
       responses:
         "200":
-          description: Log stream.
+          description: The event stream.
           content:
             text/event-stream:
               schema: { type: string }
-        "503": { $ref: "#/components/responses/Unavailable" }
+              example: |
+                event: log
+                id: 12
+                data: G1szMm1vaxtbMG0gZG9uZQo=
+
+                event: end
+                id: 12
+                data: {}
+        "400":
+          description: "`offset` is not a whole number of 0 or more."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/JobNotFound" }
+        "503": { $ref: "#/components/responses/CIUnavailable" }
 
   /repos/{owner}/{repo}/jobs/{id}/artifacts:
     parameters:
       - $ref: "#/components/parameters/Owner"
       - $ref: "#/components/parameters/Repo"
-      - { name: id, in: path, required: true, schema: { type: string } }
+      - $ref: "#/components/parameters/JobID"
     get:
       tags: [Pipelines]
       operationId: listJobArtifacts
       summary: List job artifacts
-      x-status: draft
+      description: |
+        The files this job attempt kept (FR-57) that have not expired. A job keeps
+        artifacts only when its script succeeded, so the list is often empty. In v0 there is
+        at most one, `artifacts.tar.gz`.
       responses:
         "200":
-          description: Artifacts of the job.
+          description: The artifacts, by name.
           content:
             application/json:
               schema:
                 type: object
+                required: [artifacts]
                 properties:
-                  artifacts:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        name: { type: string }
-                        size: { type: integer }
-                        download_url: { type: string }
-        "503": { $ref: "#/components/responses/Unavailable" }
+                  artifacts: { type: array, items: { $ref: "#/components/schemas/Artifact" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/JobNotFound" }
+        "503": { $ref: "#/components/responses/CIUnavailable" }
+
+  /repos/{owner}/{repo}/jobs/{id}/artifacts/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Owner"
+      - $ref: "#/components/parameters/Repo"
+      - $ref: "#/components/parameters/JobID"
+      - name: name
+        in: path
+        required: true
+        description: "`Artifact.name`."
+        schema: { type: string, examples: [artifacts.tar.gz] }
+    get:
+      tags: [Pipelines]
+      operationId: downloadJobArtifact
+      summary: Download an artifact
+      description: |
+        Like `getRaw`: Dash fetches the bytes with the bearer header and hands them to the
+        browser as a Blob URL. Artifacts over 10 MiB answer `413`. The response is always a
+        download (`attachment`, `nosniff`, `default-src 'none'; sandbox`, `private`). Compare
+        its SHA-256 with `Artifact.sha256` if in doubt.
+      responses:
+        "200":
+          description: The artifact's bytes.
+          headers:
+            Content-Disposition:
+              schema: { type: string, example: "attachment; filename=artifacts.tar.gz" }
+          content:
+            application/octet-stream:
+              schema: { type: string, contentMediaType: application/octet-stream }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: No such job in the repository, or no such artifact, or it expired.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "artifact not found" }
+        "413":
+          description: The artifact is larger than 10 MiB.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { error: "artifact is larger than 10 MiB, more than Dash can download" }
+        "503":
+          description: As `CIUnavailable`, or the instance keeps no artifacts (`artifact storage is not configured`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
 components:
   securitySchemes:
@@ -1332,6 +1588,26 @@ components:
       description: "`next_page_token` of the previous page. Opaque."
       schema: { type: string }
 
+    PipelineID:
+      name: id
+      in: path
+      required: true
+      description: "`Pipeline.id`. A pipeline of another repository is a `404`."
+      schema: { type: string, format: uuid }
+    JobID:
+      name: id
+      in: path
+      required: true
+      description: "`Job.id`, of any attempt. A job of another repository is a `404`."
+      schema: { type: string, format: uuid }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: |
+        Make one per click and send it again when the request is repeated, so a repeat
+        never starts a second run. Without it every request runs.
+      schema: { type: string, minLength: 1, maxLength: 200, pattern: "^[\\x21-\\x7e]+$" }
+
   responses:
     BadRequest:
       description: The request is malformed or fails validation.
@@ -1368,6 +1644,32 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: "repository not found" }
+
+    CIUnavailable:
+      description: |
+        As `Unavailable`, or the instance has no CI (`pipelines are not available on this
+        instance`).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "ci service unavailable" }
+    PipelineNotFound:
+      description: No such repository, or no such pipeline in it.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "pipeline not found" }
+    JobNotFound:
+      description: No such repository, or no such job in it.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: "job not found" }
+    BadIdempotencyKey:
+      description: "`Idempotency-Key` is longer than 200 characters or not printable ASCII."
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
 
   schemas:
     Error:
@@ -1746,41 +2048,105 @@ components:
         read: { type: boolean }
         created_at: { type: string, format: date-time }
 
-    PipelineSummary:
-      type: object
-      x-status: draft
-      properties:
-        id: { type: string }
-        status: { $ref: "#/components/schemas/PipelineStatus" }
-        ref: { type: string }
-        commit_sha: { type: string }
-
     PipelineStatus:
       type: string
-      x-status: draft
-      description: Final list follows ci.v1.
+      description: "`pending` and `running` are not final; the others are. A final pipeline changes again only when one of its jobs is retried."
       enum: [pending, running, success, failed, canceled]
 
+    JobStatus:
+      type: string
+      description: |
+        `created` waits for an earlier stage, `pending` waits for a runner. `success`,
+        `failed`, `canceled` and `skipped` (an earlier stage failed) are final.
+      enum: [created, pending, running, success, failed, canceled, skipped]
+
+    FailureReason:
+      type: string
+      description: Why a job failed (FR-61).
+      enum: [script_failure, timeout, runner_lost, image_pull_failure, runner_system_failure]
+
+    RunPipelineRequest:
+      type: object
+      required: [ref]
+      additionalProperties: false
+      properties:
+        ref: { type: string, maxLength: 255, description: "Full name of the branch or tag.", examples: [refs/heads/main] }
+
+    PipelineSummary:
+      type: object
+      required: [id, ref, commit_sha, status]
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string, description: Full ref name., examples: [refs/heads/main] }
+        commit_sha: { type: string }
+        status: { $ref: "#/components/schemas/PipelineStatus" }
+
     Pipeline:
-      x-status: draft
       allOf:
         - $ref: "#/components/schemas/PipelineSummary"
         - type: object
+          required: [trigger, triggered_by, error_message, stages, created_at, started_at, finished_at, updated_at]
           properties:
+            trigger: { type: string, enum: [push, manual] }
+            triggered_by:
+              description: Who pushed or pressed "run"; `null` if unknown or deleted.
+              oneOf: [{ $ref: "#/components/schemas/UserRef" }, { type: "null" }]
+            error_message:
+              type: [string, "null"]
+              description: Why the pipeline failed before any job ran, such as a `.git2-ci.yml` error with its line. Then `stages` is empty.
             stages:
               type: array
-              items:
-                type: object
-                properties:
-                  name: { type: string }
-                  jobs:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        id: { type: string }
-                        name: { type: string }
-                        status: { $ref: "#/components/schemas/PipelineStatus" }
-                        started_at: { type: [string, "null"], format: date-time }
-                        finished_at: { type: [string, "null"], format: date-time }
+              description: In the order they run; each stage's jobs by name.
+              items: { $ref: "#/components/schemas/Stage" }
             created_at: { type: string, format: date-time }
+            started_at: { type: [string, "null"], format: date-time }
+            finished_at: { type: [string, "null"], format: date-time }
+            updated_at: { type: string, format: date-time }
+
+    Stage:
+      type: object
+      required: [name, jobs]
+      properties:
+        name: { type: string }
+        jobs: { type: array, items: { $ref: "#/components/schemas/Job" } }
+
+    Job:
+      type: object
+      required: [id, pipeline_id, name, stage, status, failure_reason, exit_code, image, log_size, attempt, retry_of_id, created_at, started_at, finished_at]
+      properties:
+        id: { type: string, format: uuid }
+        pipeline_id: { type: string, format: uuid }
+        name: { type: string }
+        stage: { type: string }
+        status: { $ref: "#/components/schemas/JobStatus" }
+        failure_reason:
+          description: Set when `status` is `failed`.
+          oneOf: [{ $ref: "#/components/schemas/FailureReason" }, { type: "null" }]
+        exit_code:
+          type: [integer, "null"]
+          description: The script's exit code; `null` until it exited, or when the job failed for another reason.
+        image: { type: string }
+        log_size: { type: integer, format: int64, description: Bytes of log so far. }
+        attempt: { type: integer, description: "1 for the first run, one more for each retry." }
+        retry_of_id: { type: [string, "null"], format: uuid, description: The attempt this one retries. }
+        created_at: { type: string, format: date-time }
+        started_at: { type: [string, "null"], format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+
+    JobDetail:
+      allOf:
+        - $ref: "#/components/schemas/Job"
+        - type: object
+          required: [pipeline]
+          properties:
+            pipeline: { $ref: "#/components/schemas/PipelineSummary" }
+
+    Artifact:
+      type: object
+      required: [name, size, sha256, created_at, expires_at]
+      properties:
+        name: { type: string, examples: [artifacts.tar.gz] }
+        size: { type: integer, format: int64, description: Bytes. }
+        sha256: { type: string, description: Lowercase hex. }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
