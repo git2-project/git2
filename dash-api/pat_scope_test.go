@@ -63,3 +63,48 @@ func TestCapByScopes(t *testing.T) {
 		t.Errorf("no token: %v, want maintain", got)
 	}
 }
+
+// A repository's "permission" is the level the caller can use, so a PAT's
+// answer says what its scopes allow, on every path that returns one: the
+// caller's own list, another owner's list, one repository and a new one.
+func TestPATScopesCapThePermission(t *testing.T) {
+	read, write, bobWrite := patToken('r'), patToken('w'), patToken('b')
+	pats := fakePATs{}
+	h := newHarness(t, withPATs(pats), withRealAccess())
+	pats[read] = authsvc.PAT{ID: uuid.New(), UserID: h.ada.ID, Scopes: []authsvc.Scope{authsvc.ScopeRead}}
+	pats[write] = authsvc.PAT{ID: uuid.New(), UserID: h.ada.ID, Scopes: []authsvc.Scope{authsvc.ScopeRead, authsvc.ScopeWrite}}
+	pats[bobWrite] = authsvc.PAT{ID: uuid.New(), UserID: h.bob.ID, Scopes: []authsvc.Scope{authsvc.ScopeRead, authsvc.ScopeWrite}}
+	h.store.addRow(h.repo, VisibilityPrivate)
+	h.store.grantUser(h.repo, h.bob.ID, LevelMaintain)
+	h.repos.list = func(*gitv1.ListRepositoriesRequest) (*gitv1.ListRepositoriesResponse, error) {
+		return &gitv1.ListRepositoriesResponse{Repositories: []*gitv1.Repository{h.repo}}, nil
+	}
+	h.repos.create = func(req *gitv1.CreateRepositoryRequest) (*gitv1.CreateRepositoryResponse, error) {
+		repo := ownedBy(h.ada.ID, req.GetName())
+		repo.Id = uuid.NewString()
+		return &gitv1.CreateRepositoryResponse{Repository: repo}, nil
+	}
+	first := func(path, token string) any {
+		t.Helper()
+		return decode(t, h.get(path, token))["repositories"].([]any)[0].(map[string]any)["permission"]
+	}
+
+	for token, want := range map[string]string{h.adaToken: "maintain", write: "write", read: "read"} {
+		if got := first("/api/repos", token); got != want {
+			t.Errorf("own list: permission %v, want %s", got, want)
+		}
+		if got := decode(t, h.get(repoPath(""), token))["permission"]; got != want {
+			t.Errorf("repository: permission %v, want %s", got, want)
+		}
+	}
+	for token, want := range map[string]string{h.bobToken: "maintain", bobWrite: "write"} {
+		if got := first("/api/repos?owner=ada", token); got != want {
+			t.Errorf("another owner's list: permission %v, want %s", got, want)
+		}
+	}
+	rec := h.do(http.MethodPost, "/api/repos", write, `{"name":"made-with-a-token"}`)
+	wantStatus(t, rec, http.StatusCreated)
+	if got := decode(t, rec)["permission"]; got != "write" {
+		t.Errorf("new repository: permission %v, want write", got)
+	}
+}

@@ -133,7 +133,7 @@ type blobJSON struct {
 // --- conversions from git.v1 ---
 
 // toRepository converts a git-svc repository; visibility comes from dash_api
-// and level is the caller's.
+// and level is the caller's, already capped by a PAT's scopes (CapByScopes).
 func toRepository(repo *gitv1.Repository, owner ownerJSON, externalURL string, vis Visibility, level Level) repositoryJSON {
 	return repositoryJSON{
 		ID:            repo.GetId(),

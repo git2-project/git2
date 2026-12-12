@@ -108,7 +108,7 @@ func (h *Handler) listRepositories(w http.ResponseWriter, r *http.Request) {
 		if id, err := uuid.Parse(repo.GetId()); err == nil {
 			v = vis[id]
 		}
-		page.Repositories = append(page.Repositories, toRepository(repo, userOwner(me), h.deps.ExternalURL, v, LevelMaintain))
+		page.Repositories = append(page.Repositories, toRepository(repo, userOwner(me), h.deps.ExternalURL, v, CapByScopes(r.Context(), LevelMaintain)))
 	}
 	httpx.JSON(w, http.StatusOK, page)
 }
@@ -159,7 +159,7 @@ func (h *Handler) createRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	vis = h.recordRepository(r, resp.GetRepository(), vis)
-	httpx.JSON(w, http.StatusCreated, toRepository(resp.GetRepository(), userOwner(me), h.deps.ExternalURL, vis, LevelMaintain))
+	httpx.JSON(w, http.StatusCreated, toRepository(resp.GetRepository(), userOwner(me), h.deps.ExternalURL, vis, CapByScopes(r.Context(), LevelMaintain)))
 }
 
 // recordRepository adds the dash_api row of a repository git-svc has just
