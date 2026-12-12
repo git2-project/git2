@@ -476,7 +476,7 @@ Test cases are the CI lane's section of the Test Specification (git2-runner `doc
 
 ### 3.2 Platform & Backup
 
-Owner: Ceyda Akın. The design **as built** in git2-deploy and in git2's `gateway/` on 12 Dec 2026. Helm (git2-deploy #44) and the bucket drivers with the nightly schedule (git2-deploy #46) are merged. backup-svc's process, its migration and `git2ctl restore` are still to build (WBS-12.3). ADR numbers are git2-deploy's (`docs/decisions/`).
+Owner: Ceyda Akın. The design **as built** on 12 Dec 2026. Helm (git2-deploy #44) and the bucket drivers with the nightly schedule (#46) are merged. backup-svc, its migration and `git2ctl restore` are still to build (WBS-12.3).
 
 #### 3.2.1 Purpose and scope
 
@@ -484,7 +484,7 @@ The lane owns how an instance is reached, installed, upgraded and brought back:
 
 - **the gateway**, the one public entry: TLS, routing, the sign-in check, Git over HTTPS;
 - **packaging**: one image per service, Compose for a single host, `git2ctl install` and `upgrade`, and the Helm chart;
-- **backup**: an encrypted snapshot of the whole instance. The writer and the checker are a library today; the service and the restore command come with WBS-12.3.
+- **backup**: an encrypted snapshot of the whole instance. A library writes and checks it; the service and `git2ctl restore` are WBS-12.3.
 
 Images and the reference instance are the Pipelines lane (3.1, FR-80 to FR-82). Console backup screens are the Admin lane.
 
@@ -519,7 +519,7 @@ flowchart LR
 *Figure 3.2-1. Clients reach the instance through the gateway. Arrows point from the caller.*
 
 - **The gateway is its own process** (ADR 0004). It holds nothing durable: TLS, HSTS, the HTTP redirect, both web apps, and the sign-in check, which reuses auth-svc. It strips client `X-Git2-*`, `X-Real-IP` and `X-Forwarded-*` and sets its own (FR-99). An API call has a 30 s timeout; a push is streamed, and a silent stream is cut after 5 minutes.
-- **migrate applies git2's migrations and exits.** Services wait for it. Redis is not persisted and is not in a snapshot (NFR-21). With TLS, Compose publishes 443 and 80, and the runner port 9091 when CI is on. Without TLS the gateway is on loopback 8080. Helm uses the gateway's LoadBalancer, a migrate Job and a NetworkPolicy, with one git-svc per volume (NFR-25). Service containers are non-root and read-only, with no capabilities (NFR-35). The one-shot that prepares the CI bucket runs as root.
+- **migrate applies git2's migrations and exits.** Services wait for it. Redis is not persisted and is not in a snapshot (NFR-21). With TLS, Compose publishes 443, 80 and, when CI is on, 9091. Without TLS the gateway is on loopback 8080. Helm uses the gateway's LoadBalancer, a migrate Job and a NetworkPolicy, with one git-svc per volume (NFR-25). Service containers are non-root, read-only, with no capabilities (NFR-35). The CI-bucket one-shot runs as root.
 
 | ADR | Decision |
 |---|---|
@@ -585,13 +585,13 @@ backups/latest            the newest succeeded snapshot, written last
 | Snapshot format v1 | the writer; `git2ctl restore` reads it | No RPC. A restore works with no instance running |
 | `git2ctl` | operators | `install` and `upgrade` are built; `restore` comes with WBS-12.3 |
 
-The API accepts an access token or a personal access token (FR-03, git2 #63, merged 11 Dec). Git over HTTPS is HTTP Basic: the username and a personal access token as the password. The account password does not work. The gateway answers `401` for a missing, expired or tampered token, and for a revoked one when Redis answers, before git2 core; `404` for a repository the caller may not see; `403` when a read-only token is used to push; and `429` with `Retry-After` after 30 Git failures per IP or 100 per username in 10 minutes. A database or upstream fault is `503`, never `401` (NFR-22). A Redis fault fails open: signature and expiry are still checked, and revocation, the disabled-account marker and the Git sign-in limit are skipped. backup-svc does not authorize: admin-api does. API rate limits (FR-05, WBS-1.4) are not built.
+The API accepts an access token or a personal access token (FR-03, git2 #63). Git over HTTPS is HTTP Basic: the username and a PAT as the password. The account password does not work, and the token is not forwarded. Answers: `401` for a missing, expired or tampered token, and for a revoked one when Redis answers; `404` for a hidden repository; `403` for a push with a read-only token; `429` with `Retry-After` after 30 Git failures per IP or 100 per username in 10 minutes. A database or upstream fault is `503`, never `401` (NFR-22). A Redis fault fails open: signature and expiry are still checked; revocation, the disabled marker and the Git sign-in limit are skipped. backup-svc does not authorize. API rate limits (FR-05, WBS-1.4) are not built.
 
 #### 3.2.5 Dynamic behaviour
 
-On a push the checks in 3.2.4 run first. The pack is then streamed to git-svc with `X-Git2-User-Id`; the token is not forwarded.
+On a push the checks in 3.2.4 run first, then the pack is streamed to git-svc with `X-Git2-User-Id`.
 
-`git2ctl install` checks Docker, Compose, leftovers, the TLS files, free ports and an `https://` URL before it writes anything. Plain HTTP is only for loopback (NFR-04). It writes `git2.yaml` and `.env` at mode 0600 and waits for `/readyz`. `upgrade` migrates first. Migrations are additive, so the old release still runs on the new schema (FR-77, FR-78).
+`git2ctl install` checks Docker, Compose, leftovers, the TLS files, free ports and an `https://` URL before it writes anything. Plain HTTP is only for loopback (NFR-04). It writes `git2.yaml` and `.env` at mode 0600 and waits for `/readyz`. `upgrade` migrates first. Migrations are additive, so the old release still runs (FR-77, FR-78).
 
 ```mermaid
 sequenceDiagram
@@ -613,7 +613,7 @@ sequenceDiagram
 
 *Figure 3.2-3. A snapshot, and a restore onto a new server (FR-71, FR-76, NFR-23). The restore command is WBS-12.3.*
 
-A run is `PENDING`, then `RUNNING`, then `SUCCEEDED` or `FAILED`, with a reason that holds no secrets. `git2ctl restore` checks the archive sha256 before it decrypts, then every manifest entry, and only then writes. A wrong key or a damaged file stops with nothing written (FR-76). Retention keeps 1 to 365 succeeded snapshots and deletes old ones only after the next one reaches `SUCCEEDED` (FR-100).
+A run is `PENDING`, then `RUNNING`, then `SUCCEEDED` or `FAILED`, with a reason that holds no secrets. `git2ctl restore` checks the sha256 before it decrypts, then the manifest, and only then writes (FR-76). Retention keeps 1 to 365 succeeded snapshots and deletes old ones only after the next success (FR-100).
 
 #### 3.2.6 Traceability and what is left
 
@@ -632,8 +632,7 @@ A run is `PENDING`, then `RUNNING`, then `SUCCEEDED` or `FAILED`, with a reason 
 
 - API rate limits and cached reads (FR-05, WBS-1.4, git2-deploy #32). Git sign-in limits are already in the gateway.
 - backup-svc as a process, the `backup_svc` migration (git2 #99) and `git2ctl restore` (FR-75, WBS-12.3, M4 on 18 Dec). The snapshot library, the bucket drivers and the nightly schedule are built.
-- The install and administration guide (WBS-16.1).
-- A restore does not yet check who wrote a snapshot. Behind an Ingress, the gateway still has to read `X-Forwarded-For` only from trusted proxies.
+- The install guide (WBS-16.1). A restore does not yet check who wrote a snapshot, and behind an Ingress the gateway does not yet trust `X-Forwarded-For`.
 
 ### 3.3 Git core: git-svc and the git2 CLI
 
