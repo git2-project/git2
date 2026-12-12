@@ -23,7 +23,8 @@ export default defineConfig({
       // First match wins, so the mock rule must come before the catch-all /api/.
       ...mockProxy,
       "/api/": { target: api },
-      "^/admin(/|$)": { target: "http://localhost:5174", ws: true },
+      // 127.0.0.1, where Admin's dev server listens (see its vite.config.ts).
+      "^/admin(/|$)": { target: "http://127.0.0.1:5174", ws: true },
     },
   },
 });
