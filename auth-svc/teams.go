@@ -219,14 +219,16 @@ func (s *PostgresStore) ListTeamMembers(ctx context.Context, teamID uuid.UUID, a
 }
 
 // PutTeamMember adds the user to the team with role, or changes the role of
-// an existing membership. added reports whether the user was added.
+// an existing membership. added reports whether the user was added. A
+// membership the LDAP sync made becomes the admin's: sync leaves it alone
+// from then on.
 // ErrTeamNotFound, ErrNotFound (no such user).
 func (s *PostgresStore) PutTeamMember(ctx context.Context, teamID, userID uuid.UUID, role Role) (m TeamMember, added bool, err error) {
 	// xmax is 0 on a row this statement inserted and set on one it updated.
 	err = s.db.QueryRow(ctx, `
 		WITH put AS (
 			INSERT INTO auth_svc.team_members (team_id, user_id, role) VALUES ($1, $2, $3)
-			ON CONFLICT (team_id, user_id) DO UPDATE SET role = EXCLUDED.role
+			ON CONFLICT (team_id, user_id) DO UPDATE SET role = EXCLUDED.role, from_ldap = FALSE
 			RETURNING user_id, role, added_at, xmax = 0 AS added
 		)
 		SELECT put.user_id, u.username, put.role, put.added_at, put.added

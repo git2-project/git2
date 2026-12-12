@@ -232,18 +232,28 @@ type harness struct {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
+	return newHarnessWith(t, nil)
+}
+
+// newHarnessWith lets a test add to the handler's Deps (PATs, for example).
+func newHarnessWith(t *testing.T, edit func(*Deps, *memStore)) *harness {
+	t.Helper()
 	mr := miniredis.RunT(t)
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = rdb.Close() })
 
 	store := newMemStore()
 	jwtMgr := authjwt.NewManager("test-secret-that-is-at-least-32-chars", time.Minute, time.Hour)
-	h, err := NewHandler(Deps{
+	deps := Deps{
 		Users: store,
 		Setup: store,
 		JWT:   jwtMgr,
 		Redis: rdb,
-	})
+	}
+	if edit != nil {
+		edit(&deps, store)
+	}
+	h, err := NewHandler(deps)
 	if err != nil {
 		t.Fatalf("NewHandler: %v", err)
 	}
