@@ -1,13 +1,31 @@
 export { ApiError } from "./errors";
-export { REFRESH_LOCK_NAME, onSessionEnd, refreshSession, request } from "./client";
+export {
+  REFRESH_LOCK_NAME,
+  onSessionEnd,
+  refreshSession,
+  request,
+} from "./client";
 export type { RequestOptions } from "./client";
 export { hasSession, login, logout, me, register } from "./auth";
 export type { User } from "./auth";
 export { TOKENS_STORAGE_KEY } from "./tokens";
-export { createUser, getUser, listUsers, updateUser } from "./admin";
+export {
+  createOidcProvider,
+  createUser,
+  deleteOidcProvider,
+  getOidcProvider,
+  getUser,
+  listOidcProviders,
+  listUsers,
+  updateOidcProvider,
+  updateUser,
+} from "./admin";
 export type {
   AdminUser,
   AdminUserDetail,
+  CreateOidcProviderRequest,
+  OidcProvider,
+  UpdateOidcProviderRequest,
   CreateUserRequest,
   InstanceRole,
   ListUsersOptions,

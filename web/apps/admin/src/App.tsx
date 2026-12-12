@@ -3,6 +3,9 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import "./admin.css";
 import { AdminLayout } from "./AdminLayout";
 import { adminIntro } from "./intro";
+import { AuthenticationPage } from "./pages/auth/AuthenticationPage";
+import { NewOidcProviderPage } from "./pages/auth/NewOidcProviderPage";
+import { OidcProviderPage } from "./pages/auth/OidcProviderPage";
 import { NewUserPage } from "./pages/NewUserPage";
 import { UserPage } from "./pages/UserPage";
 import { UsersPage } from "./pages/UsersPage";
@@ -22,6 +25,9 @@ export function App() {
             <Route path="users" element={<UsersPage />} />
             <Route path="users/new" element={<NewUserPage />} />
             <Route path="users/:id" element={<UserPage />} />
+            <Route path="authentication" element={<AuthenticationPage />} />
+            <Route path="authentication/oidc/new" element={<NewOidcProviderPage />} />
+            <Route path="authentication/oidc/:id" element={<OidcProviderPage />} />
           </Route>
         </Route>
       </Route>
