@@ -353,6 +353,17 @@ func newOIDCHarness(t *testing.T) *oidcHarness {
 	}
 }
 
+// passwordless makes an account without a password, as a first sign-in
+// through a provider or LDAP does.
+func (h *oidcHarness) passwordless(email, username string) User {
+	h.t.Helper()
+	u, err := h.store.Create(context.Background(), User{Email: email, Username: username, IsActive: true, Role: RoleUser})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return u
+}
+
 // browser sends a request the way the browser would: with the cookies it
 // holds for the path, keeping what Set-Cookie sends back.
 func (h *oidcHarness) browser(method, path string, body any) *httptest.ResponseRecorder {
@@ -500,9 +511,11 @@ func TestOIDCFirstSignInCreatesTheAccount(t *testing.T) {
 	}
 }
 
+// A verified email links an account without a password (made by another
+// provider, or by LDAP).
 func TestOIDCLinksAVerifiedEmail(t *testing.T) {
 	h := newOIDCHarness(t)
-	h.register("grace@example.com", "grace")
+	h.passwordless("grace@example.com", "grace")
 	rec := h.signIn(claimsFor("sub-grace", "grace@example.com", true, ""))
 	var body LoginResponse
 	_ = json.Unmarshal(rec.Body.Bytes(), &body)
@@ -513,12 +526,27 @@ func TestOIDCLinksAVerifiedEmail(t *testing.T) {
 		t.Error("identity not linked")
 	}
 	// email_verified as the string "true", as some providers send it.
-	h.register("hopper@example.com", "hopper")
+	h.passwordless("hopper@example.com", "hopper")
 	claims := claimsFor("sub-hopper", "hopper@example.com", true, "")
 	claims["email_verified"] = "true"
 	if rec := h.signIn(claims); rec.Code != http.StatusOK {
 		t.Errorf(`email_verified "true": status %d`, rec.Code)
 	}
+}
+
+// #96: someone registers the victim's address with their own password
+// before the victim's first sign-in. Linking would let them keep signing in
+// to the account the victim then uses. An account with a password is never
+// linked, even on a verified email.
+func TestOIDCDoesNotLinkAnAccountWithAPassword(t *testing.T) {
+	h := newOIDCHarness(t)
+	h.register("grace@example.com", "grace") // the pre-registered account
+	ssoError(t, h.callback("", claimsFor("sub-grace", "grace@example.com", true, "")), "/sign-in", ssoEmailInUse)
+	if len(h.store.identities) != 0 || len(h.store.users) != 1 {
+		t.Fatalf("linked or created: %d identities, %d users", len(h.store.identities), len(h.store.users))
+	}
+	// The password keeps working for whoever owns it.
+	h.login("grace@example.com")
 }
 
 // An unverified email that matches an account is refused: linking on it
@@ -578,7 +606,7 @@ func TestOIDCProviderChangedDuringSignIn(t *testing.T) {
 		"new client id": func(p *OIDCProvider) { p.ClientID = "other" },
 	} {
 		h := newOIDCHarness(t)
-		h.register("grace@example.com", "grace")
+		h.passwordless("grace@example.com", "grace")
 		h.store.beforeLink = func() {
 			h.store.mu.Lock()
 			change(&h.store.providers[0])
@@ -819,13 +847,10 @@ func TestOIDCReturnTo(t *testing.T) {
 
 func TestOIDCStartErrors(t *testing.T) {
 	h := newOIDCHarness(t)
-	if rec := h.browser(http.MethodGet, "/api/auth/oidc/nope/start", nil); rec.Code != http.StatusNotFound {
-		t.Errorf("unknown provider: status %d, want 404", rec.Code)
-	}
+	// A browser navigation never ends on a JSON error (#92 review).
+	ssoError(t, h.browser(http.MethodGet, "/api/auth/oidc/nope/start", nil), "/sign-in", ssoFailed)
 	h.store.providers[0].Enabled = false
-	if rec := h.browser(http.MethodGet, "/api/auth/oidc/company/start", nil); rec.Code != http.StatusNotFound {
-		t.Errorf("disabled provider: status %d, want 404", rec.Code)
-	}
+	ssoError(t, h.browser(http.MethodGet, "/api/auth/oidc/company/start?return_to=%2Fadmin%2Fusers", nil), "/admin/sign-in", ssoFailed)
 	h.store.providers[0].Enabled = true
 
 	// A database fault is not "no such provider": never a 404 (#41 review).
@@ -907,7 +932,7 @@ func TestOIDCOff(t *testing.T) {
 	hd, _ := NewHandler(Deps{Users: h.store, Providers: h.store, OIDC: OIDCSettings{}, JWT: h.jwt, Redis: rdb})
 	r := chi.NewRouter()
 	r.Route("/api", hd.Mount)
-	for path, want := range map[string]int{"/api/auth/oidc/providers": http.StatusOK, "/api/auth/oidc/company/start": http.StatusNotFound} {
+	for path, want := range map[string]int{"/api/auth/oidc/providers": http.StatusOK, "/api/auth/oidc/company/start": http.StatusSeeOther} {
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != want || (want == http.StatusOK && !strings.Contains(rec.Body.String(), `"providers":[]`)) {

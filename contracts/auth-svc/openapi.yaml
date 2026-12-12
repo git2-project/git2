@@ -408,17 +408,16 @@ paths:
             Set-Cookie: { $ref: '#/components/headers/OidcBindingCookie' }
         '303':
           description: |
-            Back to the sign-in page with `?sso_error=provider_unavailable`
-            when the provider cannot be reached.
+            Back to the plane's sign-in page with `?sso_error=`:
+            `provider_unavailable` when the provider cannot be reached, and
+            `failed` when there is no enabled provider with this slug (an
+            admin may have disabled it after the page loaded) or the
+            database cannot be read. A browser navigation never ends on a
+            JSON error.
           headers:
             Location: { schema: { type: string } }
         '400':
           description: '`return_to` is not a path on this instance.'
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '404':
-          description: No enabled provider with this slug.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -472,8 +471,8 @@ paths:
             - `account_disabled`: the account is disabled.
             - `email_in_use`: an account has the email, and it is not
               linked: the provider did not verify the email, the account is
-              an admin, or the account is already linked to another identity
-              at this provider.
+              an admin, the account has a password, or the account is already
+              linked to another identity at this provider.
             - `email_unverified`: no account has the email, and the provider
               did not verify it.
             - `expired`: the state is unknown, used or too old, or the

@@ -93,6 +93,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - admin-api: `PUT /api/admin/teams/{team_id}/members/{user_id}` on a membership the LDAP sync made makes it the admin's; the sync leaves it alone from then on
 
 ### Fixed
+- auth-svc: OIDC sign-in no longer links a provider identity to an account that has a password, even on a verified email (`sso_error=email_in_use`): whoever set the password, possibly someone who registered the address first, would keep signing in to the account (#96). `/api/auth/oidc/{slug}/start` for an unknown or disabled provider redirects to the sign-in page with `sso_error=failed` instead of answering a JSON 404
 - tests: auth-svc and admin-api tests hash passwords with bcrypt's minimum cost (`password.UseMinCostForTests` in `TestMain`), so `go test -race ./auth-svc` takes seconds instead of nearing the 10 minute limit; production keeps cost 12
 - gateway: a Git request is cut after 5 min with no byte moving either way (the contract's idle timeout), so a client that stops reading or sending no longer holds its connection and the git-svc stream open; works over HTTP/1.1 and HTTP/2 (git2-deploy#27)
 - gateway: Git sign-in (`Credentials.Check`) checks an SSO-only account against the dummy hash like Login, so its timing does not reveal that the username exists
