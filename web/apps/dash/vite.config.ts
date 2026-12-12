@@ -23,7 +23,9 @@ export default defineConfig({
       // First match wins, so the mock rule must come before the catch-all /api/.
       ...mockProxy,
       "/api/": { target: api },
-      "^/admin(/|$)": { target: "http://localhost:5174", ws: true },
+      // 127.0.0.1, where the Admin dev server listens: "localhost" may resolve
+      // to ::1 for one side and 127.0.0.1 for the other (#67).
+      "^/admin(/|$)": { target: "http://127.0.0.1:5174", ws: true },
     },
   },
 });

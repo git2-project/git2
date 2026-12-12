@@ -596,3 +596,148 @@ a.g2-brand {
   margin: 0 auto;
   padding: 24px 16px;
 }
+
+/* ---- Pages, forms and states shared by Dash and Admin ------------------- */
+
+.g2-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.g2-narrow {
+  max-width: 640px;
+}
+
+.g2-page-header h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.g2-page-header p {
+  margin: 4px 0 0;
+}
+
+.g2-page-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.g2-loading {
+  margin: 12px 0;
+}
+
+.g2-nowrap {
+  white-space: nowrap;
+}
+
+.g2-empty {
+  padding: 32px 16px;
+  text-align: center;
+}
+
+/* A form on a page (settings, new repository, new user). The sign-in form
+   is .g2-form above. */
+.g2-page-form {
+  display: grid;
+  gap: 16px;
+}
+
+.g2-page-form h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.g2-page-form p {
+  margin: 0;
+}
+
+/* .g2-field (above) with plain controls as direct children. The sign-in
+   fields wrap theirs in .g2-input, so these rules leave them alone. */
+.g2-field legend {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.g2-field > input:not([type="radio"]):not([type="checkbox"]),
+.g2-field > select,
+.g2-field > textarea,
+.g2-field-row > input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--g2-text);
+  background: var(--g2-bg);
+  border: 1px solid var(--g2-border);
+  border-radius: 6px;
+}
+
+.g2-field > input:not([type="radio"]):not([type="checkbox"]):focus-visible,
+.g2-field > select:focus-visible,
+.g2-field > textarea:focus-visible,
+.g2-field-row > input:focus-visible {
+  border-color: var(--g2-primary);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--g2-primary) 18%, transparent);
+}
+
+.g2-field > input[readonly],
+.g2-field > select:disabled {
+  color: var(--g2-muted);
+}
+
+/* A control and a button side by side in a field. */
+.g2-field-row {
+  display: flex;
+  gap: 8px;
+}
+
+.g2-hint {
+  margin: 0;
+  font-size: 13px;
+}
+
+.g2-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.g2-danger-zone {
+  padding: 16px;
+  border: 1px solid var(--g2-error-text);
+  border-radius: var(--g2-radius);
+}
+
+.g2-danger {
+  color: var(--g2-error-text);
+  border-color: var(--g2-error-text);
+  font-weight: 600;
+}
+
+.g2-danger:not(:disabled):hover {
+  color: var(--g2-error-bg);
+  background: var(--g2-error-text);
+}
+
+/* A link that looks like a button. */
+a.g2-button {
+  display: inline-block;
+  color: var(--g2-text);
+  text-decoration: none;
+}
+
+a.g2-button.g2-primary {
+  color: var(--g2-primary-text);
+}
+
+a.g2-button.g2-primary:hover {
+  background: var(--g2-primary);
+  filter: brightness(1.08);
+}

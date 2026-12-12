@@ -1,4 +1,3 @@
-// Same as Dash's lib/useApi.ts. If a third app needs it, it belongs in @git2/ui.
 import { ApiError } from "@git2/api";
 import { useEffect, useState } from "react";
 
