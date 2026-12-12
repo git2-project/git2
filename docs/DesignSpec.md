@@ -585,11 +585,11 @@ backups/latest            the newest succeeded snapshot, written last
 | Snapshot format v1 | the writer; `git2ctl restore` reads it | No RPC. A restore works with no instance running |
 | `git2ctl` | operators | `install` and `upgrade` are built; `restore` comes with WBS-12.3 |
 
-The API accepts an access token today. A personal access token is the same check once WBS-3.2 lands (FR-03). Git over HTTPS is HTTP Basic with the username and password until then (FR-27). The gateway answers `401` for a missing, expired or tampered token, and for a revoked one when Redis answers, before git2 core; `404`, never `403`, for a hidden repository; and `429` with `Retry-After` after 30 Git failures per IP or 100 per username in 10 minutes. A database or upstream fault is `503`, never `401` (NFR-22). A Redis fault fails open: signature and expiry are still checked, and revocation, the disabled-account marker and the Git sign-in limit are skipped. backup-svc does not authorize: admin-api does. API rate limits (FR-05, WBS-1.4) are not built.
+The API accepts an access token or a personal access token (FR-03, git2 #63, merged 11 Dec). Git over HTTPS is HTTP Basic: the username and a personal access token as the password. The account password does not work. The gateway answers `401` for a missing, expired or tampered token, and for a revoked one when Redis answers, before git2 core; `404` for a repository the caller may not see; `403` when a read-only token is used to push; and `429` with `Retry-After` after 30 Git failures per IP or 100 per username in 10 minutes. A database or upstream fault is `503`, never `401` (NFR-22). A Redis fault fails open: signature and expiry are still checked, and revocation, the disabled-account marker and the Git sign-in limit are skipped. backup-svc does not authorize: admin-api does. API rate limits (FR-05, WBS-1.4) are not built.
 
 #### 3.2.5 Dynamic behaviour
 
-On a push the checks in 3.2.4 run first. The pack is then streamed to git-svc with `X-Git2-User-Id`; the password is not forwarded.
+On a push the checks in 3.2.4 run first. The pack is then streamed to git-svc with `X-Git2-User-Id`; the token is not forwarded.
 
 `git2ctl install` checks Docker, Compose, leftovers, the TLS files, free ports and an `https://` URL before it writes anything. Plain HTTP is only for loopback (NFR-04). It writes `git2.yaml` and `.env` at mode 0600 and waits for `/readyz`. `upgrade` migrates first. Migrations are additive, so the old release still runs on the new schema (FR-77, FR-78).
 
@@ -620,7 +620,7 @@ A run is `PENDING`, then `RUNNING`, then `SUCCEEDED` or `FAILED`, with a reason 
 | Requirement | Design | Section |
 |---|---|---|
 | FR-02, NFR-04, NFR-35 | Gateway TLS ports; CI also publishes 9091; service containers are hardened | 3.2.2 |
-| FR-03, FR-99 | Access token today, PAT with WBS-3.2; trusted headers set only here | 3.2.4 |
+| FR-03, FR-99 | Access token or PAT; trusted headers set only here | 3.2.4 |
 | FR-70, FR-71, NFR-05 | age archive, dump then bundles, key off the bucket | 3.2.3 |
 | FR-72, FR-73, FR-100, NFR-26 | S3 or disk, nightly schedule, retention after success | 3.2.3, 3.2.5 |
 | FR-74 | Snapshot row: state, size, failure reason. The Console is Admin | 3.2.3 |
