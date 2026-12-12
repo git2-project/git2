@@ -2,6 +2,7 @@ package dashapi
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"testing"
@@ -136,14 +137,22 @@ func TestPostgresListMatchesLevel(t *testing.T) {
 			t.Fatal(err)
 		}
 		var listed, readable []string
+		levels := map[string]Level{}
 		for _, r := range rows {
 			listed = append(listed, r.LowerName)
+			levels[r.LowerName] = RepoAccess{Visibility: r.Visibility, Grant: r.Grant}.Level()
 		}
 		for name, id := range ids {
-			if l, err := a.Level(t.Context(), u, id, f.owner); err != nil {
+			l, err := a.Level(t.Context(), u, id, f.owner)
+			if err != nil {
 				t.Fatal(err)
-			} else if l >= LevelRead {
+			}
+			if l >= LevelRead {
 				readable = append(readable, name)
+				// The list's level is the one Repository.permission shows.
+				if levels[name] != l {
+					t.Errorf("user %d, %s: list level %v, Level %v", slices.Index(users, u), name, levels[name], l)
+				}
 			}
 		}
 		slices.Sort(readable)
@@ -230,6 +239,116 @@ func TestPostgresPutAndDeleteRepository(t *testing.T) {
 	} {
 		if _, err := f.db.Exec(t.Context(), sql, f.owner); err == nil {
 			t.Errorf("accepted: %s", sql)
+		}
+	}
+}
+
+// SetVisibility writes a missing row and replaces a stale one; Visibilities
+// says private for a repository without a row.
+func TestPostgresSetVisibility(t *testing.T) {
+	f := newPGFixture(t)
+	user := uuid.Must(uuid.NewV7())
+	stale := f.repo("app", VisibilityInternal)
+	f.grant(stale, user, uuid.Nil, "write")
+
+	fresh := RepoRow{ID: uuid.Must(uuid.NewV7()), OwnerID: f.owner, LowerName: "app", Visibility: VisibilityInternal}
+	if err := f.store.SetVisibility(t.Context(), fresh); err != nil {
+		t.Fatal(err)
+	}
+	missing := uuid.Must(uuid.NewV7())
+	vis, err := f.store.Visibilities(t.Context(), []uuid.UUID{fresh.ID, stale, missing})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vis[fresh.ID] != VisibilityInternal || vis[stale] != VisibilityPrivate || vis[missing] != VisibilityPrivate || len(vis) != 3 {
+		t.Fatalf("visibilities = %v", vis)
+	}
+	if ra, _ := f.store.RepoAccess(t.Context(), fresh.ID, user, nil); ra.Grant != LevelNone {
+		t.Fatalf("stale grant carried over: %+v", ra)
+	}
+
+	fresh.Visibility = VisibilityPrivate
+	for range 2 {
+		if err := f.store.SetVisibility(t.Context(), fresh); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if vis, _ := f.store.Visibilities(t.Context(), []uuid.UUID{fresh.ID}); vis[fresh.ID] != VisibilityPrivate {
+		t.Fatalf("after private: %v", vis)
+	}
+	if vis, err := f.store.Visibilities(t.Context(), nil); err != nil || len(vis) != 0 {
+		t.Fatalf("no ids: %v, %v", vis, err)
+	}
+}
+
+// PutGrant adds or changes a grant, writing a private row first;
+// ListGrants and DeleteGrant see what it wrote.
+func TestPostgresGrants(t *testing.T) {
+	f := newPGFixture(t)
+	user, team, admin, other := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	row := RepoRow{ID: uuid.Must(uuid.NewV7()), OwnerID: f.owner, LowerName: "svc", Visibility: VisibilityInternal}
+
+	put := func(g Grant) bool {
+		t.Helper()
+		created, err := f.store.PutGrant(t.Context(), row, g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return created
+	}
+	if !put(Grant{Subject: Subject{UserID: user}, Level: LevelRead, GrantedBy: f.owner}) {
+		t.Fatal("first grant not created")
+	}
+	// The row came with it, private whatever the caller passed.
+	if vis, _ := f.store.Visibilities(t.Context(), []uuid.UUID{row.ID}); vis[row.ID] != VisibilityPrivate {
+		t.Fatalf("row = %v", vis)
+	}
+	if put(Grant{Subject: Subject{UserID: user}, Level: LevelMaintain, GrantedBy: admin}) {
+		t.Fatal("second put created a grant")
+	}
+	if !put(Grant{Subject: Subject{TeamID: team}, Level: LevelWrite, GrantedBy: f.owner}) {
+		t.Fatal("team grant not created")
+	}
+
+	grants, err := f.store.ListGrants(t.Context(), row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(grants, func(a, b Grant) int { return int(a.Level) - int(b.Level) })
+	want := []Grant{
+		{Subject: Subject{TeamID: team}, Level: LevelWrite, GrantedBy: f.owner},
+		{Subject: Subject{UserID: user}, Level: LevelMaintain, GrantedBy: admin},
+	}
+	if !slices.Equal(grants, want) {
+		t.Fatalf("grants = %+v", grants)
+	}
+	if ra, _ := f.store.RepoAccess(t.Context(), row.ID, user, nil); ra.Grant != LevelMaintain {
+		t.Fatalf("access = %+v", ra)
+	}
+
+	if err := f.store.DeleteGrant(t.Context(), row.ID, Subject{UserID: user}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.DeleteGrant(t.Context(), row.ID, Subject{UserID: user}); !errors.Is(err, ErrGrantNotFound) {
+		t.Fatalf("second delete: %v", err)
+	}
+	// A user id is not a team id.
+	if err := f.store.DeleteGrant(t.Context(), row.ID, Subject{UserID: team}); !errors.Is(err, ErrGrantNotFound) {
+		t.Fatalf("team id as user: %v", err)
+	}
+	if err := f.store.DeleteGrant(t.Context(), row.ID, Subject{TeamID: team}); err != nil {
+		t.Fatal(err)
+	}
+	if grants, err := f.store.ListGrants(t.Context(), row.ID); err != nil || len(grants) != 0 {
+		t.Fatalf("grants after delete = %+v, %v", grants, err)
+	}
+
+	for _, s := range []Subject{{}, {UserID: user, TeamID: other}} {
+		if _, err := f.store.PutGrant(t.Context(), row, Grant{Subject: s, Level: LevelRead, GrantedBy: f.owner}); err == nil {
+			t.Errorf("PutGrant(%+v): no error", s)
+		}
+		if err := f.store.DeleteGrant(t.Context(), row.ID, s); err == nil || errors.Is(err, ErrGrantNotFound) {
+			t.Errorf("DeleteGrant(%+v) = %v", s, err)
 		}
 	}
 }

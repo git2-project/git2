@@ -67,6 +67,8 @@ func TestListRepositories(t *testing.T) {
 		"clone_url":      "https://git2.example.com/ada/billing-service.git",
 		"created_at":     "2026-11-01T10:00:00Z",
 		"updated_at":     "2026-11-02T10:00:00Z",
+		"visibility":     "private",
+		"permission":     "maintain",
 	})
 
 	// Paging passes through; the owner's name is case-insensitive.
@@ -316,6 +318,8 @@ func TestCreateRepository(t *testing.T) {
 		"clone_url":      "https://git2.example.com/ada/web-shop.git",
 		"created_at":     "2026-11-20T09:00:00Z",
 		"updated_at":     "2026-11-20T09:00:00Z",
+		"visibility":     "private",
+		"permission":     "maintain",
 	})
 
 	rec = h.do(http.MethodPost, "/api/repos", h.adaToken,
@@ -347,9 +351,11 @@ func TestCreateRepositoryErrors(t *testing.T) {
 	wantError(t, post(`{"name":"billing-service"}`), http.StatusConflict, "repository billing-service already exists")
 	wantError(t, post(`{"name":"app.git"}`), http.StatusBadRequest, `name must not end with ".git"`)
 	wantError(t, post(`{"name":"x"}`), http.StatusServiceUnavailable, "git service unavailable")
-	for _, body := range []string{`{"name":"x","visibility":"private"}`, `{"name":`, `{"name":"x"}{}`, ``} {
+	for _, body := range []string{`{"name":"x","private":true}`, `{"name":`, `{"name":"x"}{}`, ``} {
 		wantError(t, post(body), http.StatusBadRequest, "invalid request body")
 	}
+	// public is not in v0; git-svc is not asked.
+	wantError(t, post(`{"name":"x","visibility":"public"}`), http.StatusBadRequest, "visibility must be private or internal")
 	// Not under someone else's name; git-svc is not asked.
 	h.repos.create = nil
 	wantError(t, post(`{"owner":"bob","name":"x"}`), http.StatusForbidden, "repositories can only be created under your own name")

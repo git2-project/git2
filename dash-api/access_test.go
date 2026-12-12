@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	gitv1 "github.com/git2-project/git2-codeplane/gen/go/git/v1"
 	"github.com/google/uuid"
 )
 
@@ -81,6 +82,12 @@ func TestAccessThroughRoutes(t *testing.T) {
 
 	h.store.setFail(errors.New("database down"))
 	wantStatus(t, h.get(repoPath(""), h.bobToken), http.StatusServiceUnavailable)
-	// The owner needs no query.
-	wantStatus(t, h.get(repoPath(""), h.adaToken), http.StatusOK)
+	// The owner's level needs no query, so routes that read nothing else
+	// from dash_api still work for them.
+	h.refs.listTags = func(*gitv1.ListTagsRequest) (*gitv1.ListTagsResponse, error) {
+		return &gitv1.ListTagsResponse{}, nil
+	}
+	wantStatus(t, h.get(repoPath("/tags"), h.adaToken), http.StatusOK)
+	// A route that shows the visibility needs the store: 503, never a guess.
+	wantStatus(t, h.get(repoPath(""), h.adaToken), http.StatusServiceUnavailable)
 }

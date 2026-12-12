@@ -44,8 +44,10 @@ type memUsers struct {
 	emailLookups int
 	// teams are each user's team memberships, for UserTeams.
 	teams map[uuid.UUID][]authsvc.UserTeam
-	// teamsFail, when set, is returned by UserTeams only.
+	// teamsFail, when set, is returned by UserTeams and FindTeam only.
 	teamsFail error
+	// teamDir is auth-svc's teams, for FindTeam.
+	teamDir map[uuid.UUID]authsvc.Team
 }
 
 func (s *memUsers) find(match func(authsvc.User) bool) (authsvc.User, error) {
@@ -91,6 +93,48 @@ func (s *memUsers) UserTeams(_ context.Context, userID uuid.UUID) ([]authsvc.Use
 	return s.teams[userID], nil
 }
 
+func (s *memUsers) FindTeam(_ context.Context, id uuid.UUID) (authsvc.Team, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail != nil {
+		return authsvc.Team{}, s.fail
+	}
+	if s.teamsFail != nil {
+		return authsvc.Team{}, s.teamsFail
+	}
+	t, ok := s.teamDir[id]
+	if !ok {
+		return authsvc.Team{}, authsvc.ErrTeamNotFound
+	}
+	return t, nil
+}
+
+// addTeam creates a team in auth-svc and returns its id.
+func (s *memUsers) addTeam(name string) uuid.UUID {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.teamDir == nil {
+		s.teamDir = map[uuid.UUID]authsvc.Team{}
+	}
+	id := uuid.Must(uuid.NewV7())
+	s.teamDir[id] = authsvc.Team{ID: id, Name: name}
+	return id
+}
+
+// deleteTeam removes a team from auth-svc, leaving its grants behind.
+func (s *memUsers) deleteTeam(id uuid.UUID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.teamDir, id)
+}
+
+// deleteUser removes a user from auth-svc, leaving their grants behind.
+func (s *memUsers) deleteUser(id uuid.UUID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.users = slices.DeleteFunc(s.users, func(u authsvc.User) bool { return u.ID == id })
+}
+
 // joinTeam adds the user to a team, for team grants.
 func (s *memUsers) joinTeam(userID, teamID uuid.UUID) {
 	s.mu.Lock()
@@ -107,6 +151,7 @@ func (s *memUsers) joinTeam(userID, teamID uuid.UUID) {
 type memGrant struct {
 	repoID, userID, teamID uuid.UUID
 	level                  Level
+	grantedBy              uuid.UUID
 }
 
 // memStore is an in-memory RepoStore with the semantics of PostgresStore;
@@ -153,27 +198,47 @@ func (s *memStore) RepoAccess(_ context.Context, repoID, userID uuid.UUID, teamI
 	return ra, nil
 }
 
-func (s *memStore) ListReadable(_ context.Context, q ReadableQuery) ([]RepoRow, error) {
+func (s *memStore) ListReadable(_ context.Context, q ReadableQuery) ([]ReadableRow, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.fail != nil {
 		return nil, s.fail
 	}
-	var out []RepoRow
+	var out []ReadableRow
 	for _, row := range s.rows {
 		if row.OwnerID != q.OwnerID || row.LowerName <= q.After {
 			continue
 		}
+		rr := ReadableRow{RepoRow: row}
 		ok := row.Visibility == VisibilityInternal
 		for _, g := range s.grants {
-			ok = ok || s.granted(g, row.ID, q.UserID, q.TeamIDs)
+			if s.granted(g, row.ID, q.UserID, q.TeamIDs) {
+				ok = true
+				rr.Grant = max(rr.Grant, g.level)
+			}
 		}
 		if ok {
-			out = append(out, row)
+			out = append(out, rr)
 		}
 	}
-	slices.SortFunc(out, func(a, b RepoRow) int { return strings.Compare(a.LowerName, b.LowerName) })
+	slices.SortFunc(out, func(a, b ReadableRow) int { return strings.Compare(a.LowerName, b.LowerName) })
 	return out[:min(len(out), q.Limit)], nil
+}
+
+func (s *memStore) Visibilities(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]Visibility, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail != nil {
+		return nil, s.fail
+	}
+	out := map[uuid.UUID]Visibility{}
+	for _, id := range ids {
+		out[id] = VisibilityPrivate
+		if row, ok := s.rows[id]; ok {
+			out[id] = row.Visibility
+		}
+	}
+	return out, nil
 }
 
 func (s *memStore) PutRepository(ctx context.Context, row RepoRow) error {
@@ -185,6 +250,12 @@ func (s *memStore) PutRepository(ctx context.Context, row RepoRow) error {
 	if s.fail != nil {
 		return s.fail
 	}
+	s.ensureLocked(row)
+	return nil
+}
+
+// ensureLocked is PostgresStore's ensureRow.
+func (s *memStore) ensureLocked(row RepoRow) {
 	for id, old := range s.rows {
 		if old.OwnerID == row.OwnerID && old.LowerName == row.LowerName && id != row.ID {
 			s.dropLocked(id)
@@ -193,7 +264,83 @@ func (s *memStore) PutRepository(ctx context.Context, row RepoRow) error {
 	if _, ok := s.rows[row.ID]; !ok {
 		s.rows[row.ID] = row
 	}
+}
+
+func (s *memStore) SetVisibility(_ context.Context, row RepoRow) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail != nil {
+		return s.fail
+	}
+	s.ensureLocked(row)
+	r := s.rows[row.ID]
+	r.Visibility = row.Visibility
+	s.rows[row.ID] = r
 	return nil
+}
+
+func (s *memStore) ListGrants(_ context.Context, repoID uuid.UUID) ([]Grant, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail != nil {
+		return nil, s.fail
+	}
+	var out []Grant
+	for _, g := range s.grants {
+		if g.repoID == repoID {
+			out = append(out, Grant{Subject: Subject{UserID: g.userID, TeamID: g.teamID}, Level: g.level, GrantedBy: g.grantedBy})
+		}
+	}
+	return out, nil
+}
+
+func (s *memStore) PutGrant(_ context.Context, row RepoRow, g Grant) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail != nil {
+		return false, s.fail
+	}
+	if _, _, err := subjectColumn(g.Subject); err != nil {
+		return false, err
+	}
+	row.Visibility = VisibilityPrivate
+	s.ensureLocked(row)
+	if i := s.grantIndexLocked(row.ID, g.Subject); i >= 0 {
+		s.grants[i].level, s.grants[i].grantedBy = g.Level, g.GrantedBy
+		return false, nil
+	}
+	s.grants = append(s.grants, memGrant{repoID: row.ID, userID: g.UserID, teamID: g.TeamID, level: g.Level, grantedBy: g.GrantedBy})
+	return true, nil
+}
+
+func (s *memStore) DeleteGrant(_ context.Context, repoID uuid.UUID, sub Subject) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail != nil {
+		return s.fail
+	}
+	i := s.grantIndexLocked(repoID, sub)
+	if i < 0 {
+		return ErrGrantNotFound
+	}
+	s.grants = slices.Delete(s.grants, i, i+1)
+	return nil
+}
+
+func (s *memStore) grantIndexLocked(repoID uuid.UUID, sub Subject) int {
+	return slices.IndexFunc(s.grants, func(g memGrant) bool {
+		return g.repoID == repoID && g.userID == sub.UserID && g.teamID == sub.TeamID
+	})
+}
+
+// grant returns the subject's grant on the repository, if any.
+func (s *memStore) grant(repoID uuid.UUID, sub Subject) (memGrant, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := s.grantIndexLocked(repoID, sub); i >= 0 {
+		return s.grants[i], true
+	}
+	return memGrant{}, false
 }
 
 func (s *memStore) DeleteRepository(ctx context.Context, repoID uuid.UUID) error {

@@ -33,6 +33,20 @@ func (l Level) String() string {
 	}
 }
 
+// ParseLevel reads a level of the contract and of repository_grants.level;
+// "none" is not one.
+func ParseLevel(s string) (Level, bool) {
+	switch s {
+	case "read":
+		return LevelRead, true
+	case "write":
+		return LevelWrite, true
+	case "maintain":
+		return LevelMaintain, true
+	}
+	return LevelNone, false
+}
+
 // CapByScopes lowers a level to what the caller's personal access token
 // allows (repo-access v0, decision 3; docs/design/pat-v0.md): a write token
 // stops at write, a read token at read, so maintain actions (deleting a
@@ -104,11 +118,7 @@ func (a *Access) Level(ctx context.Context, userID, repoID, ownerID uuid.UUID) (
 	if err != nil {
 		return LevelNone, err
 	}
-	level := ra.Grant
-	if ra.Visibility == VisibilityInternal {
-		level = max(level, LevelRead)
-	}
-	return level, nil
+	return ra.Level(), nil
 }
 
 // teamIDs lists the teams whose grants apply to the user. Grants of a team

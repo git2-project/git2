@@ -90,9 +90,25 @@ func (h *Handler) listRepositories(w http.ResponseWriter, r *http.Request) {
 		writeGitError(w, r, err)
 		return
 	}
+	// The owner has maintain on each; the visibility comes from dash_api.
+	ids := make([]uuid.UUID, 0, len(resp.GetRepositories()))
+	for _, repo := range resp.GetRepositories() {
+		if id, err := uuid.Parse(repo.GetId()); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	vis, err := h.deps.Store.Visibilities(r.Context(), ids)
+	if err != nil {
+		writeUnavailable(w, r, "list repositories", err)
+		return
+	}
 	page := repositoryPageJSON{Repositories: []repositoryJSON{}, NextPageToken: resp.GetNextPageToken()}
 	for _, repo := range resp.GetRepositories() {
-		page.Repositories = append(page.Repositories, toRepository(repo, userOwner(me), h.deps.ExternalURL))
+		v := VisibilityPrivate
+		if id, err := uuid.Parse(repo.GetId()); err == nil {
+			v = vis[id]
+		}
+		page.Repositories = append(page.Repositories, toRepository(repo, userOwner(me), h.deps.ExternalURL, v, CapByScopes(r.Context(), LevelMaintain)))
 	}
 	httpx.JSON(w, http.StatusOK, page)
 }
@@ -102,6 +118,7 @@ type createRepositoryRequest struct {
 	Name          string  `json:"name"`
 	Description   *string `json:"description"`
 	DefaultBranch *string `json:"default_branch"`
+	Visibility    *string `json:"visibility"`
 }
 
 // createRepository answers POST /repos. The caller creates under their own
@@ -121,6 +138,13 @@ func (h *Handler) createRepository(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusForbidden, "repositories can only be created under your own name")
 		return
 	}
+	vis := VisibilityPrivate
+	if req.Visibility != nil {
+		if vis, ok = ParseVisibility(*req.Visibility); !ok {
+			httpx.Error(w, http.StatusBadRequest, msgBadVisibility)
+			return
+		}
+	}
 
 	ctx, cancel := rpcContext(r)
 	defer cancel()
@@ -134,27 +158,31 @@ func (h *Handler) createRepository(w http.ResponseWriter, r *http.Request) {
 		writeGitError(w, r, err)
 		return
 	}
-	h.recordRepository(r, resp.GetRepository())
-	httpx.JSON(w, http.StatusCreated, toRepository(resp.GetRepository(), userOwner(me), h.deps.ExternalURL))
+	vis = h.recordRepository(r, resp.GetRepository(), vis)
+	httpx.JSON(w, http.StatusCreated, toRepository(resp.GetRepository(), userOwner(me), h.deps.ExternalURL, vis, CapByScopes(r.Context(), LevelMaintain)))
 }
 
 // recordRepository adds the dash_api row of a repository git-svc has just
-// created, private. When that fails the repository exists without a row:
-// it counts as private, so only its owner can use it, and nothing becomes
-// readable by accident. The create still succeeds; the fault is logged.
-func (h *Handler) recordRepository(r *http.Request, repo *gitv1.Repository) {
+// created, with the chosen visibility, and returns the visibility the
+// repository really has. When the row cannot be written the repository
+// exists without one: it counts as private, so only its owner can use it,
+// and nothing becomes readable by accident. The create still succeeds, the
+// answer says private, and the fault is logged.
+func (h *Handler) recordRepository(r *http.Request, repo *gitv1.Repository, vis Visibility) Visibility {
 	ctx, cancel := rowContext(r)
 	defer cancel()
 	id, ownerID, err := repoIDs(repo)
 	if err == nil {
 		err = h.deps.Store.PutRepository(ctx, RepoRow{
-			ID: id, OwnerID: ownerID, LowerName: strings.ToLower(repo.GetName()), Visibility: VisibilityPrivate,
+			ID: id, OwnerID: ownerID, LowerName: strings.ToLower(repo.GetName()), Visibility: vis,
 		})
 	}
 	if err != nil {
 		slog.ErrorContext(ctx, "record repository; it stays private until its row is written",
 			"repo_id", repo.GetId(), "err", err)
+		return VisibilityPrivate
 	}
+	return vis
 }
 
 // deleteRepository answers DELETE /repos/{owner}/{repo}; the route needs

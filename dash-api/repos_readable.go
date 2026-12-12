@@ -99,7 +99,8 @@ func (h *Handler) listReadable(w http.ResponseWriter, r *http.Request, me, owner
 				"repo_id", rows[i].ID, "owner_id", rows[i].OwnerID)
 			continue
 		}
-		page.Repositories = append(page.Repositories, toRepository(repo, userOwner(owner), h.deps.ExternalURL))
+		ra := RepoAccess{Visibility: rows[i].Visibility, Grant: rows[i].Grant}
+		page.Repositories = append(page.Repositories, toRepository(repo, userOwner(owner), h.deps.ExternalURL, ra.Visibility, CapByScopes(r.Context(), ra.Level())))
 	}
 	httpx.JSON(w, http.StatusOK, page)
 }
@@ -107,7 +108,7 @@ func (h *Handler) listReadable(w http.ResponseWriter, r *http.Request, me, owner
 // getRepositories asks git-svc for each row's repository, a few at a time,
 // in the rows' order. A repository git-svc does not know is nil; any other
 // error stops the page.
-func (h *Handler) getRepositories(r *http.Request, rows []RepoRow) ([]*gitv1.Repository, error) {
+func (h *Handler) getRepositories(r *http.Request, rows []ReadableRow) ([]*gitv1.Repository, error) {
 	ctx, cancel := rpcContext(r)
 	defer cancel()
 	repos := make([]*gitv1.Repository, len(rows))
@@ -131,7 +132,7 @@ func (h *Handler) getRepositories(r *http.Request, rows []RepoRow) ([]*gitv1.Rep
 	return repos, nil
 }
 
-func (h *Handler) lookupRepository(ctx context.Context, row RepoRow) (*gitv1.Repository, error) {
+func (h *Handler) lookupRepository(ctx context.Context, row ReadableRow) (*gitv1.Repository, error) {
 	resp, err := h.deps.Repos.GetRepository(ctx, &gitv1.GetRepositoryRequest{Id: row.ID.String()})
 	switch status.Code(err) {
 	case codes.OK:
