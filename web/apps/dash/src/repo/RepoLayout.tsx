@@ -2,7 +2,7 @@ import { getRepository } from "@git2/api";
 import { useMemo, useState } from "react";
 import { Link, Outlet, useLocation, useParams } from "react-router-dom";
 import { Await } from "../components/Status";
-import { commitsLink, pipelinesLink, repoHome, settingsLink } from "../lib/paths";
+import { commitsLink, mergeRequestsLink, pipelinesLink, repoHome, settingsLink } from "../lib/paths";
 import { useApi } from "../lib/useApi";
 import { RepoContext } from "./RepoContext";
 
@@ -28,6 +28,7 @@ export function RepoLayout() {
             <RepoTabs
               home={repoHome(name)}
               commits={commitsLink(name, repository.default_branch)}
+              mergeRequests={mergeRequestsLink(name)}
               pipelines={pipelinesLink(name)}
               settings={settingsLink(name)}
             />
@@ -40,18 +41,20 @@ export function RepoLayout() {
 }
 
 // RepoTabs: Code is active on the home, tree and blob pages, Commits on the
-// history and on a single commit, Pipelines on pipelines and jobs, Settings
-// on the settings page. Settings shows for everyone until the repository
+// history and on a single commit, Merge requests on their pages, Pipelines
+// on pipelines and jobs, Settings on the settings page. Settings shows for everyone until the repository
 // carries the caller's permission; dash-api refuses what the caller may not
 // do.
 function RepoTabs({
   home,
   commits,
+  mergeRequests,
   pipelines,
   settings,
 }: {
   home: string;
   commits: string;
+  mergeRequests: string;
   pipelines: string;
   settings: string;
 }) {
@@ -60,7 +63,9 @@ function RepoTabs({
   const tab =
     rest.startsWith("/commits/") || rest.startsWith("/commit/")
       ? "commits"
-      : rest === "/pipelines" || rest.startsWith("/pipelines/") || rest.startsWith("/jobs/")
+      : rest === "/merge-requests" || rest.startsWith("/merge-requests/")
+        ? "merge-requests"
+        : rest === "/pipelines" || rest.startsWith("/pipelines/") || rest.startsWith("/jobs/")
         ? "pipelines"
         : rest === "/settings" || rest.startsWith("/settings/")
           ? "settings"
@@ -73,6 +78,9 @@ function RepoTabs({
       </Link>
       <Link to={commits} aria-current={current("commits")}>
         Commits
+      </Link>
+      <Link to={mergeRequests} aria-current={current("merge-requests")}>
+        Merge requests
       </Link>
       <Link to={pipelines} aria-current={current("pipelines")}>
         Pipelines

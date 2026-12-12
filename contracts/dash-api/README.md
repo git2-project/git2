@@ -13,16 +13,16 @@
 |---|---|---|
 | Repositories | Complete for v0 | WBS-5.1 / 6.1, W2 |
 | Code browsing: branches, tags, tree, blob, raw, commits | Complete for v0 | WBS-6.1, W2–W3 |
-| Merge requests, compare | Draft (`x-status: draft`) | WBS-8.2, W4 |
+| Merge requests, compare, approvals, merge | Complete for v0; comments are a draft (FR-40) | WBS-8.2, M3 |
 | Issues, labels, milestones, notifications | Draft | WBS-9.1, W5 |
 | Pipelines, jobs, job logs, artifacts | Complete for v0, on `ci.v1` | WBS-10.5, M3 |
 
-Draft operations fix the shape only; they still lack error responses (the 21 `operation-4xx-response` lint warnings; the 22nd, `info-license`, goes away once the project picks a license) and will change.
+Draft operations fix the shape only; they still lack error responses (the 12 `operation-4xx-response` lint warnings; the 13th, `info-license`, goes away once the project picks a license) and will change.
 
 ## What it depends on
 
 - **auth-svc** issues the bearer token and owns users; organizations come with WBS-3.1.
-- **git-svc** (`git.v1`, [git2-codeplane](https://github.com/git2-project/git2-codeplane)): see [`contracts/git/README.md`](../git/README.md) for the RPCs and the pinned version. Code browsing uses the read RPCs for refs, trees, blobs, commits and diffs (git2-project/git2-codeplane#8); merge requests use `DiffService` and `OperationService` (git2-project/git2-codeplane#27, git2-project/git2-codeplane#28).
+- **git-svc** (`git.v1`, [git2-codeplane](https://github.com/git2-project/git2-codeplane)): see [`contracts/git/README.md`](../git/README.md) for the RPCs and the pinned version. Code browsing uses the read RPCs for refs, trees, blobs, commits and diffs (git2-project/git2-codeplane#8); merge requests use `DiffService.CompareRefs` for their commits and changes, and `OperationService.CheckMerge` and `MergeBranches` to merge (git2-project/git2-codeplane#27, #28). git-svc does not decide who may merge; dash-api does, before it calls `MergeBranches`.
 - **ci-svc** (`ci.v1`, [git2-runner](https://github.com/git2-project/git2-runner)): see [`contracts/ci/README.md`](../ci/README.md). Pipelines use `ListPipelines`, `GetPipeline`, `CancelPipeline`, `TriggerPipeline` (manual runs: of a branch's or tag's newest commit, read with git-svc's `ListCommits`, and of the same commit for "run again"), `GetJob`, `RetryJob`, `StreamJobLog`, `ListArtifacts` and `DownloadArtifact`. ci-svc knows repositories only by ID and checks nothing, so dash-api also checks that a pipeline or job in the URL belongs to the repository in the URL (otherwise `404`). Without `CI_SVC_GRPC_ADDR` the pipeline operations answer `503`.
 - **gateway** authenticates every `/api/*` request (token valid, not expired or revoked, user not disabled), answers `401` itself and forwards the caller's ID. It does no authorization.
 - The gateway, git-svc and ci-svc do not check repository access, so **dash-api checks it on every call** (a repository the caller cannot read is a `404`).

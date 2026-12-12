@@ -182,13 +182,6 @@ func optTime(ts *timestamppb.Timestamp) *time.Time {
 	return &t
 }
 
-func optString(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
 func toJob(j *civ1.Job) jobJSON {
 	out := jobJSON{
 		ID:         j.GetId(),
@@ -199,7 +192,7 @@ func toJob(j *civ1.Job) jobJSON {
 		Image:      j.GetImage(),
 		LogSize:    j.GetLogSize(),
 		Attempt:    j.GetAttempt(),
-		RetryOfID:  optString(j.GetRetryOfId()),
+		RetryOfID:  nonEmpty(j.GetRetryOfId()),
 		CreatedAt:  toTime(j.GetCreatedAt()),
 		StartedAt:  optTime(j.GetStartedAt()),
 		FinishedAt: optTime(j.GetFinishedAt()),
@@ -273,7 +266,7 @@ func (u *userRefs) pipeline(ctx context.Context, p *civ1.Pipeline) (pipelineJSON
 		Status:       pipelineStatus(p.GetStatus()),
 		Trigger:      pipelineTrigger(p.GetTrigger()),
 		TriggeredBy:  by,
-		ErrorMessage: optString(p.GetErrorMessage()),
+		ErrorMessage: nonEmpty(p.GetErrorMessage()),
 		Stages:       make([]stageJSON, 0, len(p.GetStages())),
 		CreatedAt:    toTime(p.GetCreatedAt()),
 		StartedAt:    optTime(p.GetStartedAt()),

@@ -13,8 +13,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// storeDB connects to TEST_POSTGRES_DSN (with migration 012 applied), or
-// skips the test. Each test uses owners of its own and deletes their rows.
+// storeDB connects to TEST_POSTGRES_DSN (with migrations 012 and 014
+// applied), or skips the test. Each test uses owners of its own and deletes
+// their rows.
 func storeDB(t *testing.T) (*PostgresStore, *pgxpool.Pool) {
 	t.Helper()
 	dsn := os.Getenv("TEST_POSTGRES_DSN")

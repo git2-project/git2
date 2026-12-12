@@ -6,6 +6,9 @@ import { BlobPage } from "./pages/BlobPage";
 import { CommitPage } from "./pages/CommitPage";
 import { CommitsPage } from "./pages/CommitsPage";
 import { JobPage } from "./pages/JobPage";
+import { MergeRequestPage } from "./pages/MergeRequestPage";
+import { MergeRequestsPage } from "./pages/MergeRequestsPage";
+import { NewMergeRequestPage } from "./pages/NewMergeRequestPage";
 import { NewRepositoryPage } from "./pages/NewRepositoryPage";
 import { PipelinePage } from "./pages/PipelinePage";
 import { PipelinesPage } from "./pages/PipelinesPage";
@@ -50,6 +53,9 @@ export function App() {
             <Route path="blob/:ref/*" element={<BlobPage />} />
             <Route path="commits/:ref" element={<CommitsPage />} />
             <Route path="commit/:sha" element={<CommitPage />} />
+            <Route path="merge-requests" element={<MergeRequestsPage />} />
+            <Route path="merge-requests/new" element={<NewMergeRequestPage />} />
+            <Route path="merge-requests/:number" element={<MergeRequestPage />} />
             <Route path="pipelines" element={<PipelinesPage />} />
             <Route path="pipelines/:id" element={<PipelinePage />} />
             <Route path="jobs/:id" element={<JobPage />} />

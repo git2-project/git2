@@ -350,7 +350,13 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Diff between two refs, for the "new merge request" page */
+        /**
+         * Compare two refs
+         * @description What `head` would bring to `base` (git-svc's `CompareRefs`, the three-dot diff of
+         *     `git diff base...head`): the commits `head` has and `base` lacks, and the changes from
+         *     their merge base to `head`. For the "new merge request" preview (FR-38). Computed on
+         *     every call; nothing is stored.
+         */
         get: operations["compareRefs"];
         put?: never;
         post?: never;
@@ -371,10 +377,18 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** List merge requests */
+        /**
+         * List merge requests
+         * @description Newest first (FR-44). Open ones by default.
+         */
         get: operations["listMergeRequests"];
         put?: never;
-        /** Create merge request */
+        /**
+         * Create merge request
+         * @description Needs `write` (FR-38). The source branch must have commits the target branch lacks,
+         *     and only one open merge request may exist for a source and target branch. Numbers
+         *     count up per repository and are never reused.
+         */
         post: operations["createMergeRequest"];
         delete?: never;
         options?: never;
@@ -395,14 +409,23 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Get merge request */
+        /**
+         * Get merge request
+         * @description The merge request with its approvals, whether it can be merged now (open ones only,
+         *     asked of git-svc on every call) and the newest pipeline of its source branch.
+         */
         get: operations["getMergeRequest"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change, close or reopen a merge request
+         * @description Needs `write`. Only the fields sent change. `state` closes (`closed`) or reopens
+         *     (`open`); a merged merge request keeps its state.
+         */
+        patch: operations["updateMergeRequest"];
         trace?: never;
     };
     "/repos/{owner}/{repo}/merge-requests/{number}/diff": {
@@ -418,7 +441,12 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Get merge request diff */
+        /**
+         * Get merge request commits and changes
+         * @description An open or closed merge request is compared live, target branch to source branch, so
+         *     a push to the source shows at once (FR-39). A merged one is compared between the
+         *     commits saved at the merge, so it keeps its diff after the source branch is deleted.
+         */
         get: operations["getMergeRequestDiff"];
         put?: never;
         post?: never;
@@ -467,9 +495,18 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Approve merge request */
+        /**
+         * Approve merge request
+         * @description Needs `write` (FR-41). Approves the source branch's current commit; approving again
+         *     after a push moves the approval to the new commit. Authors cannot approve their own
+         *     merge request. Approvals do not block merging yet: required approvals come with
+         *     branch rules (FR-36).
+         */
         post: operations["approveMergeRequest"];
-        /** Withdraw approval */
+        /**
+         * Withdraw approval
+         * @description Needs `write`. Withdrawing without an approval is not an error.
+         */
         delete: operations["unapproveMergeRequest"];
         options?: never;
         head?: never;
@@ -491,7 +528,17 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Merge a merge request */
+        /**
+         * Merge a merge request
+         * @description Needs `write` (FR-42). git-svc merges the source branch into the target branch with
+         *     the chosen strategy, only if the source is still at `sha`. A failed pipeline does not
+         *     block the merge; Dash warns (FR-59).
+         *
+         *     If the answer is lost (`503`), the merge may have happened: the next `GET` of the merge
+         *     request tells, and shows it merged if it was. Sending the same request again is safe:
+         *     it never merges twice, and once the merge request is merged at that `sha` it answers
+         *     `200` with the merged merge request.
+         */
         post: operations["mergeMergeRequest"];
         delete?: never;
         options?: never;
@@ -1149,29 +1196,135 @@ export interface components {
              */
             patch?: string | null;
         };
-        Diff: {
-            base_sha?: string;
-            head_sha?: string;
-            commits?: components["schemas"]["Commit"][];
-            stats?: components["schemas"]["DiffStats"];
-            files?: components["schemas"]["FileDiff"][];
+        /** @description What a head ref brings to a base ref (git-svc's `CompareRefs`). */
+        Comparison: {
+            /** @description Commit the base pointed to. */
+            base_sha: string;
+            /** @description Commit the head pointed to. */
+            head_sha: string;
+            /** @description Best common ancestor; the changes are measured from it. */
+            merge_base_sha: string;
+            /** @description Commits the head has and the base lacks. */
+            ahead_by: number;
+            /** @description Commits the base has and the head lacks. Above 0, a fast-forward is not possible. */
+            behind_by: number;
+            /** @description The commits of `ahead_by`, newest first, at most 250. */
+            commits: components["schemas"]["Commit"][];
+            /** @description More than 250 commits; only the newest 250 are listed. */
+            commits_truncated: boolean;
+            stats: components["schemas"]["DiffStats"];
+            /** @description Changed files from the merge base to the head, by path, at most 300; as in `CommitDetail`. */
+            files: components["schemas"]["FileDiff"][];
+            /** @description More than 300 files changed; the rest are left out. */
+            files_truncated: boolean;
         };
+        /** @enum {string} */
+        MergeRequestState: "open" | "closed" | "merged";
+        /**
+         * @description `merge_commit` adds a commit with both branches as parents. `squash` adds one commit
+         *     with all the changes on the target branch; its author is the merge request's author
+         *     and its committer the merging user. `fast_forward` moves the target branch to the
+         *     source commit and needs a target branch the source branch contains.
+         * @enum {string}
+         */
+        MergeStrategy: "merge_commit" | "squash" | "fast_forward";
         MergeRequest: {
-            number?: number;
+            /** @description Per repository, shown as `!12`. */
+            number: number;
+            title: string;
+            /** @description Markdown. */
+            description: string;
+            state: components["schemas"]["MergeRequestState"];
+            /** @description Null when the account is gone. */
+            author: components["schemas"]["UserRef"] | null;
+            /** @description Branch name, without `refs/heads/`. */
+            source_branch: string;
+            /** @description Branch name, without `refs/heads/`. */
+            target_branch: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /**
+             * Format: date-time
+             * @description Set while closed.
+             */
+            closed_at: string | null;
+            closed_by: components["schemas"]["UserRef"] | null;
+            /** Format: date-time */
+            merged_at: string | null;
+            merged_by: components["schemas"]["UserRef"] | null;
+            merge_strategy: components["schemas"]["MergeStrategy"] | null;
+            /**
+             * @description The target branch's commit after the merge: the merge or squash commit, or the
+             *     source commit after a fast-forward. Null before the merge, and when dash-api
+             *     finished a merge whose answer was lost.
+             */
+            merge_commit_sha: string | null;
+        };
+        MergeRequestDetail: components["schemas"]["MergeRequest"] & {
+            /** @description Oldest first. */
+            approvals: components["schemas"]["Approval"][];
+            /** @description Whether it can be merged now. Null unless open. */
+            merge_status: components["schemas"]["MergeStatus"] | null;
+            /** @description The newest pipeline of the source branch (FR-59). Null without CI, without pipelines, or while ci-svc is unreachable. */
+            pipeline: components["schemas"]["PipelineSummary"] | null;
+        };
+        Approval: {
+            user: components["schemas"]["UserRef"] | null;
+            /** @description The source commit that was approved. Older than `merge_status.source_sha` after a push. */
+            sha: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description git-svc's `CheckMerge` of the branches as they are now (FR-43). */
+        MergeStatus: {
+            /**
+             * @description `already_merged`: the target branch has every change of the source branch.
+             *     `unrelated`: no common history. `missing_branch`: the source or target branch
+             *     was deleted.
+             * @enum {string}
+             */
+            status: "clean" | "conflicts" | "already_merged" | "unrelated" | "missing_branch";
+            /** @description `status` is `clean`. */
+            mergeable: boolean;
+            can_fast_forward: boolean;
+            /** @description The commit to send as `sha` when merging. */
+            source_sha: string | null;
+            target_sha: string | null;
+            /** @description Paths with conflicts. */
+            conflicts: string[];
+            conflicts_truncated: boolean;
+        };
+        CreateMergeRequestRequest: {
+            /** @description Trimmed. */
+            title: string;
+            description?: string;
+            /** @description Branch name, without `refs/heads/`. */
+            source_branch: string;
+            /** @description Branch name, without `refs/heads/`. */
+            target_branch: string;
+        };
+        UpdateMergeRequestRequest: {
             title?: string;
             description?: string;
             /** @enum {string} */
-            state?: "open" | "merged" | "closed";
-            author?: components["schemas"]["UserRef"];
-            source_branch?: string;
-            target_branch?: string;
-            approvals?: components["schemas"]["UserRef"][];
-            mergeable?: boolean;
-            pipeline?: components["schemas"]["PipelineSummary"] | null;
-            /** Format: date-time */
-            created_at?: string;
-            /** Format: date-time */
-            merged_at?: string | null;
+            state?: "open" | "closed";
+        };
+        MergeRequestMerge: {
+            strategy: components["schemas"]["MergeStrategy"];
+            /** @description The source commit the user reviewed, `merge_status.source_sha`. The merge is refused if the source branch has moved. */
+            sha: string;
+            /** @description Commit message; empty for the default. Ignored by `fast_forward`. */
+            message?: string;
+        };
+        MergeRefusal: {
+            error: string;
+            /**
+             * @description `target_moved`: the target branch kept changing during the merge; try again.
+             * @enum {string}
+             */
+            reason: "not_open" | "missing_branch" | "source_moved" | "target_moved" | "conflicts" | "already_merged" | "unrelated" | "fast_forward_impossible";
         };
         DiffPosition: {
             commit_sha: string;
@@ -1420,6 +1573,20 @@ export interface components {
                 /**
                  * @example {
                  *       "error": "repository not found"
+                 *     }
+                 */
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description No such repository, or no such merge request in it. */
+        MergeRequestNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "error": "merge request not found"
                  *     }
                  */
                 "application/json": components["schemas"]["Error"];
@@ -2606,7 +2773,9 @@ export interface operations {
     compareRefs: {
         parameters: {
             query: {
+                /** @description The ref the changes would be merged into. A branch, a tag, a full ref name or a full commit SHA. */
                 base: string;
+                /** @description The ref whose changes are compared. Same forms as `base`. */
                 head: string;
             };
             header?: never;
@@ -2619,16 +2788,27 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Commits and file changes from base to head. */
+            /** @description The comparison. `ahead_by` is 0 when `base` already has every commit of `head`. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Diff"];
+                    "application/json": components["schemas"]["Comparison"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+            /** @description `base` and `head` have no common history. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };
@@ -2657,11 +2837,14 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        merge_requests?: components["schemas"]["MergeRequest"][];
+                        merge_requests: components["schemas"]["MergeRequest"][];
                         next_page_token?: components["schemas"]["NextPageToken"];
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -2678,12 +2861,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    title: string;
-                    description?: string;
-                    source_branch: string;
-                    target_branch: string;
-                };
+                "application/json": components["schemas"]["CreateMergeRequestRequest"];
             };
         };
         responses: {
@@ -2694,6 +2872,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MergeRequest"];
+                };
+            };
+            /** @description The title is empty or too long, a branch is missing, not a branch name, does not exist, or both are the same. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "source_branch or target_branch does not exist"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description The branches have no common history, the source has no commits the target
+             *     lacks, or an open merge request for these branches exists.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "an open merge request for these branches exists"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             503: components["responses"]["Unavailable"];
@@ -2720,10 +2932,63 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MergeRequest"];
+                    "application/json": components["schemas"]["MergeRequestDetail"];
                 };
             };
-            404: components["responses"]["NotFound"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["MergeRequestNotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updateMergeRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Name of the user or organization that owns the repository. */
+                owner: components["parameters"]["Owner"];
+                repo: components["parameters"]["Repo"];
+                /** @description Per-repository number, shown as `!12` for merge requests and `#12` for issues. */
+                number: components["parameters"]["Number"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMergeRequestRequest"];
+            };
+        };
+        responses: {
+            /** @description The merge request after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MergeRequestDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["MergeRequestNotFound"];
+            /**
+             * @description The merge request is merged, it changed meanwhile, or reopening it would make a
+             *     second open merge request for the same branches.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "another open merge request has the same branches"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };
@@ -2742,13 +3007,37 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Changes of the merge request. */
+            /** @description Commits and changes of the merge request. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Diff"];
+                    "application/json": components["schemas"]["Comparison"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description No such repository or merge request, or a branch of the merge request no longer exists. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "a branch of this merge request no longer exists"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The branches no longer have a common history. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             503: components["responses"]["Unavailable"];
@@ -2834,12 +3123,39 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Approved by the caller. */
-            204: {
+            /** @description The merge request with the caller's approval. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["MergeRequestDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description The caller cannot write to the repository, or is the merge request's author. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "you cannot approve your own merge request"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: components["responses"]["MergeRequestNotFound"];
+            /** @description The merge request is not open, or a branch of it no longer exists. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
             };
             503: components["responses"]["Unavailable"];
         };
@@ -2859,13 +3175,18 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The caller's approval was withdrawn. */
-            204: {
+            /** @description The merge request without the caller's approval. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["MergeRequestDetail"];
+                };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["MergeRequestNotFound"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -2884,10 +3205,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    /** @enum {string} */
-                    strategy: "merge_commit" | "squash" | "fast_forward";
-                };
+                "application/json": components["schemas"]["MergeRequestMerge"];
             };
         };
         responses: {
@@ -2897,16 +3215,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MergeRequest"];
+                    "application/json": components["schemas"]["MergeRequestDetail"];
                 };
             };
-            /** @description Conflicts, failed pipeline, missing approvals or branch protection block the merge. */
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["MergeRequestNotFound"];
+            /** @description The merge was refused; `reason` says why (FR-43). */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Error"];
+                    /**
+                     * @example {
+                     *       "error": "the source branch has new commits; review them first",
+                     *       "reason": "source_moved"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["MergeRefusal"];
                 };
             };
             503: components["responses"]["Unavailable"];
