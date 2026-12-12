@@ -4,13 +4,21 @@ info:
   version: 0.1.0-draft
   description: |
     Sign-in for both planes: accounts, the access/refresh token pair, and the
-    one-time setup of the first admin, and single sign-on through OIDC
-    providers. Design notes: docs/design/identity-v0.md and
-    docs/design/oidc-v0.md.
+    one-time setup of the first admin, single sign-on through OIDC
+    providers, LDAP sign-in, personal access tokens (PATs) and SSH keys.
+    Design notes: docs/design/identity-v0.md, docs/design/oidc-v0.md,
+    docs/design/ldap-v0.md, docs/design/pat-v0.md and
+    docs/design/ssh-keys-v0.md.
 
     Tokens are never in response bodies. Sign-in and refresh return them in
     the `X-Access-Token` / `X-Refresh-Token` headers; send the access token as
     `Authorization: Bearer <token>`.
+
+    A personal access token (`git2_pat_…`) goes in the same header. It works
+    only where an operation lists the `pat` scheme (and on Git over HTTPS, as
+    the password), and a token without the `write` scope may only `GET` and
+    `HEAD`. Elsewhere a PAT answers 403, not 401: the token is not invalid,
+    so clients must keep it.
 
     Request bodies are a single JSON object of at most 64 KiB; unknown fields
     are rejected with 400. Every error is `{"error": "..."}`. A database or
@@ -25,6 +33,9 @@ servers:
 tags:
   - name: auth
   - name: oidc
+  - name: ldap
+  - name: tokens
+  - name: ssh-keys
   - name: setup
 
 paths:
@@ -172,8 +183,10 @@ paths:
       tags: [auth]
       operationId: me
       summary: The signed-in user
+      description: Also takes a personal access token, so a client can check the one it holds.
       security:
         - bearer: []
+        - pat: []
       responses:
         '200':
           description: Current user.
@@ -191,6 +204,154 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/tokens:
+    get:
+      tags: [tokens]
+      operationId: listPersonalAccessTokens
+      summary: The caller's personal access tokens, newest first
+      description: Never returns a token's value, only its first characters.
+      security:
+        - bearer: []
+      responses:
+        '200':
+          description: The tokens.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PersonalAccessTokenList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SessionRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    post:
+      tags: [tokens]
+      operationId: createPersonalAccessToken
+      summary: Create a personal access token (FR-17)
+      description: |
+        The value is in the `X-Personal-Access-Token` header of this answer
+        and is never shown again; only its SHA-256 is stored. `["write"]` is
+        stored as `["read", "write"]`. A user holds at most 100 tokens.
+        `expires_at` is optional and has no upper bound.
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePersonalAccessTokenRequest' }
+      responses:
+        '201':
+          description: Created.
+          headers:
+            X-Personal-Access-Token: { $ref: '#/components/headers/X-Personal-Access-Token' }
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PersonalAccessToken' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SessionRequired' }
+        '409':
+          description: The caller already has a token with this name, or already holds 100 tokens.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /auth/tokens/{token_id}:
+    delete:
+      tags: [tokens]
+      operationId: revokePersonalAccessToken
+      summary: Revoke a personal access token (FR-18)
+      description: The token is refused from the next request on.
+      security:
+        - bearer: []
+      parameters:
+        - name: token_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Revoked. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SessionRequired' }
+        '404':
+          description: No such token among the caller's.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /auth/ssh-keys:
+    get:
+      tags: [ssh-keys]
+      operationId: listSSHKeys
+      summary: The caller's SSH keys, newest first
+      security:
+        - bearer: []
+      responses:
+        '200':
+          description: The keys.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SSHKeyList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SessionRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    post:
+      tags: [ssh-keys]
+      operationId: addSSHKey
+      summary: Add an SSH public key (FR-19)
+      description: |
+        One OpenSSH public key line. Accepted types: ed25519, ecdsa (P-256,
+        P-384, P-521), their security-key variants, and RSA of at least
+        2048 bits. DSA keys, certificates, `authorized_keys` options and
+        private keys are refused with 400 and the reason.
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddSSHKeyRequest' }
+      responses:
+        '201':
+          description: Added.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SSHKey' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SessionRequired' }
+        '409':
+          description: The key is already on an account (this one or another; the answer does not say which).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /auth/ssh-keys/{key_id}:
+    delete:
+      tags: [ssh-keys]
+      operationId: deleteSSHKey
+      summary: Delete an SSH key
+      security:
+        - bearer: []
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Deleted. The key can be added again. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/SessionRequired' }
+        '404':
+          description: No such key among the caller's.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/Unavailable' }
 
   /auth/oidc/providers:
     get:
@@ -247,17 +408,16 @@ paths:
             Set-Cookie: { $ref: '#/components/headers/OidcBindingCookie' }
         '303':
           description: |
-            Back to the sign-in page with `?sso_error=provider_unavailable`
-            when the provider cannot be reached.
+            Back to the plane's sign-in page with `?sso_error=`:
+            `provider_unavailable` when the provider cannot be reached, and
+            `failed` when there is no enabled provider with this slug (an
+            admin may have disabled it after the page loaded) or the
+            database cannot be read. A browser navigation never ends on a
+            JSON error.
           headers:
             Location: { schema: { type: string } }
         '400':
           description: '`return_to` is not a path on this instance.'
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Error' }
-        '404':
-          description: No enabled provider with this slug.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
@@ -311,8 +471,8 @@ paths:
             - `account_disabled`: the account is disabled.
             - `email_in_use`: an account has the email, and it is not
               linked: the provider did not verify the email, the account is
-              an admin, or the account is already linked to another identity
-              at this provider.
+              an admin, the account has a password, or the account is already
+              linked to another identity at this provider.
             - `email_unverified`: no account has the email, and the provider
               did not verify it.
             - `expired`: the state is unknown, used or too old, or the
@@ -370,6 +530,101 @@ paths:
         '429': { $ref: '#/components/responses/TooManyRequests' }
         '500': { $ref: '#/components/responses/ServerError' }
         '503': { $ref: '#/components/responses/Unavailable' }
+
+  /auth/ldap:
+    get:
+      tags: [ldap]
+      operationId: ldapStatus
+      summary: Whether the sign-in page shows the LDAP form
+      description: |
+        `enabled` is true when an admin has saved LDAP settings, they are
+        enabled, and `GIT2_SECRET_KEY` is set.
+      security: []
+      responses:
+        '200':
+          description: LDAP sign-in status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LdapStatus' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /auth/ldap/login:
+    post:
+      tags: [ldap]
+      operationId: ldapLogin
+      summary: Sign in with directory credentials
+      description: |
+        FR-23, FR-24, UC-06 A2. git2 finds the entry by `username` with its
+        service account, binds as the entry with `password`, and reads the
+        entry's groups. The first sign-in links the entry to the account
+        with the same email (never to an admin account or an account with a
+        password), or creates an account (role `user`, no password). Every
+        sign-in then syncs the teams mapped from the groups. The answer is
+        the same as `/auth/login`.
+
+        An unknown username, a username that matches several entries, a
+        wrong password and any other refusal of the user's bind (a locked
+        or expired account) all give the same 401. Limits: 20 per minute
+        per client IP, and 5 failed sign-ins per username (trimmed,
+        lowercased) in 15 minutes; past that the answer is 429 without
+        contacting the directory, so nobody can get a person locked out
+        there.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LdapLoginRequest' }
+      responses:
+        '200':
+          description: Signed in.
+          headers:
+            X-Access-Token: { $ref: '#/components/headers/X-Access-Token' }
+            X-Refresh-Token: { $ref: '#/components/headers/X-Refresh-Token' }
+            X-Access-Expires-In: { $ref: '#/components/headers/X-Access-Expires-In' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: '`invalid credentials`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: |
+            `account is disabled` (UC-06 E3), or the directory entry cannot
+            be used: it has no valid email address or no id attribute. The
+            message says which, for the user.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: '`LDAP sign-in is not enabled`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: |
+            The entry's email belongs to a git2 account that is not linked
+            automatically: an admin account (an admin signs in with their
+            password), an account with a password (`the email of your
+            directory entry belongs to a git2 account with a password; sign
+            in with that password`), or an account already linked to another
+            directory entry. The message says which, for the user.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '503':
+          description: |
+            `sign-in provider unavailable`: the directory cannot be reached
+            or refused the service account (UC-06 E2). Password sign-in
+            still works. Also a database or Redis fault.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
   /auth/instance:
     get:
@@ -460,6 +715,11 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Access token from `X-Access-Token`.
+    pat:
+      type: http
+      scheme: bearer
+      bearerFormat: git2_pat_ followed by 40 base62 characters
+      description: Personal access token, limited by its scopes.
 
   headers:
     OidcBindingCookie:
@@ -478,6 +738,9 @@ components:
     X-Access-Expires-In:
       description: Access token lifetime in seconds.
       schema: { type: integer }
+    X-Personal-Access-Token:
+      description: The new token's value, shown this once.
+      schema: { type: string, pattern: '^git2_pat_[0-9A-Za-z]{40}$' }
 
   responses:
     BadRequest:
@@ -487,6 +750,14 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
     Unauthorized:
       description: Missing, malformed, expired or revoked access token.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    SessionRequired:
+      description: |
+        A personal access token was used where only a signed-in session is
+        accepted, or a read-only token tried to write. The token is not
+        invalid: keep it.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -608,6 +879,102 @@ components:
       properties:
         refresh_token: { type: string }
 
+    TokenScope:
+      type: string
+      enum: [read, write]
+      description: '`read`: GET and HEAD, Git clone and fetch. `write`: also every other method and Git push.'
+
+    PersonalAccessToken:
+      type: object
+      required: [id, name, scopes, token_prefix, created_at, last_used_at, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        scopes:
+          type: array
+          items: { $ref: '#/components/schemas/TokenScope' }
+        token_prefix:
+          type: string
+          description: The first characters of the token, to recognise it.
+          examples: [git2_pat_AbCd]
+        created_at: { type: string, format: date-time }
+        last_used_at:
+          type: [string, 'null']
+          format: date-time
+          description: Updated at most once a minute.
+        expires_at: { type: [string, 'null'], format: date-time }
+
+    PersonalAccessTokenList:
+      type: object
+      required: [tokens]
+      properties:
+        tokens:
+          type: array
+          items: { $ref: '#/components/schemas/PersonalAccessToken' }
+
+    CreatePersonalAccessTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [name, scopes]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Trimmed; unique among the caller's tokens.
+        scopes:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/TokenScope' }
+        expires_at:
+          type: string
+          format: date-time
+          description: Optional; must be in the future. Without it the token does not expire.
+
+    SSHKey:
+      type: object
+      required: [id, title, key_type, public_key, fingerprint, created_at, last_used_at]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        key_type:
+          type: string
+          examples: [ssh-ed25519]
+        public_key:
+          type: string
+          description: '`<type> <base64>`, without options or comment.'
+        fingerprint:
+          type: string
+          pattern: '^SHA256:[A-Za-z0-9+/]{43}$'
+          description: As `ssh-keygen -l` prints it.
+        created_at: { type: string, format: date-time }
+        last_used_at:
+          type: [string, 'null']
+          format: date-time
+          description: Filled in once Git over SSH exists (WBS-5.3).
+
+    SSHKeyList:
+      type: object
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          items: { $ref: '#/components/schemas/SSHKey' }
+
+    AddSSHKeyRequest:
+      type: object
+      additionalProperties: false
+      required: [key]
+      properties:
+        key:
+          type: string
+          maxLength: 16384
+          description: The line of a `.pub` file.
+        title:
+          type: string
+          maxLength: 100
+          description: Optional; defaults to the key's comment, else `<type> key`.
+
     OidcExchangeResponse:
       allOf:
         - $ref: '#/components/schemas/LoginResponse'
@@ -627,6 +994,22 @@ components:
       properties:
         slug: { type: string }
         display_name: { type: string }
+
+    LdapStatus:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+
+    LdapLoginRequest:
+      type: object
+      additionalProperties: false
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          description: The directory username (the `username_attribute`, `uid` by default), not the git2 username.
+        password: { type: string, minLength: 1 }
 
     SetupStatus:
       type: object

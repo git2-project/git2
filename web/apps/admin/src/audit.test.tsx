@@ -143,11 +143,27 @@ describe("audit log page (FR-68)", () => {
     );
   });
 
+  // #101 review: the actor filter lands 250 ms late and must not undo a
+  // filter picked meanwhile. The actor is lowercased (usernames are).
+  it("keeps a filter picked while the actor search waits", async () => {
+    renderAt("/audit-log");
+    const user = userEvent.setup();
+    await waitFor(() => expect(auditCalls()).toHaveLength(1));
+    await user.type(screen.getByLabelText("Actor"), "Ada");
+    await user.selectOptions(screen.getByLabelText("Action"), "Teams");
+    await waitFor(() => expect(auditCalls().at(-1)?.get("actor")).toBe("ada"));
+    expect(auditCalls().at(-1)?.get("action")).toBe("team.");
+    expect(screen.getByTestId("where").textContent).toBe("/audit-log?action=team.&actor=ada");
+    expect(screen.getByLabelText("Actor")).toHaveAttribute("placeholder", "Exact username of the actor");
+  });
+
   it("narrows to one object from a link, and shows all again", async () => {
     answer = (u) =>
       json({ entries: u.searchParams.get("object_id") ? [entry({ action: "user.disable", object_name: "bob" })] : [] });
     renderAt("/audit-log?object_type=user&object_id=u1");
-    expect(await screen.findByRole("status")).toHaveTextContent("Only actions on user bob.");
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Only actions on user bob (team memberships are actions on the team, so they are not listed here).",
+    );
     expect(auditCalls()[0].get("object_type")).toBe("user");
     await userEvent.setup().click(screen.getByRole("button", { name: "Show all" }));
     await waitFor(() => expect(auditCalls().at(-1)?.get("object_id")).toBeNull());
@@ -195,6 +211,14 @@ describe("detailLines", () => {
       "bob is now member",
     ]);
     expect(detailLines(entry({ action: "team.member_remove", details: { user_id: "u1", username: "bob" } }))).toEqual(["removed bob"]);
+    expect(
+      detailLines(
+        entry({
+          action: "team.member_put",
+          details: { username: "bob", role: { from: "member", to: "maintainer" }, added: false, taken_over_from_ldap: true },
+        }),
+      ),
+    ).toEqual(["bob is now maintainer (was member)", "taken over from the LDAP sync"]);
     expect(
       detailLines(entry({ action: "team.update", details: { description: { from: "", to: "Payments" }, name: { from: "a", to: "b" } } })),
     ).toEqual(["description: (empty) → Payments", "name: a → b"]);

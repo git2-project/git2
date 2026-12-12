@@ -21,8 +21,11 @@ const (
 	// Behind a campus or company NAT many people share one IP, and a
 	// sign-in takes one of each; states and codes are single-use 256-bit
 	// values, so the limit only guards against load, not guessing.
-	oidcLimit    = 120
-	publicWindow = time.Minute
+	oidcLimit = 120
+	// LDAP sign-in has the password budget: each try is a bind at the
+	// directory, which may lock the account after a few failures.
+	ldapLoginLimit = loginLimit
+	publicWindow   = time.Minute
 )
 
 // Mount registers every /auth/* and /setup/* route on r.
@@ -42,7 +45,28 @@ func (h *Handler) Mount(r chi.Router) {
 		// Logout works with or without a valid token, so it stays public.
 		r.With(ratelimit.ByIP(rdb, "auth-logout", logoutLimit, publicWindow)).Post("/logout", h.Logout)
 
-		r.With(RequireAuth(h.deps.JWT, rdb)).Get("/me", h.Me)
+		if h.deps.PATs != nil {
+			// The CLI checks its token with /me (FR-83), so /me takes PATs.
+			// Managing tokens takes a session: a leaked token cannot make more.
+			r.With(RequireAuth(h.deps.JWT, rdb, AcceptPATs(h.deps.PATs))).Get("/me", h.Me)
+			r.Route("/tokens", func(r chi.Router) {
+				r.Use(RequireAuth(h.deps.JWT, rdb))
+				r.Get("/", h.ListPATs)
+				r.Post("/", h.CreatePAT)
+				r.Delete("/{token_id}", h.DeletePAT)
+			})
+		} else {
+			r.With(RequireAuth(h.deps.JWT, rdb)).Get("/me", h.Me)
+		}
+		if h.deps.SSHKeys != nil {
+			// Like tokens, keys are managed with a session only.
+			r.Route("/ssh-keys", func(r chi.Router) {
+				r.Use(RequireAuth(h.deps.JWT, rdb))
+				r.Get("/", h.ListSSHKeys)
+				r.Post("/", h.AddSSHKey)
+				r.Delete("/{key_id}", h.DeleteSSHKey)
+			})
+		}
 
 		// The instance's name, for the sign-in pages: public, like the
 		// sign-in routes, and read on every sign-in page load.
@@ -52,5 +76,8 @@ func (h *Handler) Mount(r chi.Router) {
 		r.With(ratelimit.ByIP(rdb, "oidc-start", oidcLimit, publicWindow)).Get("/oidc/{slug}/start", h.OIDCStart)
 		r.With(ratelimit.ByIP(rdb, "oidc-callback", oidcLimit, publicWindow)).Get("/oidc/{slug}/callback", h.OIDCCallback)
 		r.With(ratelimit.ByIP(rdb, "oidc-exchange", oidcLimit, publicWindow)).Post("/oidc/exchange", h.OIDCExchange)
+
+		r.Get("/ldap", h.LDAPStatus)
+		r.With(ratelimit.ByIP(rdb, "ldap-login", ldapLoginLimit, publicWindow)).Post("/ldap/login", h.LDAPLogin)
 	})
 }

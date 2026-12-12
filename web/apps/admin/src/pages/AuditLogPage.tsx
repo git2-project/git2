@@ -13,7 +13,8 @@ export const actionGroups: { value: string; label: string }[] = [
   { value: "", label: "All actions" },
   { value: "user.", label: "Users" },
   { value: "team.", label: "Teams" },
-  { value: "oidc_provider.", label: "Sign-in providers" },
+  { value: "oidc_provider.", label: "OIDC providers" },
+  { value: "ldap.", label: "LDAP" },
   { value: "settings.", label: "Settings" },
   { value: "setup.", label: "Setup" },
 ];
@@ -32,6 +33,11 @@ const actionLabels: Record<string, string> = {
   "oidc_provider.create": "Added sign-in provider",
   "oidc_provider.update": "Changed sign-in provider",
   "oidc_provider.delete": "Deleted sign-in provider",
+  "ldap.settings_create": "Set up LDAP",
+  "ldap.settings_update": "Changed LDAP settings",
+  "ldap.settings_delete": "Removed LDAP",
+  "ldap.mapping_create": "Mapped an LDAP group",
+  "ldap.mapping_delete": "Removed an LDAP group mapping",
   "settings.instance_update": "Changed instance settings",
 };
 
@@ -47,6 +53,12 @@ export function actionLabel(action: string): string {
 // user page does for "changes to this account". The log is read only.
 export function AuditLogPage() {
   const [params, setParams] = useSearchParams();
+  // The latest params. A filter set late (the actor box, 250 ms after the
+  // last key) must build on them, not on the render that started its timer:
+  // react-router's functional update reads that render's params too, so
+  // without this a filter picked meanwhile is undone (#101 review).
+  const latestParams = useRef(params);
+  latestParams.current = params;
   const actor = params.get("actor") ?? "";
   const action = params.get("action") ?? "";
   const objectType = params.get("object_type") ?? "";
@@ -54,15 +66,17 @@ export function AuditLogPage() {
   const fromDay = params.get("from") ?? "";
   const toDay = params.get("to") ?? "";
 
-  // The actor box searches once typing pauses.
+  // The actor box searches once typing pauses. Usernames are lowercase, and
+  // the search is exact (admin-api), so the box says so and lowercases.
   const [actorInput, setActorInput] = useState(actor);
   useEffect(() => setActorInput(actor), [actor]);
   useEffect(() => {
     const t = setTimeout(() => {
-      if (actorInput.trim() !== actor) setParam("actor", actorInput.trim());
+      const wanted = actorInput.trim().toLowerCase();
+      if (wanted !== actor) setParam("actor", wanted);
     }, searchDelay);
     return () => clearTimeout(t);
-    // setParam only depends on params, which actor comes from.
+    // setParam updates from the latest params itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [actorInput]);
 
@@ -74,10 +88,10 @@ export function AuditLogPage() {
   const inFlight = useRef<AbortController | null>(null);
 
   function setParam(name: string, value: string) {
-    const nextParams = new URLSearchParams(params);
-    if (value) nextParams.set(name, value);
-    else nextParams.delete(name);
-    setParams(nextParams, { replace: true });
+    const next = new URLSearchParams(latestParams.current);
+    if (value) next.set(name, value);
+    else next.delete(name);
+    setParams(next, { replace: true });
   }
 
   const load = (pageToken?: string) => {
@@ -134,15 +148,16 @@ export function AuditLogPage() {
 
       {objectId && (
         <p className="g2-notice" role="status">
-          Only actions on {objectType || "the object"} <strong>{objectName ?? objectId}</strong>.{" "}
+          Only actions on {objectType || "the object"} <strong>{objectName ?? objectId}</strong>
+          {objectType === "user" && <> (team memberships are actions on the team, so they are not listed here)</>}.{" "}
           <button
             type="button"
             className="admin-link-button"
             onClick={() => {
-              const nextParams = new URLSearchParams(params);
-              nextParams.delete("object_type");
-              nextParams.delete("object_id");
-              setParams(nextParams, { replace: true });
+              const next = new URLSearchParams(latestParams.current);
+              next.delete("object_type");
+              next.delete("object_id");
+              setParams(next, { replace: true });
             }}
           >
             Show all
@@ -155,7 +170,7 @@ export function AuditLogPage() {
           <span className="admin-sr-only">Actor</span>
           <input
             type="search"
-            placeholder="Actor username"
+            placeholder="Exact username of the actor"
             autoComplete="off"
             spellCheck={false}
             value={actorInput}
@@ -265,6 +280,10 @@ function objectTypeLabel(t: string): string {
       return "team";
     case "oidc_provider":
       return "sign-in provider";
+    case "ldap_settings":
+      return "LDAP";
+    case "ldap_mapping":
+      return "LDAP group mapping";
     case "user":
       return "user";
     case "settings":
@@ -292,7 +311,11 @@ export function detailLines(e: AuditEntry): string[] {
   const d = e.details as Record<string, unknown>;
   if (e.action === "team.member_put") {
     const who = String(d.username || d.user_id || "someone");
-    return [d.added ? `added ${who} as ${String(d.role)}` : `${who} is now ${String(d.role)}`];
+    const role = isChange(d.role) ? d.role.to : d.role;
+    const lines = [d.added ? `added ${who} as ${String(role)}` : `${who} is now ${String(role)}`];
+    if (isChange(d.role)) lines[0] += ` (was ${String(d.role.from)})`;
+    if (d.taken_over_from_ldap) lines.push("taken over from the LDAP sync");
+    return lines;
   }
   if (e.action === "team.member_remove") return [`removed ${String(d.username || d.user_id || "someone")}`];
   const out: string[] = [];
