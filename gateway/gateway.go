@@ -1,6 +1,7 @@
 // Package gateway is git2's one entry point: it routes /api to git2 core
-// after checking the access token, Git over HTTPS to git-svc after a
-// password sign-in, and serves the Dash and Admin web apps.
+// after checking the access token or personal access token, Git over HTTPS
+// to git-svc after a personal access token sign-in, and serves the Dash and
+// Admin web apps.
 // The contract is docs/api/gateway.md in git2-deploy; why it is its own
 // process is git2-deploy ADR 0004.
 package gateway
@@ -33,6 +34,9 @@ type Deps struct {
 	WebDir     string
 	APITimeout time.Duration
 	Git        *GitDeps
+	// PATs lets personal access tokens through /api (FR-03), within their
+	// scopes. Required in production (cmd/gateway); nil refuses them with 403.
+	PATs authsvc.PATVerifier
 	// HSTS is true when the gateway terminates TLS itself.
 	HSTS bool
 }
@@ -73,9 +77,13 @@ func New(d Deps) (http.Handler, error) {
 	// Public API: sign-in and first-admin setup check their own credentials.
 	r.Handle("/api/auth/*", api)
 	r.Handle("/api/setup/*", api)
-	// Every other API route needs a valid access token. auth-svc's own check,
+	// Every other API route needs a valid access token or PAT. auth-svc's own check,
 	// so the gateway and the services can never disagree on a token.
-	r.With(authsvc.RequireAuth(d.JWT, d.Redis)).Handle("/api/*", api)
+	var patOpts []authsvc.AuthOption
+	if d.PATs != nil {
+		patOpts = append(patOpts, authsvc.AcceptPATs(d.PATs))
+	}
+	r.With(authsvc.RequireAuth(d.JWT, d.Redis, patOpts...)).Handle("/api/*", api)
 	r.Handle("/api", http.HandlerFunc(apiNotFound))
 
 	admin := spa(filepath.Join(d.WebDir, "admin"), "/admin")

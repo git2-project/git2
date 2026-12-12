@@ -54,7 +54,8 @@ browser            git2 (auth-svc)                     provider
 - `SameSite=Lax` still sends the cookie on the provider's top-level redirect back to the callback; the exchange is a same-origin request.
 
 **Talking to the provider.**
-- Every discovery document git2 reads, when saving and again at each start and callback, must give https URLs for the authorization, token and JWKS (`jwks_uri`) endpoints, under the same dev exception as the issuer. A document that changes after the provider was saved cannot move the code, the client secret or the signing keys to http.
+- **Discovery is cached for 5 minutes** per issuer, together with the signing keys go-oidc keeps with it, so a sign-in does not fetch it twice. A failed fetch is not cached. One consequence: a provider that goes down inside those minutes still gets the browser at `/start`, and the user sees the browser's connection error rather than `provider_unavailable`.
+- Every discovery document git2 fetches, when saving and at sign-in, must give https URLs for the authorization, token and JWKS (`jwks_uri`) endpoints, under the same dev exception as the issuer. A document that changes after the provider was saved cannot move the code, the client secret or the signing keys to http.
 - The calls to the provider in one request (discovery, token, JWKS) share one deadline of 20 seconds, inside the gateway's 30 s limit. Past it, the user gets `provider_unavailable`, not a gateway error.
 
 **`return_to`** is kept with the state, and only a path on this instance is accepted (it starts with one `/`), so a sign-in link cannot send users to another site. It picks the plane: a path under `/admin/` comes back through `/admin/sign-in/callback`, anything else through Dash's `/sign-in/callback`. Without it the user lands on `/`. It never travels in the callback URL: the callback stores it with the handoff code, and `/exchange` returns it in its body. The web app therefore never navigates to a place it read from its own URL.
@@ -76,17 +77,18 @@ Password sign-in keeps working when a provider is down.
 An identity is the pair (provider, `sub` claim). In order:
 
 1. **Known identity** → its account.
-2. **Verified email that matches an account with the `user` role** (`email_verified` is true and the address, trimmed and lowercased as the users table stores it, equals the account's email) → that identity is linked to the account, and the user is signed in (FR-22).
+2. **Verified email that matches an account with the `user` role and no password** (`email_verified` is true and the address, trimmed and lowercased as the users table stores it, equals the account's email) → that identity is linked to the account, and the user is signed in (FR-22).
 3. **Verified email, no account with it** → a new account is created with the `user` role and no password (it signs in only through the provider). FR-20 allows this as one of the ways an account comes to exist.
 4. **Otherwise refused, nothing is created or linked:**
    - **An admin account has that email** → `email_in_use`. In v0 an admin account is never linked automatically, so one provider that marks an address verified without checking cannot open an admin account. The admin keeps signing in with a password. An identity linked before the account became admin (rule 1) keeps working.
+   - **An account with a password has that email** → `email_in_use` (#96). Whoever set that password would keep signing in with it, inside the account the provider's user then works in. While `POST /api/auth/register` is open, that could be someone who registered the address before its owner's first sign-in. A real owner of such an account keeps signing in with the password; linking it by hand is not in v0. LDAP follows the same rule (#65).
    - **An account has that email, but the provider does not say it is verified** → `email_in_use`. Linking on an unverified address would let anyone who can set that address at the provider take the account over.
    - **The account is already linked to another identity at the same provider** (another `sub`) → `email_in_use`. One identity per user and provider.
    - **No account has that email, and it is not verified** → `email_unverified`. Creating it would let someone who sets another person's address at a lax provider own an account with that address. When the real owner later signs in through a provider that verifies it, rule 2 would link them into that account, which the first person can still enter.
 
 A disabled account is refused in every case (UC-06 E3), even after the provider accepted the user.
 
-**Accounts with a password, accepted for v0.** Rule 2 also links an account that has a password, and git2 does not verify the email of password accounts. That is safe only because nobody can make a password account with someone else's address: FR-20 removes self-registration from releases, so password accounts come from admins and the setup wizard, who choose the address. The dev-only `POST /api/auth/register` does not follow this rule. If self-registration ever comes back, rule 2 must stop linking accounts whose email git2 has not verified.
+**Why accounts with a password are not linked.** git2 does not verify the email of password accounts. An earlier draft linked them anyway, because FR-20 removes self-registration from releases. But `POST /api/auth/register` is still open, and the rule should not depend on that (#96, from the #65 review). So only accounts without a password are linked: those a provider or LDAP created.
 
 **Username of a new account:** the `preferred_username` claim if it is a valid, free, not reserved username (the names #29 reserves for web paths included); otherwise the part of the email before `@`, cleaned to the username rules; if that is taken, `-2`, `-3` and so on are added. The user cannot change it in v0 (usernames are part of repository URLs).
 

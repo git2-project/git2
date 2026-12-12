@@ -291,12 +291,20 @@ func (h *Handler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		}
 		// Only a change is an action: enabling an active account does
 		// nothing.
-		if before.ID == uuid.Nil || before.IsActive != *req.IsActive {
+		switch {
+		case before.ID == uuid.Nil || before.IsActive != *req.IsActive:
 			action := "user.enable"
 			if !*req.IsActive {
 				action = "user.disable"
 			}
 			h.audit(r, authsvc.AuditEntry{Action: action, ObjectType: "user", ObjectID: id.String(), ObjectName: before.Username})
+		case !*req.IsActive && h.disableUnfinished(r, id):
+			// The retry an earlier partial disable asked for: its sessions
+			// are ended now, and the log says so (#100 review).
+			h.audit(r, authsvc.AuditEntry{
+				Action: "user.disable", ObjectType: "user", ObjectID: id.String(), ObjectName: before.Username,
+				Details: map[string]any{"sessions_ended": true},
+			})
 		}
 	}
 
@@ -338,4 +346,21 @@ func (h *Handler) findUser(w http.ResponseWriter, r *http.Request, id uuid.UUID)
 		return authsvc.User{}, false
 	}
 	return u, true
+}
+
+// disableUnfinished reports whether the user's last disable entry says its
+// sessions were not ended yet. A fault reads as no: the entry is only lost
+// for a retry, never made up.
+func (h *Handler) disableUnfinished(r *http.Request, id uuid.UUID) bool {
+	if h.deps.Audit == nil {
+		return false
+	}
+	last, err := h.deps.Audit.ListAudit(r.Context(), authsvc.AuditQuery{
+		Action: "user.disable", ObjectType: "user", ObjectID: id.String(), Limit: 1,
+	})
+	if err != nil {
+		slog.Warn("admin: read the last disable entry", "err", err)
+		return false
+	}
+	return len(last) == 1 && last[0].Details["sessions_ended"] == false
 }

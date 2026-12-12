@@ -149,29 +149,32 @@ func (s *memStore) ListTeamMembers(_ context.Context, teamID uuid.UUID, afterNam
 	return out[:min(len(out), limit)], nil
 }
 
-func (s *memStore) PutTeamMember(_ context.Context, teamID, userID uuid.UUID, role authsvc.Role) (authsvc.TeamMember, bool, error) {
+func (s *memStore) PutTeamMember(_ context.Context, teamID, userID uuid.UUID, role authsvc.Role) (authsvc.TeamMember, authsvc.PutMemberResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.teamFailure(); err != nil {
-		return authsvc.TeamMember{}, false, err
+		return authsvc.TeamMember{}, authsvc.PutMemberResult{}, err
 	}
 	if s.teamIndex(teamID) < 0 {
-		return authsvc.TeamMember{}, false, authsvc.ErrTeamNotFound
+		return authsvc.TeamMember{}, authsvc.PutMemberResult{}, authsvc.ErrTeamNotFound
 	}
 	ui := s.index(userID)
 	if ui < 0 {
-		return authsvc.TeamMember{}, false, authsvc.ErrNotFound
+		return authsvc.TeamMember{}, authsvc.PutMemberResult{}, authsvc.ErrNotFound
 	}
 	if s.members[teamID] == nil {
 		s.members[teamID] = map[uuid.UUID]authsvc.TeamMember{}
 	}
 	m, existed := s.members[teamID][userID]
-	if !existed {
+	res := authsvc.PutMemberResult{Added: !existed}
+	if existed {
+		res.PrevRole = m.Role
+	} else {
 		m = authsvc.TeamMember{UserID: userID, Username: s.users[ui].Username, AddedAt: time.Now()}
 	}
 	m.Role = role
 	s.members[teamID][userID] = m
-	return m, !existed, nil
+	return m, res, nil
 }
 
 func (s *memStore) DeleteTeamMember(_ context.Context, teamID, userID uuid.UUID) error {

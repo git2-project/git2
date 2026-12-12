@@ -42,7 +42,8 @@ type Config struct {
 	TrustedProxies []netip.Prefix
 
 	// SecretKey (GIT2_SECRET_KEY) encrypts the secrets kept in the database,
-	// such as OIDC client secrets (internal/secretbox). Empty: OIDC is off.
+	// such as OIDC client secrets and the LDAP bind password
+	// (internal/secretbox). Empty: OIDC and LDAP are off.
 	SecretKey string
 	// GitSvcGRPCAddr is git-svc's gRPC address (GIT_SVC_GRPC_ADDR), the same
 	// variable the gateway reads.

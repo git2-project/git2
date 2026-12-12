@@ -22,7 +22,7 @@ type TeamStore interface {
 	UpdateTeam(ctx context.Context, id uuid.UUID, u authsvc.TeamUpdate) (authsvc.Team, error)
 	DeleteTeam(ctx context.Context, id uuid.UUID) error
 	ListTeamMembers(ctx context.Context, teamID uuid.UUID, afterName string, limit int) ([]authsvc.TeamMember, error)
-	PutTeamMember(ctx context.Context, teamID, userID uuid.UUID, role authsvc.Role) (authsvc.TeamMember, bool, error)
+	PutTeamMember(ctx context.Context, teamID, userID uuid.UUID, role authsvc.Role) (authsvc.TeamMember, authsvc.PutMemberResult, error)
 	DeleteTeamMember(ctx context.Context, teamID, userID uuid.UUID) error
 }
 
@@ -288,15 +288,26 @@ func (h *Handler) PutTeamMember(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	m, added, err := h.deps.Teams.PutTeamMember(r.Context(), teamID, userID, role)
+	m, res, err := h.deps.Teams.PutTeamMember(r.Context(), teamID, userID, role)
 	if !h.teamStoreOK(w, err, "put team member") {
 		return
 	}
-	team, _ := h.deps.Teams.FindTeam(r.Context(), teamID)
-	h.audit(r, authsvc.AuditEntry{
-		Action: "team.member_put", ObjectType: "team", ObjectID: teamID.String(), ObjectName: team.Name,
-		Details: map[string]any{"user_id": userID.String(), "username": m.Username, "role": m.Role, "added": added},
-	})
+	added := res.Added
+	// Only a change is an action (#100 review): the same role again is not,
+	// unless it takes a membership over from the LDAP sync.
+	if res.Changed(role) {
+		team, _ := h.deps.Teams.FindTeam(r.Context(), teamID)
+		details := map[string]any{"user_id": userID.String(), "username": m.Username, "role": m.Role, "added": added}
+		if !added && res.PrevRole != role {
+			details["role"] = fromTo(res.PrevRole, m.Role)
+		}
+		if res.WasFromLDAP {
+			details["taken_over_from_ldap"] = true
+		}
+		h.audit(r, authsvc.AuditEntry{
+			Action: "team.member_put", ObjectType: "team", ObjectID: teamID.String(), ObjectName: team.Name, Details: details,
+		})
+	}
 	status := http.StatusOK
 	if added {
 		status = http.StatusCreated

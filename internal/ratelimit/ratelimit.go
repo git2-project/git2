@@ -43,9 +43,11 @@ func ByIP(rdb *redis.Client, bucket string, limit int, window time.Duration) fun
 	}
 }
 
-// clientIP strips the port from RemoteAddr. Behind the gateway,
+func clientIP(r *http.Request) string { return ClientIP(r) }
+
+// ClientIP strips the port from RemoteAddr. Behind the gateway,
 // internal/realip has already replaced RemoteAddr with the client's address.
-func clientIP(r *http.Request) string {
+func ClientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
