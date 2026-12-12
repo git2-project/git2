@@ -77,7 +77,7 @@ func TestCheckInstanceName(t *testing.T) {
 			t.Errorf("CheckInstanceName(%q) = %q, %v", in, got, err)
 		}
 	}
-	for _, bad := range []string{"", "   ", "a\tb", string(make([]rune, 101))} {
+	for _, bad := range []string{"", "   ", "a\tb", string(make([]rune, 101)), "Acme\u0085Git", "Acme \u202egnirts", "Acme\u200bGit"} {
 		if _, err := CheckInstanceName(bad); err == nil {
 			t.Errorf("CheckInstanceName(%q) accepted", bad)
 		}

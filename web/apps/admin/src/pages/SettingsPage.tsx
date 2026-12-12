@@ -137,7 +137,7 @@ function InstanceForm({
       )}
       {saved && (
         <p className="g2-notice" role="status">
-          Saved. The sign-in pages show the new name.
+          Saved.
         </p>
       )}
       <div className="admin-field">
@@ -155,8 +155,7 @@ function InstanceForm({
           }}
         />
         <p id="settings-name-hint" className="g2-muted admin-hint">
-          How this instance calls itself, for example &ldquo;Acme Git&rdquo;. Shown on the sign-in pages. 1 to {maxName}{" "}
-          characters.
+          How this instance calls itself, for example &ldquo;Acme Git&rdquo;. 1 to {maxName} characters.
           {current.updated_at && (
             <>
               {" "}

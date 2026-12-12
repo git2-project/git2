@@ -76,7 +76,7 @@ describe("settings page (FR-65)", () => {
     await user.clear(input);
     await user.type(input, "  Acme Git ");
     await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Saved.");
+    expect(await screen.findByRole("status")).toHaveTextContent(/^Saved\.$/);
     expect(JSON.parse(String(patches()[0][1]?.body))).toEqual({ name: "Acme Git" });
     expect(screen.getByLabelText("Name")).toHaveValue("Acme Git");
     expect(screen.getByText(/by root/)).toBeInTheDocument();

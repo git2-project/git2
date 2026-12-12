@@ -20,7 +20,7 @@ Migration `016_auth_instance_settings.sql`: `auth_svc.instance_settings`, **one 
 
 A section without a row has its defaults, so a fresh install needs no seed. The table accepts only known sections (a `CHECK`), and Go validates each section's fields.
 
-Why a row per section and not a column per setting: sections arrive from different lanes over time (backup, runners). A new section is one `CHECK` change and a Go type, not a new table each time.
+Why a row per section and not a column per setting: more admin-owned sections may come (a logo, if the team adds one). A new section is one `CHECK` change and a Go type, not a new table each time.
 
 Why `auth_svc`: admin-api has no schema of its own, and it manages state through auth-svc's store methods (users, teams, OIDC providers), so settings follow the same rule. auth-svc also serves the public read for the sign-in pages.
 
@@ -34,10 +34,13 @@ Why `auth_svc`: admin-api has no schema of its own, and it manages state through
 
 The name is how the instance calls itself, for example "Acme Git". `GET /api/auth/instance` returns it without a session, for the sign-in pages. On a database fault it still answers `git2`, because the sign-in page must keep working. It sits under `/api/auth/` so the gateway lets it through without a token, like the sign-in routes.
 
-### Planned, with their owners
+### Settings that live with their service
 
-- **`backup`** (FR-73, FR-100, UC-25; with Ceyda): `schedule` (nightly by default) and `retention` (1–365 newest snapshots). Backups get their own Admin page, as UC-25 describes it, next to the read-only destination and key. backup-svc reads the section through an exported auth-svc function, or an internal route if it runs as its own process. Settled with Ceyda before it is built.
-- **`runners`** (with Osman): whatever ci-svc needs an admin to set beyond FR-66/67's registration and pause. To be agreed when the Runners page is built.
+Not every setting an admin edits belongs here. A service that acts on a setting keeps it in its own schema, and Admin edits it through admin-api, which records the audit entry:
+- **Backups** (FR-73, FR-100, UC-25): schedule and retention are `backup_svc.backup_settings` (#99, Ceyda's), set through backup-svc's `UpdateBackupSettings`. Admin's Backups page reads and writes them through admin-api, next to the read-only destination and key. backup-svc never reads auth-svc.
+- **Runners** (FR-66, FR-67): runner settings stay with ci-svc in the same way.
+
+This table is for admin-owned settings that no other service acts on: the instance name now, perhaps a logo later. One row per section keeps room for those.
 
 **Not a setting: self-registration.** `identity-v0.md` planned a "sign-up" switch here, and US-ADM-16 mentions one. FR-20 has since ruled out self-registration in releases, so there is no switch. `POST /api/auth/register` is to be removed from release builds instead.
 
@@ -47,6 +50,7 @@ The name is how the instance calls itself, for example "Acme Git". `GET /api/aut
 - Sending the current value changes nothing and records nothing.
 - `GET /api/admin/settings` (`admin:read`) returns the sections, when each changed and by whom, and `external_url` read-only.
 - A change takes effect at once: every reader reads the table, and nothing caches it.
+- A `PATCH` reads the section, changes the fields it names, and writes the whole object. With one field that is exact. Once a section has two fields, two admins saving different fields at the same moment could lose one change; a version check (or a JSON merge in SQL) closes that then.
 
 ## Admin page
 
@@ -58,5 +62,5 @@ Admin → **Settings**:
 ## Later
 
 - **The setup wizard's second step** (UC-31 step 3): after the first admin exists, the wizard asks for the instance name with this API.
-- **Showing the name:** the sign-in pages and the top bar show it from `GET /api/auth/instance`. That is a change in the shared UI kit (Bilge's), so it is agreed there.
+- **Showing the name:** the sign-in pages and the top bar will show it from `GET /api/auth/instance`, with `git2` while the request is in flight or fails. Bilge does this in the kit after #89. Until then the Settings page does not promise it.
 - **A logo**, if the team adds one (a "Could" FR), is a field of the `instance` section and the same public read.

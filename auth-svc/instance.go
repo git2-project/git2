@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/git2-project/git2/internal/httpx"
@@ -49,13 +50,15 @@ type SettingsStore interface {
 }
 
 // CheckInstanceName trims the name and checks it: 1-100 characters, no
-// control characters.
+// control characters (C0, DEL and C1) and no format characters (Cf: bidi
+// overrides such as U+202E, zero-width ones), which could make the sign-in
+// page show a misleading name (#102 review).
 func CheckInstanceName(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if s == "" || utf8.RuneCountInString(s) > maxInstanceNameLen {
 		return "", &InputError{msg: fmt.Sprintf("name must be 1-%d characters", maxInstanceNameLen)}
 	}
-	if strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+	if strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) {
 		return "", &InputError{msg: "name must not contain control characters"}
 	}
 	return s, nil
