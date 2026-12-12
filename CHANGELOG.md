@@ -7,6 +7,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 ## [Unreleased]
 
 ### Added
+- dev: `helpers/dev/ldap/seed.ldif` and its README, an OpenLDAP seed (people, groups, the service account) for trying LDAP sign-in and for an end-to-end test; `auth-svc/ldap_seed_test.go` keeps it in step with the code
 - docs: the Dash lane's section of the Software Design Report (WBS-18.6) in `docs/reports/software-design-dash.md`: components and why dash-api decides repository access, the `dash_api` schema with merge requests, the REST groups and the gRPC calls behind them, a repository request, merging a merge request and following a live log, failures and quality attributes
 - web: Admin users screens (WBS-3.1): a section menu, the user list (search by username or email, role and status filters, paging), a new-user form, and a user page to change email and role, see teams, and disable or enable the account with a confirmation. Accounts without the admin role see an explanation instead of the pages
 - web: admin-api client in `@git2/api` (`listUsers`, `getUser`, `createUser`, `updateUser`) with types generated from `contracts/admin-api/openapi.yaml`; `User` carries the instance `role`
@@ -63,6 +64,12 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - contracts: personal access tokens in the auth-svc OpenAPI (`/auth/tokens`, the `pat` security scheme)
 - auth-svc: SSH keys (WBS-3.2, FR-19): `GET`/`POST /api/auth/ssh-keys` and `DELETE /api/auth/ssh-keys/{key_id}`, with a session only. One OpenSSH public key per request (ed25519, ecdsa, security keys, RSA of at least 2048 bits); DSA keys, certificates, `authorized_keys` options and pasted private keys are refused with the reason. Without a title, the key's comment is used, or `<type> key` when the comment is empty or has control characters. The SHA256 fingerprint is unique across the instance (409), ready for Git over SSH (WBS-5.3)
 - docs: SSH keys v0 design in `docs/design/ssh-keys-v0.md`; contracts: SSH keys in the auth-svc OpenAPI
+- auth-svc: LDAP sign-in (WBS-4.2, FR-23, UC-06 A2): `GET /api/auth/ldap` (is the form shown) and `POST /api/auth/ldap/login` with the directory username and password, answered like `/login`. The service account finds the entry, a bind as the entry checks the password (an empty password never reaches the directory), and the username is escaped in the filter. The first sign-in links the account with the entry's email (never an admin account or an account with a password: 409) or creates one; any refusal of the user's bind (wrong password, locked or expired account) answers the same 401; 5 failed sign-ins per username in 15 minutes give 429 without contacting the directory, so nobody can get a person locked out there; a directory that cannot be reached answers 503 and password sign-in keeps working
+- auth-svc: LDAP groups map to teams, synced at every LDAP sign-in (FR-24): added, role changed (maintainer wins) or removed; memberships an admin made are never touched. When the user has more groups than are read (1000), the sync only adds, so a partial list never removes access (#91 tracks a periodic sync)
+- admin-api: LDAP settings (`GET`/`PUT`/`DELETE /api/admin/ldap`): one directory per instance, checked with a bind and a sample search before saving (UC-05 E2); the bind password is write-only, stored encrypted with `GIT2_SECRET_KEY`, and reused only while `url`, `start_tls` and `bind_dn` are unchanged, so it never goes to another server; `ldap://` needs `start_tls` except on localhost or outside prod (checked again on every connection); saving with `enabled: false` runs no check; `id_attribute` cannot change while accounts are linked (409). Group mappings: `GET`/`POST /api/admin/ldap/group-mappings`, `DELETE …/{mapping_id}`
+- internal: `ldaptest`, a small LDAP server for tests, so the real go-ldap client is tested over a socket
+- docs: LDAP sign-in v0 design in `docs/design/ldap-v0.md`; contracts: LDAP in the auth-svc and admin-api OpenAPI
+- deps: `github.com/go-ldap/ldap/v3` v3.4.15
 
 ### Changed
 - deps: git2-codeplane `v0.4.0` → `v0.5.0` in `go.mod`, for the merge request RPCs; nothing calls them yet (#78)
@@ -83,6 +90,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - dash-api: a personal access token's scopes cap the repository level (`dashapi.CapByScopes`): a `write` token stops at `write`, so deleting a repository and the other `maintain` actions need a session
 - auth-svc: the PAT check answers 429 after 30 unknown, expired or revoked tokens from one IP in a minute (fails open), skips the `last_used_at` write for a token used within the minute, and lets a `read` token use only `GET` and `HEAD`; a user holds at most 100 tokens (409)
 - gateway: Git over HTTPS signs in with the username and a PAT as the password (FR-27); the account password is no longer accepted. Push (`git-receive-pack` and its `info/refs`) needs the `write` scope, else 403
+- admin-api: `PUT /api/admin/teams/{team_id}/members/{user_id}` on a membership the LDAP sync made makes it the admin's; the sync leaves it alone from then on
 
 ### Fixed
 - tests: auth-svc and admin-api tests hash passwords with bcrypt's minimum cost (`password.UseMinCostForTests` in `TestMain`), so `go test -race ./auth-svc` takes seconds instead of nearing the 10 minute limit; production keeps cost 12
@@ -104,3 +112,4 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - `008_auth_oidc.sql`: `auth_svc.oidc_providers` (client secret sealed with `GIT2_SECRET_KEY`) and `auth_svc.user_identities` (provider subject → user)
 - `009_auth_personal_access_tokens.sql`: `auth_svc.personal_access_tokens` (SHA-256 of each token, scopes, expiry, last use)
 - `010_auth_ssh_keys.sql`: `auth_svc.ssh_keys` (public key, type, fingerprint unique across the instance)
+- `011_auth_ldap.sql`: `auth_svc.ldap_settings` (one row; bind password sealed with `GIT2_SECRET_KEY`), `auth_svc.ldap_identities` (entry id → user), `auth_svc.ldap_group_mappings` (group DN → team and role), and `team_members.from_ldap`

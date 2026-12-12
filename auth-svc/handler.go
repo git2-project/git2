@@ -30,8 +30,12 @@ type Deps struct {
 	PATs PATManager
 	// SSHKeys backs /api/auth/ssh-keys. When nil, those routes are not mounted.
 	SSHKeys SSHKeyStore
-	JWT     *authjwt.Manager
-	Redis   *redis.Client
+	// LDAPStore and LDAP back LDAP sign-in; without both (or without
+	// settings), /api/auth/ldap says it is off and sign-in answers 404.
+	LDAPStore LDAPSignInStore
+	LDAP      LDAPDirectory
+	JWT       *authjwt.Manager
+	Redis     *redis.Client
 }
 
 type Handler struct {
@@ -138,7 +142,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 }
 
 // issueSession signs u in: a new access token and refresh session, in the
-// response headers. Password and OIDC sign-in both end here.
+// response headers. Password, OIDC and LDAP sign-in all end here.
 func (h *Handler) issueSession(w http.ResponseWriter, r *http.Request, u User) {
 	if h.issueTokens(w, r, u) {
 		httpx.JSON(w, http.StatusOK, LoginResponse{Message: "login successful", User: toUserResponse(u)})
