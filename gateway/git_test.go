@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/tls"
 	"errors"
 	"io"
 	"net/http"
@@ -84,8 +83,9 @@ func newGitFixture(t *testing.T) *gitFixture {
 		gitSvc: newUpstream(t),
 	}
 	svc, _ := url.Parse(g.gitSvc.srv.URL)
+	ext, _ := url.Parse("https://git.example.com")
 	g.fixture = newFixture(t, func(d *Deps) {
-		d.Git = &GitDeps{Creds: g.creds, Repos: g.repos, Limiter: NewSignInLimiter(d.Redis), GitSvc: svc}
+		d.Git = &GitDeps{Creds: g.creds, Repos: g.repos, Limiter: NewSignInLimiter(d.Redis), GitSvc: svc, ExternalURL: ext}
 	})
 	return g
 }
@@ -465,22 +465,31 @@ func (g *gitFixture) send(t *testing.T, method, target string, hdr map[string]st
 }
 
 func TestGitRoleFailureIs503AndIsNotForwarded(t *testing.T) {
-	g := newGitFixture(t)
-	svc, _ := url.Parse(g.gitSvc.srv.URL)
-	g.fixture = newFixture(t, func(d *Deps) {
-		d.Git = &GitDeps{
-			Creds: g.creds, Repos: g.repos, Limiter: NewSignInLimiter(d.Redis), GitSvc: svc,
-			Level: func(uuid.UUID, uuid.UUID, []authsvc.Scope) (string, error) {
-				return "", errors.New("rules unreadable")
-			},
-		}
-	})
-	rec := g.do(t, http.MethodPost, "/deniz/api.git/git-receive-pack", basic("deniz", gitPassword))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status %d, want 503 when the role cannot be decided", rec.Code)
-	}
-	if n := len(g.gitSvc.calls()); n != 0 {
-		t.Fatalf("git-svc got %d requests after a role failure", n)
+	for name, level := range map[string]func(uuid.UUID, uuid.UUID, []authsvc.Scope) (string, error){
+		"error": func(uuid.UUID, uuid.UUID, []authsvc.Scope) (string, error) {
+			return "", errors.New("rules unreadable")
+		},
+		"empty": func(uuid.UUID, uuid.UUID, []authsvc.Scope) (string, error) {
+			return "", nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newGitFixture(t)
+			svc, _ := url.Parse(g.gitSvc.srv.URL)
+			g.fixture = newFixture(t, func(d *Deps) {
+				d.Git = &GitDeps{
+					Creds: g.creds, Repos: g.repos, Limiter: NewSignInLimiter(d.Redis), GitSvc: svc,
+					Level: level,
+				}
+			})
+			rec := g.do(t, http.MethodPost, "/deniz/api.git/git-receive-pack", basic("deniz", gitPassword))
+			if rec.Code != http.StatusServiceUnavailable {
+				t.Fatalf("status %d, want 503 when the role cannot be decided", rec.Code)
+			}
+			if n := len(g.gitSvc.calls()); n != 0 {
+				t.Fatalf("git-svc got %d requests after a role failure", n)
+			}
+		})
 	}
 }
 
@@ -504,7 +513,7 @@ func TestLFSRoutes(t *testing.T) {
 		if got.Header.Get(headerRepoRole) != "read" {
 			t.Fatalf("role = %q, want read", got.Header.Get(headerRepoRole))
 		}
-		if want := "http://example.com/deniz/api.git"; got.Header.Get(headerRepoURL) != want {
+		if want := "https://git.example.com/deniz/api.git"; got.Header.Get(headerRepoURL) != want {
 			t.Fatalf("repo url = %q, want %q", got.Header.Get(headerRepoURL), want)
 		}
 		if !bytes.Equal(g.gitSvc.body(0), body) {
@@ -526,16 +535,40 @@ func TestLFSRoutes(t *testing.T) {
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("object upload with a read token: status %d, want 403", rec.Code)
 		}
+		oversized := append([]byte(`{"operation":"upload"}`), bytes.Repeat([]byte("x"), lfsBatchMax)...)
+		rec = g.send(t, http.MethodPost, batch, read, oversized)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("oversized batch with a read token: status %d, want 403", rec.Code)
+		}
 		if n := len(g.gitSvc.calls()) - before; n != 0 {
 			t.Fatalf("git-svc got %d uploads from a read-only token", n)
+		}
+		body := []byte(`{"operation":"upload","objects":[]}`)
+		rec = g.send(t, http.MethodPost, batch, write, body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("batch upload: status %d, want 200: %s", rec.Code, rec.Body)
+		}
+		got := g.gitSvc.calls()[0]
+		if got.Header.Get(headerRepoRole) != "write" {
+			t.Fatalf("role = %q, want write", got.Header.Get(headerRepoRole))
+		}
+		if !bytes.Equal(g.gitSvc.body(0), body) {
+			t.Fatalf("batch body = %q", g.gitSvc.body(0))
 		}
 		payload := bytes.Repeat([]byte("x"), 128<<10)
 		rec = g.send(t, http.MethodPut, oidPath, write, payload)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("object upload: status %d, want 200: %s", rec.Code, rec.Body)
 		}
-		if got := g.gitSvc.body(0); !bytes.Equal(got, payload) {
+		if got := g.gitSvc.body(1); !bytes.Equal(got, payload) {
 			t.Fatalf("uploaded %d bytes, want %d", len(got), len(payload))
+		}
+		rec = g.send(t, http.MethodPost, batch, write, oversized)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("oversized batch with a write token: status %d, want 200", rec.Code)
+		}
+		if got := g.gitSvc.body(2); !bytes.Equal(got, oversized) {
+			t.Fatalf("oversized body = %d bytes, want %d", len(got), len(oversized))
 		}
 	})
 
@@ -545,8 +578,8 @@ func TestLFSRoutes(t *testing.T) {
 		hdr[headerRepoURL] = "https://evil.example/other/repo.git"
 		req := httptest.NewRequest(http.MethodGet, oidPath, nil)
 		req.RemoteAddr = "203.0.113.7:51234"
-		req.Host = "git.example.com"
-		req.TLS = &tls.ConnectionState{}
+		req.Host = "evil.example"
+		req.TLS = nil // plain HTTP behind a TLS proxy
 		for k, v := range hdr {
 			req.Header.Set(k, v)
 		}
@@ -556,7 +589,7 @@ func TestLFSRoutes(t *testing.T) {
 			t.Fatalf("status %d, want 200: %s", rec.Code, rec.Body)
 		}
 		if want := "https://git.example.com/deniz/api.git"; g.gitSvc.calls()[0].Header.Get(headerRepoURL) != want {
-			t.Fatalf("repo url = %q, want %q", g.gitSvc.calls()[0].Header.Get(headerRepoURL), want)
+			t.Fatalf("repo url = %q, want %q from GIT2_EXTERNAL_URL", g.gitSvc.calls()[0].Header.Get(headerRepoURL), want)
 		}
 	})
 

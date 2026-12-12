@@ -76,18 +76,23 @@ func (c *Config) loadTLS() error {
 	if (c.TLSCertFile == "") != (c.TLSKeyFile == "") {
 		return fmt.Errorf("set both GATEWAY_TLS_CERT_FILE and GATEWAY_TLS_KEY_FILE, or neither")
 	}
+	if raw := os.Getenv("GIT2_EXTERNAL_URL"); raw != "" {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" {
+			return fmt.Errorf("GIT2_EXTERNAL_URL must be http(s)://<host>[:port]")
+		}
+		u.Path, u.RawQuery, u.Fragment = "", "", ""
+		c.ExternalURL = u
+	}
 	if c.RedirectPort == "" {
 		return nil
 	}
 	if !c.TLS() {
 		return fmt.Errorf("GATEWAY_HTTP_REDIRECT_PORT needs TLS: there is no HTTPS to redirect to")
 	}
-	u, err := url.Parse(os.Getenv("GIT2_EXTERNAL_URL"))
-	if err != nil || u.Scheme != "https" || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" {
+	if c.ExternalURL == nil || c.ExternalURL.Scheme != "https" {
 		return fmt.Errorf("GATEWAY_HTTP_REDIRECT_PORT needs GIT2_EXTERNAL_URL as https://<host>[:port]")
 	}
-	u.Path = ""
-	c.ExternalURL = u
 	return nil
 }
 

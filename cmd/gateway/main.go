@@ -148,9 +148,10 @@ func gitDeps(cfg *gateway.Config, rdb *redis.Client, store *authsvc.PostgresStor
 		return nil, nil, err
 	}
 	return &gateway.GitDeps{
-		Creds:   authsvc.NewCredentials(store),
-		Repos:   repos,
-		Limiter: gateway.NewSignInLimiter(rdb),
-		GitSvc:  cfg.GitSvcHTTP,
+		Creds:       authsvc.NewCredentials(store),
+		Repos:       repos,
+		Limiter:     gateway.NewSignInLimiter(rdb),
+		GitSvc:      cfg.GitSvcHTTP,
+		ExternalURL: cfg.ExternalURL,
 	}, func() { _ = conn.Close() }, nil
 }
