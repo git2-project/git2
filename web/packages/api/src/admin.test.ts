@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createUser, getUser, listUsers, updateUser } from "./index";
+import { createUser, getUser, listAuditLog, listUsers, updateUser } from "./index";
 import { saveTokens } from "./tokens";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -68,5 +68,22 @@ describe("admin client", () => {
       status: 409,
       message: "the last active admin cannot be demoted or disabled",
     });
+  });
+
+  it("reads the audit log with its filters", async () => {
+    fetchMock.mockResolvedValueOnce(json({ entries: [], next_page_token: "p2" }));
+    const page = await listAuditLog({ actor: "root", action: "user.", objectType: "user", objectId: "u1", from: "2026-12-01T00:00:00Z", pageToken: "p1" });
+    expect(page.next_page_token).toBe("p2");
+    const u = calledURL();
+    expect(u.pathname).toBe("/api/admin/audit-log");
+    expect(Object.fromEntries(u.searchParams)).toEqual({
+      actor: "root",
+      action: "user.",
+      object_type: "user",
+      object_id: "u1",
+      from: "2026-12-01T00:00:00Z",
+      page_token: "p1",
+    });
+    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("Authorization")).toBe("Bearer a1");
   });
 });

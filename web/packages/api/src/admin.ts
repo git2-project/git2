@@ -86,3 +86,38 @@ export function createUser(body: CreateUserRequest): Promise<AdminUser> {
 export function updateUser(id: string, body: UpdateUserRequest): Promise<AdminUser> {
   return send(url(`/users/${encodeURIComponent(id)}`), "PATCH", body);
 }
+
+export type AuditEntry = Schemas["AuditEntry"];
+export type AuditPage = Ok<"listAuditLog">;
+
+export interface ListAuditLogOptions {
+  // The actor's username.
+  actor?: string;
+  // An action such as "user.disable", or a prefix ending in "." ("user.").
+  action?: string;
+  objectType?: string;
+  objectId?: string;
+  // RFC 3339 times: from inclusive, to exclusive.
+  from?: string;
+  to?: string;
+  pageSize?: number;
+  pageToken?: string;
+  signal?: AbortSignal;
+}
+
+// listAuditLog reads the audit log of admin actions, newest first, a page at
+// a time (FR-68). The log has no write calls.
+export async function listAuditLog(opts: ListAuditLogOptions = {}): Promise<AuditPage> {
+  const path = url("/audit-log", {
+    actor: opts.actor,
+    action: opts.action,
+    object_type: opts.objectType,
+    object_id: opts.objectId,
+    from: opts.from,
+    to: opts.to,
+    page_size: opts.pageSize,
+    page_token: opts.pageToken,
+  });
+  const res = await request(path, { auth: true, signal: opts.signal });
+  return (await res.json()) as AuditPage;
+}

@@ -56,7 +56,10 @@ export function UserPage() {
             </h1>
             <p className="g2-muted">
               Created <span title={fullDate(user.created_at)}>{timeAgo(user.created_at)}</span> · updated{" "}
-              <span title={fullDate(user.updated_at)}>{timeAgo(user.updated_at)}</span>
+              <span title={fullDate(user.updated_at)}>{timeAgo(user.updated_at)}</span> ·{" "}
+              <Link to={`/audit-log?object_type=user&object_id=${encodeURIComponent(user.id)}`}>Changes to this account</Link>
+              {/* For everyone: a former admin keeps their past actions. */} ·{" "}
+              <Link to={`/audit-log?actor=${encodeURIComponent(user.username)}`}>Actions by {user.username}</Link>
             </p>
           </>
         ) : (

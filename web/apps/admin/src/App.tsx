@@ -3,6 +3,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import "./admin.css";
 import { AdminLayout } from "./AdminLayout";
 import { adminIntro } from "./intro";
+import { AuditLogPage } from "./pages/AuditLogPage";
 import { NewUserPage } from "./pages/NewUserPage";
 import { UserPage } from "./pages/UserPage";
 import { UsersPage } from "./pages/UsersPage";
@@ -22,6 +23,7 @@ export function App() {
             <Route path="users" element={<UsersPage />} />
             <Route path="users/new" element={<NewUserPage />} />
             <Route path="users/:id" element={<UserPage />} />
+            <Route path="audit-log" element={<AuditLogPage />} />
           </Route>
         </Route>
       </Route>
