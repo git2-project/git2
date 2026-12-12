@@ -12,14 +12,14 @@
 | **Instructor** | Tolga Ovatman, Ayşe Tosun Kühn |
 | **Editor** | Abdullah Akcan |
 | **Submission date** | — (draft) |
-| **Document version** | 0.2 (draft of 11 Dec 2026) |
+| **Document version** | 0.3 (draft of 12 Dec 2026) |
 
-> **Draft.** This is the skeleton of the combined design document. Only **Section 3.1, Pipelines (CI)**, and **Section 3.3, Git core**, are written. Each part marked *Draft* waits for its owner; the editor merges the lane sections, writes the shared parts and renumbers.
+> **Draft.** This is the skeleton of the combined design document. **Section 3.1, Pipelines (CI)**, **Section 3.2, Platform & Backup**, and **Section 3.3, Git core**, are written. Each part marked *Draft* waits for its owner; the editor merges the lane sections, writes the shared parts and renumbers.
 >
 > Lane sections written so far for the Software Design Report (#79):
 > - Pipelines (CI): Section 3.1 below, brought up to date on 11 Dec from git2-runner `docs/reports/software-design-ci.md` (git2-runner #63).
 > - Dash: `docs/reports/software-design-dash.md` (#85).
-> - Platform & Backup: git2-deploy #39, `docs/reports/software-design-platform.md`.
+> - Platform & Backup: Section 3.2 below, brought up to date on 12 Dec from git2-deploy `docs/reports/software-design-platform.md` (git2-deploy #39).
 > - Git core: Section 3.3 below, written on 11 Dec from git2-codeplane's ADRs and `main`.
 > - Admin & Identity: not linked yet.
 
@@ -73,11 +73,11 @@
 
 ### 2.2 Deployment view
 
-*Draft (Platform & Backup).* Compose and Helm, which ports are published, and where build hosts sit.
+*Draft (Platform & Backup).* Compose publishes only 443 and 80; Helm uses the gateway's LoadBalancer. The detail is in 3.2.2. Build hosts are the CI lane (3.1).
 
 ### 2.3 Events between services
 
-*Draft (editor).* Outboxes, `events.v1.EventSink`, relays, at-least-once delivery, and who subscribes to what. The CI lane's part is in 3.1.4 and 3.1.5; git-svc's outbox and relay are in 3.3.3 and 3.3.5.
+*Draft (editor).* Outboxes, `events.v1.EventSink`, relays, at-least-once delivery, and who subscribes to what. The CI lane's part is in 3.1.4 and 3.1.5; backup-svc's outbox is in 3.2.4; git-svc's outbox and relay are in 3.3.3 and 3.3.5.
 
 ### 2.4 Decisions that bind several lanes
 
@@ -476,7 +476,164 @@ Test cases are the CI lane's section of the Test Specification (git2-runner `doc
 
 ### 3.2 Platform & Backup
 
-*Draft (Ceyda Akın).* Gateway, Compose and Helm, git2ctl, backup-svc. Source: git2-deploy #39, `docs/reports/software-design-platform.md`.
+Owner: Ceyda Akın. The design **as built** in git2-deploy and in git2's `gateway/` on 12 Dec 2026. Helm (git2-deploy #44) and the bucket drivers with the nightly schedule (git2-deploy #46) are merged. backup-svc's process, its migration and `git2ctl restore` are still to build (WBS-12.3). ADR numbers are git2-deploy's (`docs/decisions/`).
+
+#### 3.2.1 Purpose and scope
+
+The lane owns how an instance is reached, installed, upgraded and brought back:
+
+- **the gateway**, the one public entry: TLS, routing, the sign-in check, Git over HTTPS;
+- **packaging**: one image per service, Compose for a single host, `git2ctl install` and `upgrade`, and the Helm chart;
+- **backup**: an encrypted snapshot of the whole instance. The writer and the checker are a library today; the service and the restore command come with WBS-12.3.
+
+Images and the reference instance are the Pipelines lane (3.1, FR-80 to FR-82). Console backup screens are the Admin lane.
+
+#### 3.2.2 Architecture
+
+```mermaid
+flowchart LR
+  user(["browser, git client"])
+  subgraph instance["git2 instance"]
+    gw["gateway<br/>:443 TLS, :80 redirect"]
+    core["git2 core"]
+    gitsvc["git-svc"]
+    backup["backup-svc"]
+    pg[("PostgreSQL")]
+    redis[("Redis<br/>no persistence")]
+    migrate["migrate<br/>one-shot"]
+  end
+  bucket[("bucket")]
+  op(["operator"]) -- "git2ctl" --> instance
+  user -- HTTPS --> gw
+  gw -- "/api, X-Real-IP" --> core
+  gw -- "Git, X-Git2-User-Id" --> gitsvc
+  gw -. "sign-in limits" .-> redis
+  migrate --> pg
+  core --> pg
+  gitsvc --> pg
+  backup -- "pg_dump" --> pg
+  backup -- "bundles" --> gitsvc
+  backup -- "snapshot" --> bucket
+```
+
+*Figure 3.2-1. The gateway is the only public entry. Arrows point from the caller.*
+
+- **The gateway is its own process and the only public port** (ADR 0004). It holds nothing durable: TLS, HSTS, the HTTP redirect, both web apps, and the sign-in check, which reuses auth-svc. It strips client `X-Git2-*`, `X-Real-IP` and `X-Forwarded-*` and sets its own (FR-99). An API call has a 30 s timeout; a push is streamed, and a silent stream is cut after 5 minutes.
+- **migrate applies git2's migrations and exits.** Services wait for it. Redis is not persisted and is not in a snapshot (NFR-21). Compose publishes only 443 and 80. Helm uses the gateway's LoadBalancer, a migrate Job and a NetworkPolicy, with one git-svc per volume (NFR-25). Containers are non-root, read-only, with no capabilities (NFR-35).
+
+| ADR | Decision |
+|---|---|
+| 0001 | Image recipes live in git2-deploy and build from the source repos |
+| 0002 | PostgreSQL 18, Redis without persistence, a one-shot migrate, hardened containers |
+| 0003 | backup-svc and `backup.v1` live in git2-deploy, one format for write and restore |
+| 0004 | The gateway is its own process and the only public port |
+| 0005 | ci-svc comes from git2-runner's image, pinned by commit |
+| 0006 | Gateway LoadBalancer with TLS, a migrate Job, an always-on NetworkPolicy |
+
+#### 3.2.3 Data design
+
+Users, repositories and pipelines belong to other lanes. This lane's own rows are the backup schedule and the snapshot runs.
+
+```mermaid
+erDiagram
+  backup_settings ||--o{ snapshots : "schedules"
+  snapshots ||--o{ outbox : "SnapshotFinished, SnapshotDeleted"
+  backup_settings {
+    int id PK "always 1"
+    text schedule "cron, UTC"
+    int retention_count "1..365"
+  }
+  snapshots {
+    uuid id PK
+    text state "PENDING, RUNNING, SUCCEEDED, FAILED"
+    text trigger "MANUAL, SCHEDULED"
+    uuid request_id UK
+    bigint size_bytes
+    text failure_reason "no secrets"
+  }
+  outbox {
+    uuid event_id PK
+    text type "backup.v1.*"
+    timestamptz delivered_at
+  }
+```
+
+*Figure 3.2-2. Schema `backup_svc`, designed from `backup.v1`. The migration is git2 #99 and lands with WBS-12.3.*
+
+- A partial unique index keeps at most one snapshot in `PENDING` or `RUNNING`. A second `CreateSnapshot` gets `ABORTED`.
+- The bucket, its credentials and the age recipient stay in `git2.yaml`, not in rows, so admin-api never sees them and the private key is never stored (NFR-05).
+
+Format version 1 (`docs/api/snapshot-format.md` in git2-deploy):
+
+```
+backups/<UTC time>_<snapshot-id>/
+  snapshot.tar.zst.age    dump, one bundle per repository, git2.yaml, secrets, manifest.json last
+  snapshot.json           archive size and sha256, no secrets
+backups/latest            the newest succeeded snapshot, written last
+```
+
+`snapshot.json` and `latest` follow the upload, so a half-written snapshot is never restored. Redis and `ci/artifacts/` bytes are left out; the artifact rows are in the dump. The dump is one repeatable-read transaction and runs before the bundles (FR-71). A repository created in between has no row, and the sweeper removes it. LFS objects (FR-70) wait on the Git lane (3.3).
+
+#### 3.2.4 Interface design
+
+| Interface | Who | Notes |
+|---|---|---|
+| Public HTTPS | gateway | `/api/*`, `/<owner>/<repo>.git/*`, `/admin/*`, both web apps. Contract v0.1 |
+| Trusted headers | gateway | `X-Real-IP`, `X-Request-Id`, `X-Git2-User-Id`, set only here (FR-99) |
+| `backup.v1.BackupService` | backup-svc, called by admin-api | `CreateSnapshot` (idempotent by `request_id`), `GetSnapshot`, `ListSnapshots`, `DeleteSnapshot`, `Get/UpdateBackupSettings` |
+| `backup.v1` events | backup-svc outbox, to admin-api's audit log | `SnapshotFinished`, `SnapshotDeleted`, `BackupSettingsChanged`, at least once |
+| Snapshot format v1 | the writer; `git2ctl restore` reads it | No RPC. A restore works with no instance running |
+| `git2ctl` | operators | `install` and `upgrade` are built; `restore` comes with WBS-12.3 |
+
+Git over HTTPS is HTTP Basic (password or personal access token). The gateway answers `401` for a bad, expired, revoked or tampered token, before git2 core (FR-03); `404`, never `403`, for a hidden repository; `429` with `Retry-After` after 30 Git failures per IP or 100 per username in 10 minutes; and `503`, never `401`, on a database, Redis or upstream fault (NFR-22). A Redis fault still checks the token's signature and expiry. backup-svc does not authorize: admin-api does. API rate limits (FR-05, WBS-1.4) are not built.
+
+#### 3.2.5 Dynamic behaviour
+
+On a push the checks in 3.2.4 run first. The pack is then streamed to git-svc with `X-Git2-User-Id`; the password is not forwarded.
+
+`git2ctl install` checks Docker, Compose, leftovers, the TLS files, free ports and an `https://` URL before it writes anything. Plain HTTP is only for loopback (NFR-04). It writes `git2.yaml` and `.env` at mode 0600 and waits for `/readyz`. `upgrade` migrates first. Migrations are additive, so the old release still runs on the new schema (FR-77, FR-78).
+
+```mermaid
+sequenceDiagram
+  participant S as backup-svc
+  participant PG as PostgreSQL
+  participant G as git-svc
+  participant B as bucket
+  participant C as git2ctl restore
+  S->>PG: PENDING, then RUNNING
+  S->>PG: pg_dump, one repeatable-read transaction
+  S->>G: one bundle per repository
+  S->>B: archive, then snapshot.json, then latest
+  S->>PG: SUCCEEDED, SnapshotFinished
+  Note over C,B: later, on a new server
+  C->>B: latest, then snapshot.json
+  C->>C: sha256, decrypt, check the manifest
+  C->>C: only then restore the database, repositories, config and secrets
+```
+
+*Figure 3.2-3. A snapshot, and a restore onto a new server (FR-71, FR-76, NFR-23). The restore command is WBS-12.3.*
+
+A run is `PENDING`, then `RUNNING`, then `SUCCEEDED` or `FAILED`, with a reason that holds no secrets. `git2ctl restore` checks the archive sha256 before it decrypts, then every manifest entry, and only then writes. A wrong key or a damaged file stops with nothing written (FR-76). Retention keeps 1 to 365 succeeded snapshots and deletes old ones only after the next one reaches `SUCCEEDED` (FR-100).
+
+#### 3.2.6 Traceability and what is left
+
+| Requirement | Design | Section |
+|---|---|---|
+| FR-02, NFR-04, NFR-35 | One public port, TLS, hardened containers | 3.2.2 |
+| FR-03, FR-99 | Token or PAT; trusted headers set only here | 3.2.4 |
+| FR-70, FR-71, NFR-05 | age archive, dump then bundles, key off the bucket | 3.2.3 |
+| FR-72, FR-73, FR-100, NFR-26 | S3 or disk, nightly schedule, retention after success | 3.2.3, 3.2.5 |
+| FR-74 | Snapshot row: state, size, failure reason. The Console is Admin | 3.2.3 |
+| FR-75, FR-76, NFR-23 | Restore checks checksums, then writes. The command is WBS-12.3 | 3.2.5 |
+| FR-77, FR-78, FR-79, NFR-25 | `git2ctl install` and `upgrade`; Compose and Helm | 3.2.2, 3.2.5 |
+| NFR-21, NFR-22 | Redis is not durable; a fault is 503, never 401 | 3.2.2, 3.2.4 |
+
+**Still to build:**
+
+- API rate limits and cached reads (FR-05, WBS-1.4, git2-deploy #32). Git sign-in limits are already in the gateway.
+- backup-svc as a process, the `backup_svc` migration (git2 #99) and `git2ctl restore` (FR-75, WBS-12.3, M4 on 18 Dec). The snapshot library, the bucket drivers and the nightly schedule are built.
+- The install and administration guide (WBS-16.1).
+- A restore does not yet check who wrote a snapshot. Behind an Ingress, the gateway still has to read `X-Forwarded-For` only from trusted proxies.
 
 ### 3.3 Git core: git-svc and the git2 CLI
 
@@ -664,13 +821,13 @@ sequenceDiagram
 - 4.1 Security: authentication at the gateway and the APIs, trust between services.
 - 4.2 Error rules (NFR-22).
 - 4.3 Observability (NFR-32).
-- 4.4 Backup and restore (NFR-23).
+- 4.4 Backup and restore (NFR-23). The lane's design is in 3.2.
 
 ---
 
 ## 5. Requirements traceability
 
-*Draft (editor).* One table across lanes, from each FR and NFR to its design section. The CI lane's rows are in 3.1.8.
+*Draft (editor).* One table across lanes, from each FR and NFR to its design section. The CI lane's rows are in 3.1.8, the Platform lane's in 3.2.6, and the Git lane's in 3.3.6.
 
 ---
 
@@ -680,3 +837,4 @@ sequenceDiagram
 |---|---|---|---|
 | 0.1 | 11 Dec 2026 | Osman Yahya Akıncı | Skeleton of the document; Section 3.1, Pipelines (CI) |
 | 0.2 | 11 Dec 2026 | Abdullah Akcan | Section 3.3, Git core |
+| 0.3 | 12 Dec 2026 | Ceyda Akın | Section 3.2, Platform & Backup |
