@@ -21,6 +21,11 @@ type Deps struct {
 	Users UserStore
 	// Setup backs /api/setup. When nil, those routes are not mounted.
 	Setup SetupStore
+	// Registration mounts POST /api/auth/register, self-registration, which
+	// is for development only (FR-20): releases have no unauthenticated
+	// account creation, and the route is not there (404). cmd/git2 sets it
+	// outside prod. Off by default, so a forgotten setting never opens it.
+	Registration bool
 	// Providers and OIDC back OIDC sign-in; without both, the provider
 	// list is empty and sign-in through a provider answers 404.
 	Providers OIDCSignInStore
@@ -58,8 +63,9 @@ func NewHandler(deps Deps) (*Handler, error) {
 	return &Handler{deps: deps, dummyHash: dummy}, nil
 }
 
-// Register creates an active account. There is no email verification yet:
-// git2 is self-hosted and the admin plane will own who may sign up.
+// Register creates an active account, for development only: it is mounted
+// only with Deps.Registration (FR-20). In releases accounts come from admins,
+// the setup wizard, OIDC and LDAP. There is no email verification.
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	var req RegisterRequest
 	if err := httpx.DecodeJSON(w, r, &req); err != nil {

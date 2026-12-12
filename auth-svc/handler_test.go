@@ -247,8 +247,10 @@ func newHarnessWith(t *testing.T, edit func(*Deps, *memStore)) *harness {
 	deps := Deps{
 		Users: store,
 		Setup: store,
-		JWT:   jwtMgr,
-		Redis: rdb,
+		// The tests make accounts with /register, as development does.
+		Registration: true,
+		JWT:          jwtMgr,
+		Redis:        rdb,
 	}
 	if edit != nil {
 		edit(&deps, store)

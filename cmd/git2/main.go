@@ -112,17 +112,23 @@ func run(ctx context.Context, cfg *config.Config) error {
 		slog.Info("LDAP sign-in is off: set GIT2_SECRET_KEY to turn it on")
 	}
 	jwtMgr := authjwt.NewManager(cfg.JWTSecret, cfg.AccessTokenExpiry, cfg.RefreshTokenExpiry)
+	// Self-registration is for development only (FR-20).
+	registration := cfg.Environment != "prod"
+	if registration {
+		slog.Info("self-registration is on (POST /api/auth/register) because ENVIRONMENT is not prod; releases have none")
+	}
 	auth, err := authsvc.NewHandler(authsvc.Deps{
-		Users:     store,
-		Setup:     store,
-		Providers: store,
-		OIDC:      oidcSettings,
-		PATs:      store,
-		SSHKeys:   store,
-		LDAPStore: store,
-		LDAP:      ldapDir,
-		JWT:       jwtMgr,
-		Redis:     rdb,
+		Users:        store,
+		Setup:        store,
+		Registration: registration,
+		Providers:    store,
+		OIDC:         oidcSettings,
+		PATs:         store,
+		SSHKeys:      store,
+		LDAPStore:    store,
+		LDAP:         ldapDir,
+		JWT:          jwtMgr,
+		Redis:        rdb,
 	})
 	if err != nil {
 		return err

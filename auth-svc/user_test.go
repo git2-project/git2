@@ -44,3 +44,21 @@ func TestRegisterRefusesReservedNames(t *testing.T) {
 		}
 	}
 }
+
+// FR-20: no unauthenticated account creation in releases. Without
+// Deps.Registration (cmd/git2 sets it outside prod only), the route is not
+// there.
+func TestRegisterIsDevelopmentOnly(t *testing.T) {
+	h := newHarnessWith(t, func(d *Deps, _ *memStore) { d.Registration = false })
+	rec := h.do(http.MethodPost, "/api/auth/register", "", RegisterRequest{Email: "bob@example.com", Username: "bob", Password: "s3cret-pass"})
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("register without Registration: %d, want 404", rec.Code)
+	}
+	if len(h.store.users) != 0 {
+		t.Fatal("an account was created")
+	}
+	// Sign-in and the rest are not affected.
+	if rec := h.do(http.MethodPost, "/api/auth/login", "", LoginRequest{Email: "bob@example.com", Password: "s3cret-pass"}); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("login: %d, want 401", rec.Code)
+	}
+}

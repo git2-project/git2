@@ -56,7 +56,7 @@ A fresh install has no admin, and "the first account to register becomes admin" 
 2. `GET /api/setup/status` tells the console whether setup is still needed.
 3. `POST /api/setup/admin` with the token creates the first `admin` and burns the token, in one transaction that locks the token row, so two requests with the right token cannot both win. A wrong token answers 403, not 401. The W6 setup wizard (WBS-11.1) is a UI over these two endpoints.
 
-Self-registration (`POST /api/auth/register`) is **off by default** after setup. An admin creates accounts, or turns sign-up on in the instance settings (WBS-11.1). Until those settings exist, sign-up stays open in dev.
+There is **no self-registration** in releases (FR-20): accounts come from admins, the setup wizard, OIDC and LDAP. `POST /api/auth/register` exists for development only: git2 mounts it only when `ENVIRONMENT` is not `prod`, and a release answers 404. There is no sign-up switch in the instance settings.
 
 ## What changes in auth-svc
 
