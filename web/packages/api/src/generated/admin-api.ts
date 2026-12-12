@@ -325,6 +325,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/audit-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The audit log of admin actions, newest first
+         * @description Every admin action, recorded after it happened (FR-68,
+         *     docs/design/audit-log-v0.md): who, what, on which object, when, and
+         *     what changed. Never a secret. A refused request, or one that changed
+         *     nothing, is not an action. The log is append-only: there is no
+         *     update or delete route, and the database refuses both.
+         */
+        get: operations["listAuditLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -567,6 +591,50 @@ export interface components {
             team_id: string;
             /** @default member */
             role: components["schemas"]["TeamRole"];
+        };
+        AuditEntry: {
+            /** @description Opaque; increases with time. */
+            id: string;
+            /** Format: date-time */
+            at: string;
+            /**
+             * Format: uuid
+             * @description Null only for an action without a signed-in actor.
+             */
+            actor_id: string | null;
+            /** @description As it was at that moment. */
+            actor_username: string;
+            /**
+             * @example user.disable
+             * @example team.member_put
+             * @example oidc_provider.update
+             * @example setup.first_admin
+             */
+            action: string;
+            /**
+             * @example user
+             * @example team
+             * @example oidc_provider
+             */
+            object_type: string;
+            object_id: string;
+            /** @description A username, a team name, a provider slug: readable without a lookup. */
+            object_name: string;
+            /**
+             * @description What changed, never a secret. A changed field is
+             *     `{"from": …, "to": …}`; a new client secret is `"changed"`.
+             */
+            details: {
+                [key: string]: unknown;
+            };
+            /** @description The same id as in the server log. */
+            request_id: string;
+            client_ip: string;
+        };
+        AuditPage: {
+            entries: components["schemas"]["AuditEntry"][];
+            /** @description Absent on the last page. */
+            next_page_token?: string;
         };
     };
     responses: {
@@ -1355,6 +1423,43 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listAuditLog: {
+        parameters: {
+            query?: {
+                /** @description The actor's username. */
+                actor?: string;
+                /** @description An action such as `user.disable`, or a prefix ending in a dot, such as `user.` for every user action. */
+                action?: string;
+                object_type?: string;
+                object_id?: string;
+                /** @description Only entries at or after this time. */
+                from?: string;
+                /** @description Only entries before this time. */
+                to?: string;
+                page_size?: number;
+                /** @description The `next_page_token` of the previous page. */
+                page_token?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             503: components["responses"]["Unavailable"];
         };
     };

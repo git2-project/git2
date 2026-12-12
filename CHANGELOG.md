@@ -7,6 +7,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 ## [Unreleased]
 
 ### Added
+- auth-svc, admin-api: audit log (WBS-11.2, FR-68): every admin action is recorded after it happens (actor, action, object, what changed, request id, client IP; never a secret), and `GET /api/admin/audit-log` searches it by actor, action or action prefix, object and time, newest first. The log is append-only: no update or delete route, and the table refuses `UPDATE`, `DELETE` and `TRUNCATE`. Recorded: the first admin's setup, users, teams and members (a member PUT with the same role is not a change), OIDC providers, LDAP settings and group mappings. A write that fails is logged in full instead. Design: `docs/design/audit-log-v0.md`
 - dev: `helpers/dev/ldap/seed.ldif` and its README, an OpenLDAP seed (people, groups, the service account) for trying LDAP sign-in and for an end-to-end test; `auth-svc/ldap_seed_test.go` keeps it in step with the code
 - docs: the Dash lane's section of the Software Design Report (WBS-18.6) in `docs/reports/software-design-dash.md`: components and why dash-api decides repository access, the `dash_api` schema with merge requests, the REST groups and the gRPC calls behind them, a repository request, merging a merge request and following a live log, failures and quality attributes
 - web: Admin users screens (WBS-3.1): a section menu, the user list (search by username or email, role and status filters, paging), a new-user form, and a user page to change email and role, see teams, and disable or enable the account with a confirmation. Accounts without the admin role see an explanation instead of the pages
@@ -114,3 +115,4 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - `009_auth_personal_access_tokens.sql`: `auth_svc.personal_access_tokens` (SHA-256 of each token, scopes, expiry, last use)
 - `010_auth_ssh_keys.sql`: `auth_svc.ssh_keys` (public key, type, fingerprint unique across the instance)
 - `011_auth_ldap.sql`: `auth_svc.ldap_settings` (one row; bind password sealed with `GIT2_SECRET_KEY`), `auth_svc.ldap_identities` (entry id → user), `auth_svc.ldap_group_mappings` (group DN → team and role), and `team_members.from_ldap`
+- `015_auth_audit_log.sql`: `auth_svc.audit_log`, append-only (a trigger refuses `UPDATE`, `DELETE` and `TRUNCATE`), with indexes for searches by time, actor and action

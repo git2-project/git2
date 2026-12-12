@@ -115,6 +115,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 	auth, err := authsvc.NewHandler(authsvc.Deps{
 		Users:     store,
 		Setup:     store,
+		Audit:     store,
 		Providers: store,
 		OIDC:      oidcSettings,
 		PATs:      store,
@@ -128,7 +129,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 		return err
 	}
 	admin := adminapi.NewHandler(adminapi.Deps{
-		Users: store, Teams: store, OIDCProviders: store, OIDC: oidcSettings,
+		Users: store, Teams: store, OIDCProviders: store, OIDC: oidcSettings, Audit: store,
 		LDAPStore: store, LDAP: ldapDir,
 		JWT: jwtMgr, Redis: rdb,
 	})

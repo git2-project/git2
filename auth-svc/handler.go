@@ -21,6 +21,9 @@ type Deps struct {
 	Users UserStore
 	// Setup backs /api/setup. When nil, those routes are not mounted.
 	Setup SetupStore
+	// Audit records the first admin's creation (docs/design/audit-log-v0.md).
+	// Nil records nothing, which only tests rely on.
+	Audit AuditStore
 	// Providers and OIDC back OIDC sign-in; without both, the provider
 	// list is empty and sign-in through a provider answers 404.
 	Providers OIDCSignInStore

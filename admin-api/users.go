@@ -172,6 +172,10 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusServiceUnavailable, "could not create user, try again")
 		return
 	}
+	h.audit(r, authsvc.AuditEntry{
+		Action: "user.create", ObjectType: "user", ObjectID: created.ID.String(), ObjectName: created.Username,
+		Details: map[string]any{"email": created.Email, "role": created.Role},
+	})
 	httpx.JSON(w, http.StatusCreated, toAdminUser(created))
 }
 
@@ -241,10 +245,26 @@ func (h *Handler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// What the user was, for the audit log's "from". A miss here is not an
+	// error: the update below answers 404 or 503 itself.
+	before, _ := h.deps.Users.FindByID(r.Context(), id)
+
 	if upd.Email != nil || upd.Role != nil {
-		_, err := h.deps.Users.UpdateUser(r.Context(), id, upd)
+		after, err := h.deps.Users.UpdateUser(r.Context(), id, upd)
 		if !h.storeOK(w, err, "update user") {
 			return
+		}
+		changes := map[string]any{}
+		if upd.Email != nil && before.Email != after.Email {
+			changes["email"] = fromTo(before.Email, after.Email)
+		}
+		if upd.Role != nil && before.Role != after.Role {
+			changes["role"] = fromTo(before.Role, after.Role)
+		}
+		if len(changes) > 0 {
+			h.audit(r, authsvc.AuditEntry{
+				Action: "user.update", ObjectType: "user", ObjectID: id.String(), ObjectName: after.Username, Details: changes,
+			})
 		}
 	}
 
@@ -259,11 +279,32 @@ func (h *Handler) UpdateUser(w http.ResponseWriter, r *http.Request) {
 			// The account is off in the database; only ending the sessions
 			// in Redis failed. Repeating the request finishes it.
 			slog.Error("admin: disable user", "err", err)
+			h.audit(r, authsvc.AuditEntry{
+				Action: "user.disable", ObjectType: "user", ObjectID: id.String(), ObjectName: before.Username,
+				Details: map[string]any{"sessions_ended": false},
+			})
 			httpx.Error(w, http.StatusServiceUnavailable, "user disabled, but their sessions could not be ended; try again")
 			return
 		}
 		if !h.storeOK(w, err, "enable or disable user") {
 			return
+		}
+		// Only a change is an action: enabling an active account does
+		// nothing.
+		switch {
+		case before.ID == uuid.Nil || before.IsActive != *req.IsActive:
+			action := "user.enable"
+			if !*req.IsActive {
+				action = "user.disable"
+			}
+			h.audit(r, authsvc.AuditEntry{Action: action, ObjectType: "user", ObjectID: id.String(), ObjectName: before.Username})
+		case !*req.IsActive && h.disableUnfinished(r, id):
+			// The retry an earlier partial disable asked for: its sessions
+			// are ended now, and the log says so (#100 review).
+			h.audit(r, authsvc.AuditEntry{
+				Action: "user.disable", ObjectType: "user", ObjectID: id.String(), ObjectName: before.Username,
+				Details: map[string]any{"sessions_ended": true},
+			})
 		}
 	}
 
@@ -305,4 +346,21 @@ func (h *Handler) findUser(w http.ResponseWriter, r *http.Request, id uuid.UUID)
 		return authsvc.User{}, false
 	}
 	return u, true
+}
+
+// disableUnfinished reports whether the user's last disable entry says its
+// sessions were not ended yet. A fault reads as no: the entry is only lost
+// for a retry, never made up.
+func (h *Handler) disableUnfinished(r *http.Request, id uuid.UUID) bool {
+	if h.deps.Audit == nil {
+		return false
+	}
+	last, err := h.deps.Audit.ListAudit(r.Context(), authsvc.AuditQuery{
+		Action: "user.disable", ObjectType: "user", ObjectID: id.String(), Limit: 1,
+	})
+	if err != nil {
+		slog.Warn("admin: read the last disable entry", "err", err)
+		return false
+	}
+	return len(last) == 1 && last[0].Details["sessions_ended"] == false
 }

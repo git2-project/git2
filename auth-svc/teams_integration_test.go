@@ -126,16 +126,17 @@ func TestPostgresTeamMembers(t *testing.T) {
 		users[n] = u
 	}
 
-	m, added, err := store.PutTeamMember(ctx, team.ID, users["ada"].ID, RoleMember)
-	if err != nil || !added || m.Username != p+"ada" || m.Role != RoleMember || m.AddedAt.IsZero() {
-		t.Fatalf("add = %+v, added %v, %v", m, added, err)
+	m, res, err := store.PutTeamMember(ctx, team.ID, users["ada"].ID, RoleMember)
+	if err != nil || !res.Added || res.PrevRole != "" || m.Username != p+"ada" || m.Role != RoleMember || m.AddedAt.IsZero() {
+		t.Fatalf("add = %+v, %+v, %v", m, res, err)
 	}
-	if _, added, err := store.PutTeamMember(ctx, team.ID, users["ada"].ID, RoleMember); err != nil || added {
-		t.Errorf("same again: added %v, %v; want not added", added, err)
+	// The same role again changes nothing: the audit log records nothing.
+	if _, res, err := store.PutTeamMember(ctx, team.ID, users["ada"].ID, RoleMember); err != nil || res.Added || res.PrevRole != RoleMember || res.Changed(RoleMember) {
+		t.Errorf("same again: %+v, %v; want no change", res, err)
 	}
-	m2, added, err := store.PutTeamMember(ctx, team.ID, users["ada"].ID, RoleMaintainer)
-	if err != nil || added || m2.Role != RoleMaintainer || !m2.AddedAt.Equal(m.AddedAt) {
-		t.Errorf("role change = %+v, added %v, %v; want maintainer, same added_at", m2, added, err)
+	m2, res, err := store.PutTeamMember(ctx, team.ID, users["ada"].ID, RoleMaintainer)
+	if err != nil || res.Added || res.PrevRole != RoleMember || !res.Changed(RoleMaintainer) || m2.Role != RoleMaintainer || !m2.AddedAt.Equal(m.AddedAt) {
+		t.Errorf("role change = %+v, %+v, %v; want maintainer from member, same added_at", m2, res, err)
 	}
 	for _, n := range []string{"grace", "bob"} {
 		if _, _, err := store.PutTeamMember(ctx, team.ID, users[n].ID, RoleMember); err != nil {

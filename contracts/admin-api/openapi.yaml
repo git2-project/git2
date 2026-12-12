@@ -29,6 +29,7 @@ tags:
   - name: teams
   - name: oidc
   - name: ldap
+  - name: audit
 
 paths:
   /admin/roles:
@@ -595,6 +596,56 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /admin/audit-log:
+    get:
+      tags: [audit]
+      operationId: listAuditLog
+      summary: The audit log of admin actions, newest first
+      description: |
+        Every admin action, recorded after it happened (FR-68,
+        docs/design/audit-log-v0.md): who, what, on which object, when, and
+        what changed. Never a secret. A refused request, or one that changed
+        nothing, is not an action. The log is append-only: there is no
+        update or delete route, and the database refuses both.
+      parameters:
+        - name: actor
+          in: query
+          description: The actor's username.
+          schema: { type: string, maxLength: 39 }
+        - name: action
+          in: query
+          description: An action such as `user.disable`, or a prefix ending in a dot, such as `user.` for every user action.
+          schema: { type: string, maxLength: 100, pattern: '^[a-z][a-z_]*(\.[a-z][a-z_]*)*\.?$' }
+        - name: object_type
+          in: query
+          schema: { type: string, examples: [user, team, oidc_provider] }
+        - name: object_id
+          in: query
+          schema: { type: string }
+        - name: from
+          in: query
+          description: Only entries at or after this time.
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          description: Only entries before this time.
+          schema: { type: string, format: date-time }
+        - name: page_size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: page_token
+          in: query
+          description: The `next_page_token` of the previous page.
+          schema: { type: string }
+      responses:
+        '200':
+          description: One page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
 components:
@@ -995,3 +1046,40 @@ components:
         role:
           allOf: [{ $ref: '#/components/schemas/TeamRole' }]
           default: member
+    AuditEntry:
+      type: object
+      required: [id, at, actor_id, actor_username, action, object_type, object_id, object_name, details, request_id, client_ip]
+      properties:
+        id: { type: string, description: 'Opaque; increases with time.' }
+        at: { type: string, format: date-time }
+        actor_id:
+          type: [string, 'null']
+          format: uuid
+          description: Null only for an action without a signed-in actor.
+        actor_username: { type: string, description: 'As it was at that moment.' }
+        action:
+          type: string
+          pattern: '^[a-z][a-z_]*(\.[a-z][a-z_]*)+$'
+          examples: [user.disable, team.member_put, oidc_provider.update, setup.first_admin]
+        object_type: { type: string, examples: [user, team, oidc_provider] }
+        object_id: { type: string }
+        object_name: { type: string, description: 'A username, a team name, a provider slug: readable without a lookup.' }
+        details:
+          type: object
+          additionalProperties: true
+          description: |
+            What changed, never a secret. A changed field is
+            `{"from": …, "to": …}`; a new client secret is `"changed"`.
+        request_id: { type: string, description: 'The same id as in the server log.' }
+        client_ip: { type: string }
+
+    AuditPage:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          items: { $ref: '#/components/schemas/AuditEntry' }
+        next_page_token:
+          type: string
+          description: Absent on the last page.

@@ -115,6 +115,10 @@ func (h *Handler) CreateOIDCProvider(w http.ResponseWriter, r *http.Request) {
 	if !providerStoreOK(w, err, "create oidc provider") {
 		return
 	}
+	h.audit(r, authsvc.AuditEntry{
+		Action: "oidc_provider.create", ObjectType: "oidc_provider", ObjectID: p.ID.String(), ObjectName: p.Slug,
+		Details: map[string]any{"issuer": p.Issuer, "client_id": p.ClientID, "enabled": p.Enabled},
+	})
 	httpx.JSON(w, http.StatusCreated, h.toOIDCProvider(p))
 }
 
@@ -148,7 +152,8 @@ func (h *Handler) UpdateOIDCProvider(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if _, err := h.deps.OIDCProviders.FindOIDCProvider(r.Context(), id); !providerStoreOK(w, err, "find oidc provider") {
+	before, err := h.deps.OIDCProviders.FindOIDCProvider(r.Context(), id)
+	if !providerStoreOK(w, err, "find oidc provider") {
 		return
 	}
 
@@ -174,6 +179,25 @@ func (h *Handler) UpdateOIDCProvider(w http.ResponseWriter, r *http.Request) {
 	if !providerStoreOK(w, err, "update oidc provider") {
 		return
 	}
+	changes := map[string]any{}
+	if before.DisplayName != p.DisplayName {
+		changes["display_name"] = fromTo(before.DisplayName, p.DisplayName)
+	}
+	if before.Issuer != p.Issuer {
+		changes["issuer"] = fromTo(before.Issuer, p.Issuer)
+	}
+	if before.ClientID != p.ClientID {
+		changes["client_id"] = fromTo(before.ClientID, p.ClientID)
+	}
+	if before.Enabled != p.Enabled {
+		changes["enabled"] = fromTo(before.Enabled, p.Enabled)
+	}
+	if req.ClientSecret != nil {
+		changes["client_secret"] = "changed" // never the value
+	}
+	if len(changes) > 0 {
+		h.audit(r, authsvc.AuditEntry{Action: "oidc_provider.update", ObjectType: "oidc_provider", ObjectID: id.String(), ObjectName: p.Slug, Details: changes})
+	}
 	httpx.JSON(w, http.StatusOK, h.toOIDCProvider(p))
 }
 
@@ -182,9 +206,14 @@ func (h *Handler) DeleteOIDCProvider(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	before, _ := h.deps.OIDCProviders.FindOIDCProvider(r.Context(), id)
 	if !providerStoreOK(w, h.deps.OIDCProviders.DeleteOIDCProvider(r.Context(), id), "delete oidc provider") {
 		return
 	}
+	h.audit(r, authsvc.AuditEntry{
+		Action: "oidc_provider.delete", ObjectType: "oidc_provider", ObjectID: id.String(), ObjectName: before.Slug,
+		Details: map[string]any{"issuer": before.Issuer},
+	})
 	w.WriteHeader(http.StatusNoContent)
 }
 

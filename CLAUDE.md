@@ -16,6 +16,7 @@ Read `README.md` (layout, commands, auth API) and `docs/Charter.md` (scope, owne
 - A database or Redis fault answers 5xx, never 401: clients drop their tokens on a 401.
 - Secrets kept in the database (OIDC client secrets) are sealed with `internal/secretbox` (key: `GIT2_SECRET_KEY`, never in the database), with the row id as context. They are write-only in every API.
 - admin-api (`admin-api/`, package `adminapi`) manages accounts through auth-svc's exported functions and store methods (`auth-svc/directory.go`, `auth-svc/teams.go`, `DisableUser`, `EnableUser`), never with SQL against `auth_svc`.
+- Every admin-api write records an audit entry with `h.audit(r, authsvc.AuditEntry{...})` after it succeeds and only when something changed (`docs/design/audit-log-v0.md`). Details never hold a secret (a new secret is `"changed"`). `auth_svc.audit_log` is append-only: nothing updates or deletes its rows.
 - Other services protect routes with `authsvc.RequireAuth(jwt, redis)` and read the caller with `authsvc.UserID(ctx)`. Admin routes add `authsvc.RequirePermission(users, authsvc.PermAdminRead)` (reads) or `authsvc.RequirePermission(users, authsvc.PermAdminWrite)` (writes) after it; what a role may do lives only in `auth-svc/roles.go`.
 - Every PR adds its lines to `CHANGELOG.md` under `## [Unreleased]` (Keep a Changelog groups, plus `Database` for each new migration file).
 - Tests: Redis-dependent code is tested against miniredis; Postgres code has `*_integration_test.go` files that skip unless `TEST_POSTGRES_DSN` is set.

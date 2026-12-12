@@ -181,15 +181,50 @@ func (h *Handler) PutLDAPSettings(w http.ResponseWriter, r *http.Request) {
 	if !ldapStoreOK(w, err, "put ldap settings") {
 		return
 	}
+	h.auditLDAPSettings(r, configured, stored, s, req.BindPassword != nil)
 	httpx.JSON(w, http.StatusOK, toLDAPSettings(s))
+}
+
+// auditLDAPSettings records a save that changed something: every field that
+// differs as {from, to}, and the bind password only as "changed".
+func (h *Handler) auditLDAPSettings(r *http.Request, configured bool, before, after authsvc.LDAPSettings, newPassword bool) {
+	changes := map[string]any{}
+	for name, pair := range map[string][2]any{
+		"url": {before.URL, after.URL}, "start_tls": {before.StartTLS, after.StartTLS}, "bind_dn": {before.BindDN, after.BindDN},
+		"user_base_dn": {before.UserBaseDN, after.UserBaseDN}, "user_filter": {before.UserFilter, after.UserFilter},
+		"username_attribute": {before.UsernameAttribute, after.UsernameAttribute},
+		"email_attribute":    {before.EmailAttribute, after.EmailAttribute}, "id_attribute": {before.IDAttribute, after.IDAttribute},
+		"group_base_dn": {before.GroupBaseDN, after.GroupBaseDN}, "group_filter": {before.GroupFilter, after.GroupFilter},
+		"group_member_attribute": {before.GroupMemberAttribute, after.GroupMemberAttribute},
+		"enabled":                {before.Enabled, after.Enabled},
+	} {
+		if !configured {
+			changes[name] = pair[1]
+		} else if pair[0] != pair[1] {
+			changes[name] = fromTo(pair[0], pair[1])
+		}
+	}
+	if newPassword {
+		changes["bind_password"] = "changed" // never the value
+	}
+	if configured && len(changes) == 0 {
+		return
+	}
+	action := "ldap.settings_update"
+	if !configured {
+		action = "ldap.settings_create"
+	}
+	h.audit(r, authsvc.AuditEntry{Action: action, ObjectType: "ldap_settings", ObjectID: "ldap", ObjectName: after.URL, Details: changes})
 }
 
 // DeleteLDAPSettings turns LDAP sign-in off and forgets which account
 // belongs to which entry. The accounts and the group mappings stay.
 func (h *Handler) DeleteLDAPSettings(w http.ResponseWriter, r *http.Request) {
+	before, _ := h.deps.LDAPStore.GetLDAPSettings(r.Context())
 	if !ldapStoreOK(w, h.deps.LDAPStore.DeleteLDAPSettings(r.Context()), "delete ldap settings") {
 		return
 	}
+	h.audit(r, authsvc.AuditEntry{Action: "ldap.settings_delete", ObjectType: "ldap_settings", ObjectID: "ldap", ObjectName: before.URL})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -228,6 +263,10 @@ func (h *Handler) CreateLDAPGroupMapping(w http.ResponseWriter, r *http.Request)
 	if !ldapStoreOK(w, err, "create ldap group mapping") {
 		return
 	}
+	h.audit(r, authsvc.AuditEntry{
+		Action: "ldap.mapping_create", ObjectType: "ldap_mapping", ObjectID: m.ID.String(), ObjectName: m.GroupDN,
+		Details: map[string]any{"group_dn": m.GroupDN, "team_id": m.TeamID.String(), "team": m.TeamName, "role": m.Role},
+	})
 	httpx.JSON(w, http.StatusCreated, toLDAPGroupMapping(m))
 }
 
@@ -236,9 +275,22 @@ func (h *Handler) DeleteLDAPGroupMapping(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+	// The mapping as it was, for the audit entry; there are few of them.
+	var before authsvc.LDAPGroupMapping
+	if ms, err := h.deps.LDAPStore.ListLDAPGroupMappings(r.Context()); err == nil {
+		for _, m := range ms {
+			if m.ID == id {
+				before = m
+			}
+		}
+	}
 	if !ldapStoreOK(w, h.deps.LDAPStore.DeleteLDAPGroupMapping(r.Context(), id), "delete ldap group mapping") {
 		return
 	}
+	h.audit(r, authsvc.AuditEntry{
+		Action: "ldap.mapping_delete", ObjectType: "ldap_mapping", ObjectID: id.String(), ObjectName: before.GroupDN,
+		Details: map[string]any{"team": before.TeamName, "role": before.Role},
+	})
 	w.WriteHeader(http.StatusNoContent)
 }
 

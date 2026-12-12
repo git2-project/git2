@@ -23,6 +23,9 @@ type Deps struct {
 	// OIDC holds GIT2_SECRET_KEY and GIT2_EXTERNAL_URL; providers cannot be
 	// saved without them.
 	OIDC authsvc.OIDCSettings
+	// Audit records every admin action and serves GET /admin/audit-log
+	// (FR-68, docs/design/audit-log-v0.md).
+	Audit authsvc.AuditStore
 	// LDAPStore and LDAP back /admin/ldap; when LDAPStore is nil those
 	// routes are not mounted. Settings cannot be saved without LDAP.Box.
 	LDAPStore LDAPStore
@@ -75,6 +78,9 @@ func (h *Handler) Mount(r chi.Router) {
 			r.With(write).Post("/ldap/group-mappings", h.CreateLDAPGroupMapping)
 			r.With(write).Delete("/ldap/group-mappings/{mapping_id}", h.DeleteLDAPGroupMapping)
 		}
+
+		// Read only: the log has no update or delete (FR-68).
+		r.With(read).Get("/audit-log", h.ListAuditLog)
 	})
 }
 

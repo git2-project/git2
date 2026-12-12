@@ -192,5 +192,11 @@ func (h *Handler) SetupAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("first admin created; setup token burned", "user_id", created.ID, "username", created.Username)
+	// The first admin action: made by the new admin, with the setup token.
+	Audit(r, h.deps.Audit, AuditEntry{
+		ActorID: created.ID, ActorUsername: created.Username,
+		Action: "setup.first_admin", ObjectType: "user", ObjectID: created.ID.String(), ObjectName: created.Username,
+		Details: map[string]any{"email": created.Email},
+	})
 	httpx.JSON(w, http.StatusCreated, toUserResponse(created))
 }

@@ -196,8 +196,9 @@ func TestPostgresLDAP(t *testing.T) {
 		t.Fatalf("leads after joining again: %s, want maintainer", r)
 	}
 	// An admin changes the devs membership: it is the admin's from now on.
-	if _, _, err := store.PutTeamMember(ctx, devs.ID, ada.ID, RoleMaintainer); err != nil {
-		t.Fatal(err)
+	// Taking over the synced membership is a change, even with its role.
+	if _, res, err := store.PutTeamMember(ctx, devs.ID, ada.ID, RoleMaintainer); err != nil || !res.WasFromLDAP || !res.Changed(RoleMaintainer) {
+		t.Fatalf("take over = %+v, %v; want WasFromLDAP", res, err)
 	}
 	if _, from, _ := roleIn(devs, ada); from {
 		t.Fatal("PutTeamMember kept from_ldap")
