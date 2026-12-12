@@ -48,13 +48,19 @@ function url(path: string, query: Query = {}): string {
   return `/api/admin${path}${qs ? `?${qs}` : ""}`;
 }
 
-async function send<T>(path: string, method: string, body: unknown): Promise<T> {
+async function send<T>(
+  path: string,
+  method: string,
+  body: unknown,
+): Promise<T> {
   const res = await request(path, { method, body, auth: true });
   return (await res.json()) as T;
 }
 
 // listUsers lists users, oldest first, a page at a time.
-export async function listUsers(opts: ListUsersOptions = {}): Promise<UserPage> {
+export async function listUsers(
+  opts: ListUsersOptions = {},
+): Promise<UserPage> {
   const path = url("/users", {
     q: opts.query,
     role: opts.role,
@@ -67,8 +73,14 @@ export async function listUsers(opts: ListUsersOptions = {}): Promise<UserPage> 
 }
 
 // getUser returns one user with their teams.
-export async function getUser(id: string, signal?: AbortSignal): Promise<AdminUserDetail> {
-  const res = await request(url(`/users/${encodeURIComponent(id)}`), { auth: true, signal });
+export async function getUser(
+  id: string,
+  signal?: AbortSignal,
+): Promise<AdminUserDetail> {
+  const res = await request(url(`/users/${encodeURIComponent(id)}`), {
+    auth: true,
+    signal,
+  });
   return (await res.json()) as AdminUserDetail;
 }
 
@@ -83,6 +95,64 @@ export function createUser(body: CreateUserRequest): Promise<AdminUser> {
 // Disabling ends every session of the user at once. A 409 says why the
 // change was refused (the caller's own account, the last admin, a taken
 // email). After a 5xx part of the change may be saved: read the user again.
-export function updateUser(id: string, body: UpdateUserRequest): Promise<AdminUser> {
+export function updateUser(
+  id: string,
+  body: UpdateUserRequest,
+): Promise<AdminUser> {
   return send(url(`/users/${encodeURIComponent(id)}`), "PATCH", body);
+}
+
+export type OidcProvider = Schemas["OidcProvider"];
+export type CreateOidcProviderRequest = Omit<
+  Schemas["CreateOidcProviderRequest"],
+  "enabled"
+> &
+  Partial<Pick<Schemas["CreateOidcProviderRequest"], "enabled">>;
+export type UpdateOidcProviderRequest = Schemas["UpdateOidcProviderRequest"];
+
+// listOidcProviders returns every OIDC provider, enabled or not, oldest first
+// (FR-21). It works without GIT2_SECRET_KEY; saving one does not (503).
+export async function listOidcProviders(
+  signal?: AbortSignal,
+): Promise<OidcProvider[]> {
+  const res = await request(url("/oidc-providers"), { auth: true, signal });
+  return ((await res.json()) as { providers: OidcProvider[] }).providers;
+}
+
+export async function getOidcProvider(
+  id: string,
+  signal?: AbortSignal,
+): Promise<OidcProvider> {
+  const res = await request(url(`/oidc-providers/${encodeURIComponent(id)}`), {
+    auth: true,
+    signal,
+  });
+  return (await res.json()) as OidcProvider;
+}
+
+// createOidcProvider checks the issuer's discovery document before saving;
+// a failed check is a 400 with the reason.
+export function createOidcProvider(
+  body: CreateOidcProviderRequest,
+): Promise<OidcProvider> {
+  return send(url("/oidc-providers"), "POST", body);
+}
+
+// updateOidcProvider changes a provider. Leaving client_secret out keeps the
+// stored one; the issuer and client ID cannot change while accounts are
+// linked (409).
+export function updateOidcProvider(
+  id: string,
+  body: UpdateOidcProviderRequest,
+): Promise<OidcProvider> {
+  return send(url(`/oidc-providers/${encodeURIComponent(id)}`), "PATCH", body);
+}
+
+// deleteOidcProvider deletes the provider and its identity links; the
+// accounts stay.
+export async function deleteOidcProvider(id: string): Promise<void> {
+  await request(url(`/oidc-providers/${encodeURIComponent(id)}`), {
+    method: "DELETE",
+    auth: true,
+  });
 }
