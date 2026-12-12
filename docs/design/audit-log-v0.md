@@ -65,8 +65,8 @@ Indexes cover the three searches FR-68 names: by time, by actor, and by action (
 
 `/admin/audit-log`, in Admin's menu:
 - **The list:** a table, newest first: when, the actor (a link to their account), the action in words ("Disabled user"), what it was on (a link for users), and what changed ("role: user → admin", "client secret changed", "added bob as maintainer"). Under the details are the client IP and the request id, to find the request in the server log.
-- **Filters:** the actor's username, the kind of action (users, teams, sign-in providers, setup), and a date range; "To" includes that whole day. They live in the address, so a search can be linked to. "Load more" reads the next page.
-- **From a user's page:** "Changes to this account" opens the log for that user. For an admin, "Actions by …" opens what they did.
+- **Filters:** the actor's exact username (lowercased), the kind of action (users, teams, OIDC providers, LDAP, setup), and a date range; "To" includes that whole day. They live in the address, so a search can be linked to. "Load more" reads the next page.
+- **From a user's page:** "Changes to this account" opens the log for that user; team memberships are actions on the team, and the notice says so. "Actions by …" opens what they did, for every user, since a former admin keeps their past actions.
 
 ## Tests
 
