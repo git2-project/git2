@@ -1,10 +1,10 @@
 import { useAuth } from "@git2/ui";
 import { NavLink, Outlet } from "react-router-dom";
 
-// Sections of Admin. Teams and Authentication (OIDC, LDAP) join as their
-// pages land; the API for them already exists.
+// Sections of Admin.
 const sections = [
   { to: "/users", label: "Users" },
+  { to: "/teams", label: "Teams" },
   { to: "/authentication", label: "Authentication" },
 ];
 

@@ -423,6 +423,13 @@ export interface components {
             role: components["schemas"]["TeamRole"];
             /** Format: date-time */
             added_at: string;
+            /**
+             * @description The LDAP sync made this membership and keeps it in step with the
+             *     directory: removed, it comes back at the user's next LDAP sign-in
+             *     while their group still maps to the team. A PUT by an admin takes
+             *     it over (false from then on). docs/design/ldap-v0.md.
+             */
+            from_ldap: boolean;
         };
         TeamMemberPage: {
             members: components["schemas"]["TeamMember"][];

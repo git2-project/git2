@@ -4,7 +4,10 @@ import {
   createUser,
   getUser,
   listOidcProviders,
+  listTeams,
   listUsers,
+  putTeamMember,
+  removeTeamMember,
   updateOidcProvider,
   updateUser,
 } from "./index";
@@ -131,5 +134,37 @@ describe("admin client", () => {
     expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body))).toEqual({
       enabled: false,
     });
+  });
+
+  it("lists teams and changes members", async () => {
+    fetchMock.mockResolvedValueOnce(json({ teams: [] }));
+    await listTeams({ query: "back", pageToken: "p1" });
+    expect(calledURL().pathname).toBe("/api/admin/teams");
+    expect(Object.fromEntries(calledURL().searchParams)).toEqual({
+      q: "back",
+      page_token: "p1",
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      json(
+        {
+          user: { id: "u1", username: "bob" },
+          role: "maintainer",
+          added_at: "x",
+          from_ldap: false,
+        },
+        201,
+      ),
+    );
+    await putTeamMember("t1", "u1", "maintainer");
+    expect(calledURL(1).pathname).toBe("/api/admin/teams/t1/members/u1");
+    expect(fetchMock.mock.calls[1][1]?.method).toBe("PUT");
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+      role: "maintainer",
+    });
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await removeTeamMember("t1", "u1");
+    expect(fetchMock.mock.calls[2][1]?.method).toBe("DELETE");
   });
 });

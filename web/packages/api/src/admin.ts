@@ -156,3 +156,102 @@ export async function deleteOidcProvider(id: string): Promise<void> {
     auth: true,
   });
 }
+
+export type Team = Schemas["Team"];
+export type TeamPage = Ok<"listTeams">;
+export type TeamMember = Schemas["TeamMember"];
+export type TeamMemberPage = Ok<"listTeamMembers">;
+export type CreateTeamRequest = Omit<
+  Schemas["CreateTeamRequest"],
+  "description"
+> &
+  Partial<Pick<Schemas["CreateTeamRequest"], "description">>;
+export type UpdateTeamRequest = Schemas["UpdateTeamRequest"];
+
+export interface ListTeamsOptions {
+  // Prefix of the team name.
+  query?: string;
+  pageSize?: number;
+  pageToken?: string;
+  signal?: AbortSignal;
+}
+
+// listTeams lists teams, oldest first, a page at a time (FR-15).
+export async function listTeams(
+  opts: ListTeamsOptions = {},
+): Promise<TeamPage> {
+  const path = url("/teams", {
+    q: opts.query,
+    page_size: opts.pageSize,
+    page_token: opts.pageToken,
+  });
+  const res = await request(path, { auth: true, signal: opts.signal });
+  return (await res.json()) as TeamPage;
+}
+
+export async function getTeam(id: string, signal?: AbortSignal): Promise<Team> {
+  const res = await request(url(`/teams/${encodeURIComponent(id)}`), {
+    auth: true,
+    signal,
+  });
+  return (await res.json()) as Team;
+}
+
+// createTeam makes a team; a taken name is a 409 with a message to show.
+export function createTeam(body: CreateTeamRequest): Promise<Team> {
+  return send(url("/teams"), "POST", body);
+}
+
+export function updateTeam(id: string, body: UpdateTeamRequest): Promise<Team> {
+  return send(url(`/teams/${encodeURIComponent(id)}`), "PATCH", body);
+}
+
+// deleteTeam deletes the team and its memberships; its users stay.
+export async function deleteTeam(id: string): Promise<void> {
+  await request(url(`/teams/${encodeURIComponent(id)}`), {
+    method: "DELETE",
+    auth: true,
+  });
+}
+
+export async function listTeamMembers(
+  teamId: string,
+  opts: { pageSize?: number; pageToken?: string; signal?: AbortSignal } = {},
+): Promise<TeamMemberPage> {
+  const path = url(`/teams/${encodeURIComponent(teamId)}/members`, {
+    page_size: opts.pageSize,
+    page_token: opts.pageToken,
+  });
+  const res = await request(path, { auth: true, signal: opts.signal });
+  return (await res.json()) as TeamMemberPage;
+}
+
+// putTeamMember adds the user to the team, or changes their team role.
+export function putTeamMember(
+  teamId: string,
+  userId: string,
+  role: TeamRole,
+): Promise<TeamMember> {
+  return send(
+    url(
+      `/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}`,
+    ),
+    "PUT",
+    { role },
+  );
+}
+
+export async function removeTeamMember(
+  teamId: string,
+  userId: string,
+): Promise<void> {
+  await request(
+    url(
+      `/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}`,
+    ),
+    {
+      method: "DELETE",
+      auth: true,
+    },
+  );
+}
