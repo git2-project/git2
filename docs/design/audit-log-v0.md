@@ -23,8 +23,9 @@ Every admin action, after it has happened:
 | `ldap.settings_create`, `ldap.settings_update` | `ldap_settings` (named by its URL) | every field on create; the fields that changed as `{from, to}` on update; `bind_password: "changed"` |
 | `ldap.settings_delete` | `ldap_settings` | |
 | `ldap.mapping_create`, `ldap.mapping_delete` | the mapping (named by its group DN) | `team`, `role` (and `group_dn`, `team_id` on create) |
+| `settings.instance_update` | `settings` / `instance` | the fields that changed as `{from, to}` (`name`) |
 
-Instance settings (FR-65) add theirs as they come. Backup actions an admin starts are recorded where they enter git2: admin-api (see "For other lanes").
+Backup actions an admin starts are recorded where they enter git2: admin-api (see "For other lanes").
 
 **Rules:**
 - **Only a change is an action.** A request that is refused (400, 403, 404, 409) records nothing, and neither does one that changes nothing, such as enabling an active account or setting a role it already has.

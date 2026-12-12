@@ -6,6 +6,7 @@ import { NavLink, Outlet } from "react-router-dom";
 const sections = [
   { to: "/users", label: "Users" },
   { to: "/audit-log", label: "Audit log" },
+  { to: "/settings", label: "Settings" },
 ];
 
 // AdminLayout puts the section menu next to the page. Admin is for the admin

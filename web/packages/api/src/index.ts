@@ -1,15 +1,32 @@
 export { ApiError } from "./errors";
-export { REFRESH_LOCK_NAME, onSessionEnd, refreshSession, request } from "./client";
+export {
+  REFRESH_LOCK_NAME,
+  onSessionEnd,
+  refreshSession,
+  request,
+} from "./client";
 export type { RequestOptions } from "./client";
 export { hasSession, login, logout, me, register } from "./auth";
 export type { User } from "./auth";
 export { TOKENS_STORAGE_KEY } from "./tokens";
-export { createUser, getUser, listAuditLog, listUsers, updateUser } from "./admin";
+export {
+  createUser,
+  getSettings,
+  getUser,
+  listAuditLog,
+  listUsers,
+  updateInstanceSettings,
+  updateUser,
+} from "./admin";
+export { getPublicInstance } from "./instance";
+export type { PublicInstance } from "./instance";
 export type {
   AdminUser,
   AdminUserDetail,
   AuditEntry,
   AuditPage,
+  InstanceSettingsView,
+  UpdateInstanceSettingsRequest,
   ListAuditLogOptions,
   CreateUserRequest,
   InstanceRole,

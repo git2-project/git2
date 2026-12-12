@@ -15,6 +15,7 @@ export const actionGroups: { value: string; label: string }[] = [
   { value: "team.", label: "Teams" },
   { value: "oidc_provider.", label: "OIDC providers" },
   { value: "ldap.", label: "LDAP" },
+  { value: "settings.", label: "Settings" },
   { value: "setup.", label: "Setup" },
 ];
 
@@ -37,6 +38,7 @@ const actionLabels: Record<string, string> = {
   "ldap.settings_delete": "Removed LDAP",
   "ldap.mapping_create": "Mapped an LDAP group",
   "ldap.mapping_delete": "Removed an LDAP group mapping",
+  "settings.instance_update": "Changed instance settings",
 };
 
 // actionLabel reads an action for people; one this page does not know yet
@@ -284,6 +286,8 @@ function objectTypeLabel(t: string): string {
       return "LDAP group mapping";
     case "user":
       return "user";
+    case "settings":
+      return "settings";
     default:
       return t;
   }

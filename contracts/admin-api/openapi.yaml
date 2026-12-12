@@ -30,6 +30,7 @@ tags:
   - name: oidc
   - name: ldap
   - name: audit
+  - name: settings
 
 paths:
   /admin/roles:
@@ -648,6 +649,51 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /admin/settings:
+    get:
+      tags: [settings]
+      operationId: getInstanceSettings
+      summary: The instance settings
+      description: |
+        What an admin edits (FR-65), and what only the operator may change,
+        read-only: `external_url` is `GIT2_EXTERNAL_URL`, which the gateway
+        and clone URLs use too, so a change needs git2.yaml and a restart.
+        docs/design/instance-settings-v0.md.
+      responses:
+        '200':
+          description: The settings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InstanceSettingsView' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /admin/settings/instance:
+    patch:
+      tags: [settings]
+      operationId: updateInstanceSettings
+      summary: Change the instance section
+      description: |
+        A change is audited as `settings.instance_update` with the old and
+        new value (UC-31 A1, FR-68). Sending the current value changes
+        nothing and records nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateInstanceSettingsRequest' }
+      responses:
+        '200':
+          description: The settings, as saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InstanceSettingsView' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     bearer:
@@ -1083,3 +1129,31 @@ components:
         next_page_token:
           type: string
           description: Absent on the last page.
+
+    InstanceSettingsView:
+      type: object
+      required: [instance, external_url]
+      properties:
+        instance:
+          type: object
+          required: [name, updated_at, updated_by]
+          properties:
+            name:
+              type: string
+              maxLength: 100
+              description: Shown on the sign-in pages (`GET /api/auth/instance`). `git2` until an admin sets one.
+            updated_at: { type: [string, 'null'], format: date-time }
+            updated_by:
+              type: [string, 'null']
+              description: The username of whoever changed the section last.
+        external_url:
+          type: string
+          format: uri
+          description: '`GIT2_EXTERNAL_URL`, read-only: set in git2.yaml; a change needs a restart.'
+
+    UpdateInstanceSettingsRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, description: 'Trimmed; no control characters.' }

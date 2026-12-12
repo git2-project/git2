@@ -26,6 +26,10 @@ type Deps struct {
 	// Audit records every admin action and serves GET /admin/audit-log
 	// (FR-68, docs/design/audit-log-v0.md).
 	Audit authsvc.AuditStore
+	// Settings holds the instance settings (FR-65); ExternalURL is
+	// GIT2_EXTERNAL_URL, shown read-only next to them.
+	Settings    authsvc.SettingsStore
+	ExternalURL string
 	// LDAPStore and LDAP back /admin/ldap; when LDAPStore is nil those
 	// routes are not mounted. Settings cannot be saved without LDAP.Box.
 	LDAPStore LDAPStore
@@ -81,6 +85,9 @@ func (h *Handler) Mount(r chi.Router) {
 
 		// Read only: the log has no update or delete (FR-68).
 		r.With(read).Get("/audit-log", h.ListAuditLog)
+
+		r.With(read).Get("/settings", h.GetSettings)
+		r.With(write).Patch("/settings/instance", h.UpdateInstanceSettings)
 	})
 }
 

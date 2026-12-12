@@ -116,6 +116,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 		Users:     store,
 		Setup:     store,
 		Audit:     store,
+		Settings:  store,
 		Providers: store,
 		OIDC:      oidcSettings,
 		PATs:      store,
@@ -130,6 +131,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 	}
 	admin := adminapi.NewHandler(adminapi.Deps{
 		Users: store, Teams: store, OIDCProviders: store, OIDC: oidcSettings, Audit: store,
+		Settings: store, ExternalURL: cfg.ExternalURL,
 		LDAPStore: store, LDAP: ldapDir,
 		JWT: jwtMgr, Redis: rdb,
 	})

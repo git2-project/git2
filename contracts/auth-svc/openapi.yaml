@@ -626,6 +626,26 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
 
+  /auth/instance:
+    get:
+      tags: [auth]
+      operationId: getPublicInstance
+      summary: The instance's name, for the sign-in pages
+      description: |
+        Public, like the sign-in routes: the sign-in pages show it before
+        anyone signs in. An admin sets it in Admin (FR-65,
+        docs/design/instance-settings-v0.md); until then it is `git2`. On a
+        database fault the answer is still 200 with the default, so the
+        sign-in page keeps working. Rate limit: 120 per minute per client IP.
+      security: []
+      responses:
+        '200':
+          description: The public instance settings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicInstance' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
   /setup/status:
     get:
       tags: [setup]
@@ -1006,3 +1026,9 @@ components:
         email: { $ref: '#/components/schemas/EmailInput' }
         username: { $ref: '#/components/schemas/UsernameInput' }
         password: { $ref: '#/components/schemas/Password' }
+
+    PublicInstance:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 100, examples: [Acme Git] }

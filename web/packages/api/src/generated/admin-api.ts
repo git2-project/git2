@@ -349,6 +349,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The instance settings
+         * @description What an admin edits (FR-65), and what only the operator may change,
+         *     read-only: `external_url` is `GIT2_EXTERNAL_URL`, which the gateway
+         *     and clone URLs use too, so a change needs git2.yaml and a restart.
+         *     docs/design/instance-settings-v0.md.
+         */
+        get: operations["getInstanceSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/settings/instance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change the instance section
+         * @description A change is audited as `settings.instance_update` with the old and
+         *     new value (UC-31 A1, FR-68). Sending the current value changes
+         *     nothing and records nothing.
+         */
+        patch: operations["updateInstanceSettings"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -635,6 +680,25 @@ export interface components {
             entries: components["schemas"]["AuditEntry"][];
             /** @description Absent on the last page. */
             next_page_token?: string;
+        };
+        InstanceSettingsView: {
+            instance: {
+                /** @description Shown on the sign-in pages (`GET /api/auth/instance`). `git2` until an admin sets one. */
+                name: string;
+                /** Format: date-time */
+                updated_at: string | null;
+                /** @description The username of whoever changed the section last. */
+                updated_by: string | null;
+            };
+            /**
+             * Format: uri
+             * @description `GIT2_EXTERNAL_URL`, read-only: set in git2.yaml; a change needs a restart.
+             */
+            external_url: string;
+        };
+        UpdateInstanceSettingsRequest: {
+            /** @description Trimmed; no control characters. */
+            name?: string;
         };
     };
     responses: {
@@ -1455,6 +1519,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getInstanceSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceSettingsView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updateInstanceSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateInstanceSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description The settings, as saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceSettingsView"];
                 };
             };
             400: components["responses"]["BadRequest"];

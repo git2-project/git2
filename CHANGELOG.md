@@ -7,6 +7,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 ## [Unreleased]
 
 ### Added
+- auth-svc, admin-api: instance settings (WBS-11.1, FR-65): the instance name, edited with `PATCH /api/admin/settings/instance` and audited with its old and new value; `GET /api/admin/settings` also shows `GIT2_EXTERNAL_URL` read-only; `GET /api/auth/instance` gives the name to the sign-in pages without a session. Admin's Settings page edits the name and shows the address read-only. `@git2/api`: `getSettings`, `updateInstanceSettings`, `getPublicInstance`. Design: `docs/design/instance-settings-v0.md`
 - admin-web: Audit log page (`/admin/audit-log`, WBS-11.2, FR-68): every admin action in words, newest first, with what changed, filtered by actor, kind of action and dates (kept in the address); a user's page links to the changes to their account and, for an admin, to their actions. `@git2/api`: `listAuditLog`
 - auth-svc, admin-api: audit log (WBS-11.2, FR-68): every admin action is recorded after it happens (actor, action, object, what changed, request id, client IP; never a secret), and `GET /api/admin/audit-log` searches it by actor, action or action prefix, object and time, newest first. The log is append-only: no update or delete route, and the table refuses `UPDATE`, `DELETE` and `TRUNCATE`. Recorded: the first admin's setup, users, teams and members (a member PUT with the same role is not a change), OIDC providers, LDAP settings and group mappings. A write that fails is logged in full instead. Design: `docs/design/audit-log-v0.md`
 - dev: `helpers/dev/ldap/seed.ldif` and its README, an OpenLDAP seed (people, groups, the service account) for trying LDAP sign-in and for an end-to-end test; `auth-svc/ldap_seed_test.go` keeps it in step with the code
@@ -117,3 +118,4 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - `010_auth_ssh_keys.sql`: `auth_svc.ssh_keys` (public key, type, fingerprint unique across the instance)
 - `011_auth_ldap.sql`: `auth_svc.ldap_settings` (one row; bind password sealed with `GIT2_SECRET_KEY`), `auth_svc.ldap_identities` (entry id → user), `auth_svc.ldap_group_mappings` (group DN → team and role), and `team_members.from_ldap`
 - `015_auth_audit_log.sql`: `auth_svc.audit_log`, append-only (a trigger refuses `UPDATE`, `DELETE` and `TRUNCATE`), with indexes for searches by time, actor and action
+- `016_auth_instance_settings.sql`: `auth_svc.instance_settings`, one row per section of admin-edited settings (`instance` for now)
