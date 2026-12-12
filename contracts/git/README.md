@@ -4,8 +4,8 @@ This directory holds no `.proto` files on purpose. The contract of git-svc lives
 
 | | |
 |---|---|
-| Source | [`proto/git/v1/`](https://github.com/git2-project/git2-codeplane/tree/v0.5.0/proto/git/v1) in git2-codeplane |
-| Pinned version | `v0.5.0` |
+| Source | [`proto/git/v1/`](https://github.com/git2-project/git2-codeplane/tree/v0.6.0/proto/git/v1) in git2-codeplane |
+| Pinned version | `v0.6.0` |
 | Protobuf package | `git.v1` |
 | Owner | Git Core lane (Abdullah Akcan) |
 
@@ -14,10 +14,12 @@ This directory holds no `.proto` files on purpose. The contract of git-svc lives
 - `repository.proto`: `RepositoryService` with `CreateRepository`, `GetRepository`, `FindRepository`, `ListRepositories`, `DeleteRepository`.
 - `ref.proto`: `RefService` with `ListBranches` and `ListTags`.
 - `commit.proto`: `CommitService` with `GetTree`, `GetBlob`, `GetRawBlob` (a server stream), `ListCommits`, `GetCommit` and `GetArchive` (a server stream): directories, files, history, single commits with their diffs, and a commit's files as a tar archive.
-- `bundle.proto`: `BundleService` with `ListAllRepositories`, `CreateBundle` (a server stream) and `RestoreBundle` (a client stream): whole repositories as Git bundles, for backups.
+- `bundle.proto`: `BundleService` with `ListAllRepositories`, `CreateBundle` (a server stream) and `RestoreBundle` (a client stream): whole repositories as Git bundles, for backups. It is served on git-svc's backup port only (see "Backups").
 - `diff.proto`: `DiffService` with `CompareRefs`: the commits and changes that a merge of one ref into another would bring.
-- `operation.proto`: `OperationService` with `CheckMerge` and `MergeBranches`: whether two branches can be merged, and the merge itself (merge commit, squash or fast-forward).
-- `events.proto`: the domain events `RepositoryCreated`, `RepositoryDeleted` and `RepositoryPushed` (written after every push or merge that changes a ref).
+- `operation.proto`: `OperationService` with `CheckMerge`, `MergeBranches` and `DeleteBranch`: whether two branches can be merged, the merge itself (merge commit, squash or fast-forward), and deleting a branch.
+- `events.proto`: the domain events `RepositoryCreated`, `RepositoryDeleted` and `RepositoryPushed` (written after every push, merge or branch deletion that changes a ref).
+
+Branches are created, and tags created and deleted, only through `git push`: no RPC does it (git2-codeplane#26).
 
 Every RPC, message and field is documented in the `.proto` files, including validation rules, limits and error codes.
 
@@ -41,7 +43,10 @@ dash-api resolves owner and name to a repository ID and checks access before cal
 
 ci-svc reads `.git2-ci.yml` with `CommitService.GetBlob`, with `ref` set to the pushed commit's SHA.
 
-The decisions behind these RPCs (ref rules, limits, ordering, and what is left out) are in [git2-codeplane ADR 0013](https://github.com/git2-project/git2-codeplane/blob/v0.5.0/docs/decisions/0013-reading-repository-content.md).
+- A `ref` that is a full SHA of a commit always means that commit. When no commit has that SHA, it is tried as a branch and then as a tag, so a branch named like a SHA is found; `refs/heads/<name>` always means the branch.
+- `GetCommit` (and `CompareRefs`) cut patches at 256 KiB per file and 2 MiB per answer, less when the files' paths are very long; a file whose patch was cut has `truncated = true` and no patch.
+
+The decisions behind these RPCs (ref rules, limits, ordering, and what is left out) are in [git2-codeplane ADR 0013](https://github.com/git2-project/git2-codeplane/blob/v0.6.0/docs/decisions/0013-reading-repository-content.md).
 
 ## Merge requests
 
@@ -61,8 +66,9 @@ The decisions behind these RPCs (ref rules, limits, ordering, and what is left o
 - Calling `MergeBranches` again with the same request is safe: a merge that already happened answers `MERGE_ERROR_REASON_ALREADY_MERGED`.
 - dash-api builds the commit message and sends the author (and optionally a different committer) as `CommitIdentity`; git-svc does not look users up.
 - A merge writes `RepositoryPushed` with `pusher_id` set to `merger_id`, so ci-svc starts the target branch's pipeline as for a push.
+- `DeleteBranch` deletes a branch, such as the source branch after the merge. It needs `expected_sha`, the commit the user saw (after a merge, `expected_source_sha`), so commits pushed in the meantime are never lost: a branch that moved answers `ABORTED`. It never deletes the default branch (`FAILED_PRECONDITION`). dash-api checks that the user may write to the repository first. The deletion writes `RepositoryPushed` with `pusher_id` set to `user_id` and a `new_sha` of all zeros, like a deleting push.
 
-The decisions are in [git2-codeplane ADR 0017](https://github.com/git2-project/git2-codeplane/blob/v0.5.0/docs/decisions/0017-comparing-and-merging-branches.md).
+The decisions are in [git2-codeplane ADR 0017](https://github.com/git2-project/git2-codeplane/blob/v0.6.0/docs/decisions/0017-comparing-and-merging-branches.md).
 
 ## Source for CI jobs
 
@@ -70,9 +76,10 @@ The decisions are in [git2-codeplane ADR 0017](https://github.com/git2-project/g
 
 - The files are exactly as committed: `.gitattributes` is not applied, there is no `.git` directory, submodules are empty and Git LFS files are their pointers.
 - Only a stream that ends with `OK` holds the whole archive.
+- git-svc writes at most 8 archives at once. A call over that limit is refused with `UNAVAILABLE` before any message and is not queued; the caller tries it again after a pause.
 - The content is whatever was pushed, so it is never extracted on the runner's host.
 
-The decisions are in [git2-codeplane ADR 0016](https://github.com/git2-project/git2-codeplane/blob/v0.5.0/docs/decisions/0016-commit-archives-for-ci-jobs.md).
+The decisions are in [git2-codeplane ADR 0016](https://github.com/git2-project/git2-codeplane/blob/v0.6.0/docs/decisions/0016-commit-archives-for-ci-jobs.md).
 
 ## Backups
 
@@ -80,16 +87,17 @@ The decisions are in [git2-codeplane ADR 0016](https://github.com/git2-project/g
 
 - Only backup-svc and `git2ctl restore` may call it. It reads repositories whatever their owner, so the gateway and dash-api must never call it.
 - A backup runs `pg_dump` first, then `ListAllRepositories` and one `CreateBundle` per repository. A restore loads the database first, then calls `RestoreBundle` per bundle.
-- For now it shares git-svc's gRPC port with the other services. A port of its own and a size limit for restores are open items.
+- It is served on a port of its own, git-svc's backup port (`GIT2_GITSVC_BACKUP_ADDR`, usually `:9091`), with the health service only; the main gRPC port (`:9090`) does not serve it. Unless that variable is set, git-svc does not serve `BundleService` at all. Only backup-svc and `git2ctl restore` should be able to reach that port. The port alone separates nothing: in Compose, every service on a network can reach every port of git-svc on it, so `GIT2_GITSVC_BACKUP_ADDR` must listen on a network that only git-svc, backup-svc and the restore share; in Helm, a NetworkPolicy opens it to them alone ([ADR 0015](https://github.com/git2-project/git2-codeplane/blob/v0.6.0/docs/decisions/0015-backups-as-git-bundles.md), "A port of its own").
+- `RestoreBundle` refuses a bundle larger than git-svc's restore limit (`GIT2_GITSVC_MAX_RESTORE_SIZE`, 10 GiB by default) with `RESOURCE_EXHAUSTED` and keeps nothing; raise the limit and send the bundle again.
 
-The decisions are in [git2-codeplane ADR 0015](https://github.com/git2-project/git2-codeplane/blob/v0.5.0/docs/decisions/0015-backups-as-git-bundles.md).
+The decisions are in [git2-codeplane ADR 0015](https://github.com/git2-project/git2-codeplane/blob/v0.6.0/docs/decisions/0015-backups-as-git-bundles.md).
 
 ## Using it
 
 **Go services** import the generated code, which is committed in git2-codeplane:
 
 ```sh
-go get github.com/git2-project/git2-codeplane@v0.5.0
+go get github.com/git2-project/git2-codeplane@v0.6.0
 ```
 
 ```go
@@ -100,13 +108,13 @@ refs := gitv1.NewRefServiceClient(conn)
 commits := gitv1.NewCommitServiceClient(conn)
 diffs := gitv1.NewDiffServiceClient(conn)
 operations := gitv1.NewOperationServiceClient(conn)
-bundles := gitv1.NewBundleServiceClient(conn) // backup-svc and git2ctl restore only
+bundles := gitv1.NewBundleServiceClient(backupConn) // backup port; backup-svc and git2ctl restore only
 ```
 
 **Mocks and other languages** generate straight from the pinned tag with buf:
 
 ```sh
-buf generate "https://github.com/git2-project/git2-codeplane.git#tag=v0.5.0,subdir=proto"
+buf generate "https://github.com/git2-project/git2-codeplane.git#tag=v0.6.0,subdir=proto"
 ```
 
 **Events** are written to git-svc's outbox, and its relay delivers each one to the services subscribed to its type through `events.v1.EventSink` ([`contracts/events/`](../events/README.md)):
