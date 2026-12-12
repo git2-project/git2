@@ -27,9 +27,11 @@ type Deps struct {
 	OIDC      OIDCSettings
 	// PATs backs /api/auth/tokens and lets PATs call /api/auth/me. When nil,
 	// the token routes are not mounted and /me takes sessions only.
-	PATs  PATManager
-	JWT   *authjwt.Manager
-	Redis *redis.Client
+	PATs PATManager
+	// SSHKeys backs /api/auth/ssh-keys. When nil, those routes are not mounted.
+	SSHKeys SSHKeyStore
+	JWT     *authjwt.Manager
+	Redis   *redis.Client
 }
 
 type Handler struct {

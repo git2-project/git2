@@ -80,6 +80,9 @@ Outside the devcontainer, `make deps` starts Redis from `docker-compose.dev.yml`
 | `GET` | `/api/auth/tokens` | bearer access token → the caller's personal access tokens (never their values) |
 | `POST` | `/api/auth/tokens` | `{name, scopes, expires_at?}` → `201` token; the value, shown once, in `X-Personal-Access-Token`. Scopes `read` (GET/HEAD, clone, fetch) and `write` (also push and every other method) |
 | `DELETE` | `/api/auth/tokens/{token_id}` | revokes the token; it is refused from the next request on |
+| `GET` | `/api/auth/ssh-keys` | bearer access token → the caller's SSH keys with their SHA256 fingerprints |
+| `POST` | `/api/auth/ssh-keys` | `{key, title?}` → `201` key; a key already on any account → `409` |
+| `DELETE` | `/api/auth/ssh-keys/{key_id}` | deletes the key; it can be added again |
 | `GET` | `/api/setup/status` | `{needs_setup}`: true while no active admin exists |
 | `POST` | `/api/setup/admin` | `{setup_token, email, username, password}` → `201` first admin. The token is printed once in the log at startup (or set with `GIT2_SETUP_TOKEN`), works for one hour and only once; `409` after setup |
 

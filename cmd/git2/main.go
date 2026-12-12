@@ -111,6 +111,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 		Providers: store,
 		OIDC:      oidcSettings,
 		PATs:      store,
+		SSHKeys:   store,
 		JWT:       jwtMgr,
 		Redis:     rdb,
 	})
