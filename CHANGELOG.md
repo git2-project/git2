@@ -114,3 +114,4 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - `009_auth_personal_access_tokens.sql`: `auth_svc.personal_access_tokens` (SHA-256 of each token, scopes, expiry, last use)
 - `010_auth_ssh_keys.sql`: `auth_svc.ssh_keys` (public key, type, fingerprint unique across the instance)
 - `011_auth_ldap.sql`: `auth_svc.ldap_settings` (one row; bind password sealed with `GIT2_SECRET_KEY`), `auth_svc.ldap_identities` (entry id → user), `auth_svc.ldap_group_mappings` (group DN → team and role), and `team_members.from_ldap`
+- `017_git_protected_branches.sql`: `git_svc.protected_branches`, one rule per protected branch (push access, merge access, required approvals) for git-svc's `BranchProtectionService` and its pre-receive hook (git2-codeplane#25, ADR 0018, #106)
