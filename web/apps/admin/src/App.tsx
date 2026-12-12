@@ -4,9 +4,13 @@ import "./admin.css";
 import { AdminLayout } from "./AdminLayout";
 import { adminIntro } from "./intro";
 import { AuthenticationPage } from "./pages/auth/AuthenticationPage";
+import { LdapPage } from "./pages/auth/LdapPage";
 import { NewOidcProviderPage } from "./pages/auth/NewOidcProviderPage";
 import { OidcProviderPage } from "./pages/auth/OidcProviderPage";
+import { NewTeamPage } from "./pages/NewTeamPage";
 import { NewUserPage } from "./pages/NewUserPage";
+import { TeamPage } from "./pages/TeamPage";
+import { TeamsPage } from "./pages/TeamsPage";
 import { UserPage } from "./pages/UserPage";
 import { UsersPage } from "./pages/UsersPage";
 
@@ -28,6 +32,10 @@ export function App() {
             <Route path="authentication" element={<AuthenticationPage />} />
             <Route path="authentication/oidc/new" element={<NewOidcProviderPage />} />
             <Route path="authentication/oidc/:id" element={<OidcProviderPage />} />
+            <Route path="authentication/ldap" element={<LdapPage />} />
+            <Route path="teams" element={<TeamsPage />} />
+            <Route path="teams/new" element={<NewTeamPage />} />
+            <Route path="teams/:id" element={<TeamPage />} />
           </Route>
         </Route>
       </Route>

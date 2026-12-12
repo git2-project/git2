@@ -389,3 +389,23 @@ h1 .admin-status {
   align-items: center;
   gap: 8px;
 }
+
+/* Teams (WBS-3.1) */
+.admin-add-member {
+  margin-bottom: 12px;
+}
+
+.admin-members select {
+  padding: 4px 6px;
+  font: inherit;
+}
+
+.admin-form textarea {
+  width: 100%;
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--g2-text);
+  background: var(--g2-bg);
+  border: 1px solid var(--g2-border);
+  border-radius: 6px;
+}

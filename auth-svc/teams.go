@@ -192,6 +192,9 @@ type TeamMember struct {
 	Username string
 	Role     Role
 	AddedAt  time.Time
+	// FromLDAP: the LDAP sync made the membership and keeps it in step with
+	// the directory (ldap-v0.md). An admin who changes it takes it over.
+	FromLDAP bool
 }
 
 // ListTeamMembers returns at most limit members of the team, by username,
@@ -199,7 +202,7 @@ type TeamMember struct {
 // unknown team has no members; callers look the team up first.
 func (s *PostgresStore) ListTeamMembers(ctx context.Context, teamID uuid.UUID, afterName string, limit int) ([]TeamMember, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT u.id, u.username, m.role, m.added_at
+		SELECT u.id, u.username, m.role, m.added_at, m.from_ldap
 		FROM auth_svc.team_members m JOIN auth_svc.users u ON u.id = m.user_id
 		WHERE m.team_id = $1 AND u.username > $2
 		ORDER BY u.username
@@ -209,7 +212,7 @@ func (s *PostgresStore) ListTeamMembers(ctx context.Context, teamID uuid.UUID, a
 	}
 	members, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (TeamMember, error) {
 		var m TeamMember
-		err := row.Scan(&m.UserID, &m.Username, &m.Role, &m.AddedAt)
+		err := row.Scan(&m.UserID, &m.Username, &m.Role, &m.AddedAt, &m.FromLDAP)
 		return m, err
 	})
 	if err != nil {

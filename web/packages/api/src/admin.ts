@@ -1,4 +1,5 @@
 import { request } from "./client";
+import { ApiError } from "./errors";
 import type { components, operations } from "./generated/admin-api";
 
 // Client for admin-api (contracts/admin-api/openapi.yaml). Every call needs
@@ -152,6 +153,183 @@ export function updateOidcProvider(
 // accounts stay.
 export async function deleteOidcProvider(id: string): Promise<void> {
   await request(url(`/oidc-providers/${encodeURIComponent(id)}`), {
+    method: "DELETE",
+    auth: true,
+  });
+}
+
+export type Team = Schemas["Team"];
+export type TeamPage = Ok<"listTeams">;
+export type TeamMember = Schemas["TeamMember"];
+export type TeamMemberPage = Ok<"listTeamMembers">;
+export type CreateTeamRequest = Omit<
+  Schemas["CreateTeamRequest"],
+  "description"
+> &
+  Partial<Pick<Schemas["CreateTeamRequest"], "description">>;
+export type UpdateTeamRequest = Schemas["UpdateTeamRequest"];
+
+export interface ListTeamsOptions {
+  // Prefix of the team name.
+  query?: string;
+  pageSize?: number;
+  pageToken?: string;
+  signal?: AbortSignal;
+}
+
+// listTeams lists teams, oldest first, a page at a time (FR-15).
+export async function listTeams(
+  opts: ListTeamsOptions = {},
+): Promise<TeamPage> {
+  const path = url("/teams", {
+    q: opts.query,
+    page_size: opts.pageSize,
+    page_token: opts.pageToken,
+  });
+  const res = await request(path, { auth: true, signal: opts.signal });
+  return (await res.json()) as TeamPage;
+}
+
+export async function getTeam(id: string, signal?: AbortSignal): Promise<Team> {
+  const res = await request(url(`/teams/${encodeURIComponent(id)}`), {
+    auth: true,
+    signal,
+  });
+  return (await res.json()) as Team;
+}
+
+// createTeam makes a team; a taken name is a 409 with a message to show.
+export function createTeam(body: CreateTeamRequest): Promise<Team> {
+  return send(url("/teams"), "POST", body);
+}
+
+export function updateTeam(id: string, body: UpdateTeamRequest): Promise<Team> {
+  return send(url(`/teams/${encodeURIComponent(id)}`), "PATCH", body);
+}
+
+// deleteTeam deletes the team and its memberships; its users stay.
+export async function deleteTeam(id: string): Promise<void> {
+  await request(url(`/teams/${encodeURIComponent(id)}`), {
+    method: "DELETE",
+    auth: true,
+  });
+}
+
+export async function listTeamMembers(
+  teamId: string,
+  opts: { pageSize?: number; pageToken?: string; signal?: AbortSignal } = {},
+): Promise<TeamMemberPage> {
+  const path = url(`/teams/${encodeURIComponent(teamId)}/members`, {
+    page_size: opts.pageSize,
+    page_token: opts.pageToken,
+  });
+  const res = await request(path, { auth: true, signal: opts.signal });
+  return (await res.json()) as TeamMemberPage;
+}
+
+// putTeamMember adds the user to the team, or changes their team role.
+export function putTeamMember(
+  teamId: string,
+  userId: string,
+  role: TeamRole,
+): Promise<TeamMember> {
+  return send(
+    url(
+      `/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}`,
+    ),
+    "PUT",
+    { role },
+  );
+}
+
+export async function removeTeamMember(
+  teamId: string,
+  userId: string,
+): Promise<void> {
+  await request(
+    url(
+      `/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(userId)}`,
+    ),
+    {
+      method: "DELETE",
+      auth: true,
+    },
+  );
+}
+
+export type LdapSettings = Schemas["LdapSettings"];
+export type LdapGroupMapping = Schemas["LdapGroupMapping"];
+// Fields with a default in the contract are generated as required; the
+// server fills in the default for each one left out.
+export type PutLdapSettingsRequest = Pick<
+  Schemas["PutLdapSettingsRequest"],
+  "url" | "bind_dn" | "user_base_dn" | "bind_password"
+> &
+  Partial<
+    Omit<
+      Schemas["PutLdapSettingsRequest"],
+      "url" | "bind_dn" | "user_base_dn" | "bind_password"
+    >
+  >;
+export type CreateLdapGroupMappingRequest = Omit<
+  Schemas["CreateLdapGroupMappingRequest"],
+  "role"
+> &
+  Partial<Pick<Schemas["CreateLdapGroupMappingRequest"], "role">>;
+
+// getLdapSettings returns the directory settings, or null when LDAP is not
+// configured (the server's 404).
+export async function getLdapSettings(
+  signal?: AbortSignal,
+): Promise<LdapSettings | null> {
+  try {
+    const res = await request(url("/ldap"), { auth: true, signal });
+    return (await res.json()) as LdapSettings;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null;
+    throw err;
+  }
+}
+
+// putLdapSettings creates or replaces the settings after binding and a
+// sample search (FR-23); a failed check is a 400 with the step and the
+// reason. bind_password may be left out only while url, start_tls and
+// bind_dn stay as stored.
+export function putLdapSettings(
+  body: PutLdapSettingsRequest,
+): Promise<LdapSettings> {
+  return send(url("/ldap"), "PUT", body);
+}
+
+// deleteLdapSettings turns LDAP sign-in off and forgets which account is
+// which directory entry. Accounts, mappings and sessions stay.
+export async function deleteLdapSettings(): Promise<void> {
+  await request(url("/ldap"), { method: "DELETE", auth: true });
+}
+
+// listLdapGroupMappings returns every mapping, by group DN, then team name.
+export async function listLdapGroupMappings(
+  signal?: AbortSignal,
+): Promise<LdapGroupMapping[]> {
+  const res = await request(url("/ldap/group-mappings"), {
+    auth: true,
+    signal,
+  });
+  return ((await res.json()) as { mappings: LdapGroupMapping[] }).mappings;
+}
+
+// createLdapGroupMapping maps a group to a team (FR-24). A pair already
+// mapped is a 409; an unknown team a 400.
+export function createLdapGroupMapping(
+  body: CreateLdapGroupMappingRequest,
+): Promise<LdapGroupMapping> {
+  return send(url("/ldap/group-mappings"), "POST", body);
+}
+
+// deleteLdapGroupMapping removes a mapping; the memberships it made go at
+// each member's next LDAP sign-in.
+export async function deleteLdapGroupMapping(id: string): Promise<void> {
+  await request(url(`/ldap/group-mappings/${encodeURIComponent(id)}`), {
     method: "DELETE",
     auth: true,
   });

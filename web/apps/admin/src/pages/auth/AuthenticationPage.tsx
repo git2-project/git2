@@ -1,11 +1,11 @@
-import { listOidcProviders, type OidcProvider } from "@git2/api";
+import { getLdapSettings, listOidcProviders, type LdapSettings, type OidcProvider } from "@git2/api";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ErrorView, Loading } from "../../components/Status";
 
 // AuthenticationPage is Admin → Authentication (WBS-4.1, FR-21, UC-05): the
-// ways people sign in besides their git2 password. OIDC providers are here;
-// LDAP joins as its page lands.
+// ways people sign in besides their git2 password: OIDC providers and the
+// LDAP directory.
 export function AuthenticationPage() {
   const [providers, setProviders] = useState<OidcProvider[] | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -73,10 +73,47 @@ export function AuthenticationPage() {
         )}
       </section>
 
-      <section className="admin-card">
+      <LdapCard />
+    </section>
+  );
+}
+
+// LdapCard says whether LDAP is set up and on, and leads to its page.
+function LdapCard() {
+  // undefined while loading, null when LDAP is not configured.
+  const [settings, setSettings] = useState<LdapSettings | null | undefined>(undefined);
+  const [error, setError] = useState<unknown>(null);
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    getLdapSettings(ctrl.signal).then(setSettings, (err: unknown) => {
+      if (!ctrl.signal.aborted) setError(err);
+    });
+    return () => ctrl.abort();
+  }, []);
+
+  return (
+    <section className="admin-card">
+      <div className="admin-card-header">
         <h2>LDAP</h2>
-        <p className="g2-muted">Sign-in with a directory account, and teams from directory groups. Its settings page comes next.</p>
-      </section>
+        <Link to="/authentication/ldap" className={settings === null ? "g2-button g2-primary" : "g2-button"}>
+          {settings === null ? "Set up LDAP" : "LDAP settings"}
+        </Link>
+      </div>
+      <p className="g2-muted">
+        Sign-in with a directory username and password, and team memberships from directory groups.
+      </p>
+      {error !== null && <ErrorView error={error} />}
+      {settings === undefined && error === null && <Loading />}
+      {settings === null && <p className="g2-muted">Not set up.</p>}
+      {settings && (
+        <p>
+          <span className={settings.enabled ? "admin-status" : "admin-status admin-status-off"}>
+            {settings.enabled ? "Enabled" : "Disabled"}
+          </span>{" "}
+          <span className="admin-break g2-muted">{settings.url}</span>
+        </p>
+      )}
     </section>
   );
 }
