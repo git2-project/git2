@@ -59,13 +59,14 @@ type UserRef struct {
 
 // TeamMember is the contract's TeamMember.
 type TeamMember struct {
-	User    UserRef      `json:"user"`
-	Role    authsvc.Role `json:"role"`
-	AddedAt time.Time    `json:"added_at"`
+	User     UserRef      `json:"user"`
+	Role     authsvc.Role `json:"role"`
+	AddedAt  time.Time    `json:"added_at"`
+	FromLDAP bool         `json:"from_ldap"`
 }
 
 func toTeamMember(m authsvc.TeamMember) TeamMember {
-	return TeamMember{User: UserRef{ID: m.UserID, Username: m.Username}, Role: m.Role, AddedAt: m.AddedAt}
+	return TeamMember{User: UserRef{ID: m.UserID, Username: m.Username}, Role: m.Role, AddedAt: m.AddedAt, FromLDAP: m.FromLDAP}
 }
 
 type TeamMemberPage struct {

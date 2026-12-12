@@ -1,13 +1,38 @@
 export { ApiError } from "./errors";
-export { REFRESH_LOCK_NAME, onSessionEnd, refreshSession, request } from "./client";
+export {
+  REFRESH_LOCK_NAME,
+  onSessionEnd,
+  refreshSession,
+  request,
+} from "./client";
 export type { RequestOptions } from "./client";
 export { hasSession, login, logout, me, register } from "./auth";
 export type { User } from "./auth";
 export { TOKENS_STORAGE_KEY } from "./tokens";
-export { createUser, getUser, listUsers, updateUser } from "./admin";
+export {
+  createTeam,
+  createUser,
+  deleteTeam,
+  getTeam,
+  getUser,
+  listTeamMembers,
+  listTeams,
+  listUsers,
+  putTeamMember,
+  removeTeamMember,
+  updateTeam,
+  updateUser,
+} from "./admin";
 export type {
   AdminUser,
   AdminUserDetail,
+  CreateTeamRequest,
+  ListTeamsOptions,
+  Team,
+  TeamMember,
+  TeamMemberPage,
+  TeamPage,
+  UpdateTeamRequest,
   CreateUserRequest,
   InstanceRole,
   ListUsersOptions,

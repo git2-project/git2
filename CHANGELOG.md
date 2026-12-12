@@ -7,6 +7,8 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 ## [Unreleased]
 
 ### Added
+- admin-web: Teams pages (WBS-3.1, FR-15): the team list (search by name prefix), a new-team form, and a team page to rename it, change its description, add members by username, set their team role, remove them after a confirmation, and delete the team; members the LDAP sync keeps are marked, with a note that removing one does not last. A user's teams link to their team pages. `@git2/api`: team calls
+- admin-api: team members carry `from_ldap`, so Admin can tell which memberships the LDAP sync keeps
 - dev: `helpers/dev/ldap/seed.ldif` and its README, an OpenLDAP seed (people, groups, the service account) for trying LDAP sign-in and for an end-to-end test; `auth-svc/ldap_seed_test.go` keeps it in step with the code
 - docs: the Dash lane's section of the Software Design Report (WBS-18.6) in `docs/reports/software-design-dash.md`: components and why dash-api decides repository access, the `dash_api` schema with merge requests, the REST groups and the gRPC calls behind them, a repository request, merging a merge request and following a live log, failures and quality attributes
 - web: Admin users screens (WBS-3.1): a section menu, the user list (search by username or email, role and status filters, paging), a new-user form, and a user page to change email and role, see teams, and disable or enable the account with a confirmation. Accounts without the admin role see an explanation instead of the pages

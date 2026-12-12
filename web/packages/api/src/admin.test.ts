@@ -1,11 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createUser, getUser, listUsers, updateUser } from "./index";
+import {
+  createUser,
+  getUser,
+  listTeams,
+  listUsers,
+  putTeamMember,
+  removeTeamMember,
+  updateUser,
+} from "./index";
 import { saveTokens } from "./tokens";
 
 const fetchMock = vi.fn<typeof fetch>();
 
 function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
 }
 
 function calledURL(n = 0): URL {
@@ -16,7 +27,11 @@ beforeEach(() => {
   localStorage.clear();
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
-  saveTokens({ access: "a1", refresh: "r1", accessExpiresAt: Date.now() + 60_000 });
+  saveTokens({
+    access: "a1",
+    refresh: "r1",
+    accessExpiresAt: Date.now() + 60_000,
+  });
 });
 
 afterEach(() => {
@@ -27,13 +42,25 @@ describe("admin client", () => {
   it("lists users with the filters in the query and the bearer token", async () => {
     fetchMock.mockResolvedValueOnce(json({ users: [], next_page_token: "n2" }));
 
-    const page = await listUsers({ query: "ad", role: "admin", active: false, pageToken: "n1" });
+    const page = await listUsers({
+      query: "ad",
+      role: "admin",
+      active: false,
+      pageToken: "n1",
+    });
 
     expect(page.next_page_token).toBe("n2");
     const u = calledURL();
     expect(u.pathname).toBe("/api/admin/users");
-    expect(Object.fromEntries(u.searchParams)).toEqual({ q: "ad", role: "admin", active: "false", page_token: "n1" });
-    expect(new Headers(fetchMock.mock.calls[0][1]?.headers).get("Authorization")).toBe("Bearer a1");
+    expect(Object.fromEntries(u.searchParams)).toEqual({
+      q: "ad",
+      role: "admin",
+      active: "false",
+      page_token: "n1",
+    });
+    expect(
+      new Headers(fetchMock.mock.calls[0][1]?.headers).get("Authorization"),
+    ).toBe("Bearer a1");
   });
 
   it("leaves out filters that are not set", async () => {
@@ -44,7 +71,11 @@ describe("admin client", () => {
 
   it("creates, reads and updates a user", async () => {
     fetchMock.mockResolvedValueOnce(json({ id: "u1", username: "bob" }, 201));
-    await createUser({ email: "bob@example.com", username: "bob", password: "secret-pass" });
+    await createUser({
+      email: "bob@example.com",
+      username: "bob",
+      password: "secret-pass",
+    });
     expect(fetchMock.mock.calls[0][1]?.method).toBe("POST");
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
       email: "bob@example.com",
@@ -59,14 +90,53 @@ describe("admin client", () => {
     fetchMock.mockResolvedValueOnce(json({ id: "u1", is_active: false }));
     await updateUser("u1", { is_active: false });
     expect(fetchMock.mock.calls[2][1]?.method).toBe("PATCH");
-    expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body))).toEqual({ is_active: false });
+    expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body))).toEqual({
+      is_active: false,
+    });
   });
 
   it("passes the server's 409 message on", async () => {
-    fetchMock.mockResolvedValueOnce(json({ error: "the last active admin cannot be demoted or disabled" }, 409));
+    fetchMock.mockResolvedValueOnce(
+      json(
+        { error: "the last active admin cannot be demoted or disabled" },
+        409,
+      ),
+    );
     await expect(updateUser("u1", { is_active: false })).rejects.toMatchObject({
       status: 409,
       message: "the last active admin cannot be demoted or disabled",
     });
+  });
+
+  it("lists teams and changes members", async () => {
+    fetchMock.mockResolvedValueOnce(json({ teams: [] }));
+    await listTeams({ query: "back", pageToken: "p1" });
+    expect(calledURL().pathname).toBe("/api/admin/teams");
+    expect(Object.fromEntries(calledURL().searchParams)).toEqual({
+      q: "back",
+      page_token: "p1",
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      json(
+        {
+          user: { id: "u1", username: "bob" },
+          role: "maintainer",
+          added_at: "x",
+          from_ldap: false,
+        },
+        201,
+      ),
+    );
+    await putTeamMember("t1", "u1", "maintainer");
+    expect(calledURL(1).pathname).toBe("/api/admin/teams/t1/members/u1");
+    expect(fetchMock.mock.calls[1][1]?.method).toBe("PUT");
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({
+      role: "maintainer",
+    });
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await removeTeamMember("t1", "u1");
+    expect(fetchMock.mock.calls[2][1]?.method).toBe("DELETE");
   });
 });

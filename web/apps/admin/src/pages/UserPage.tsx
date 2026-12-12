@@ -95,7 +95,10 @@ function UserForms({ user, save }: { user: AdminUserDetail; save: (c: UpdateUser
           <ul className="admin-plain-list">
             {user.teams.map((t) => (
               <li key={t.team.id}>
-                <strong>{t.team.name}</strong> <span className="admin-badge">{t.role}</span>
+                <Link to={`/teams/${t.team.id}`} className="admin-strong-link">
+                  {t.team.name}
+                </Link>{" "}
+                <span className="admin-badge">{t.role}</span>
               </li>
             ))}
           </ul>
