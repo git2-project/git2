@@ -29,6 +29,7 @@ tags:
   - name: teams
   - name: oidc
   - name: ldap
+  - name: health
 
 paths:
   /admin/roles:
@@ -48,6 +49,45 @@ paths:
                   roles:
                     type: array
                     items: { $ref: '#/components/schemas/Role' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /admin/health:
+    get:
+      tags: [health]
+      operationId: getHealth
+      summary: Health of git2 and the services next to it
+      description: |
+        The health dashboard (FR-69, UC-24). git2 itself comes first, then
+        git-svc and ci-svc, each with the dependencies it checks (FR-07).
+        Each service checks its own every 10 s; git2 reads git-svc's and
+        ci-svc's `/healthz` with a 3 s timeout on each request.
+
+        git2's own `/healthz` (no sign-in, outside `/api`) has the same
+        shape as one entry here without `name`: `{"status": "ok" |
+        "unhealthy", "checks": {"postgres": "up" | "down", "redis": ...},
+        "checked_at": ...}`, 200 when every check is up, 503 otherwise.
+        Use it for readiness; `/livez` (200 while git2 serves) is the
+        liveness check.
+
+        This route needs Postgres to check the caller's role, so while
+        git2's database is down it answers 503 and only `/healthz` tells.
+      responses:
+        '200':
+          description: Every service, git2 first. Always 200; a service that cannot be read is `down`.
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [services]
+                properties:
+                  services:
+                    type: array
+                    items: { $ref: '#/components/schemas/ServiceHealth' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '503': { $ref: '#/components/responses/Unavailable' }
@@ -971,6 +1011,33 @@ components:
           default: member
           description: The group attribute holding member DNs. `uniqueMember` for groupOfUniqueNames.
         enabled: { type: boolean, default: true }
+
+    ServiceHealth:
+      type: object
+      required: [name, status, checks, checked_at]
+      properties:
+        name:
+          type: string
+          examples: [git2, git-svc, ci-svc]
+        status:
+          type: string
+          enum: [ok, unhealthy, down, not_configured]
+          description: |
+            `ok`: every check up. `unhealthy`: the service answers, but a
+            dependency is down (its `/healthz` said 503). `down`: its
+            `/healthz` could not be read (refused, timed out, another
+            status). `not_configured`: git2 has no address for it
+            (`CI_SVC_HEALTH_URL` unset).
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+            enum: [up, down]
+          description: The dependencies the service checks, such as `postgres`, `redis` and `bucket`. Empty when unknown.
+        checked_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the service last checked them, or when git2 tried to read it. Null when not configured.
 
     LdapGroupMapping:
       type: object

@@ -86,3 +86,15 @@ export function createUser(body: CreateUserRequest): Promise<AdminUser> {
 export function updateUser(id: string, body: UpdateUserRequest): Promise<AdminUser> {
   return send(url(`/users/${encodeURIComponent(id)}`), "PATCH", body);
 }
+
+export type ServiceHealth = Schemas["ServiceHealth"];
+
+// getHealth returns git2 and the services next to it, git2 first, each with
+// the dependencies it checks (FR-07, FR-69). It needs Postgres for the
+// role check: while git2's database is down it fails with a 503.
+export async function getHealth(
+  signal?: AbortSignal,
+): Promise<ServiceHealth[]> {
+  const res = await request(url("/health"), { auth: true, signal });
+  return ((await res.json()) as { services: ServiceHealth[] }).services;
+}

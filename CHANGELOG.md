@@ -7,6 +7,8 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 ## [Unreleased]
 
 ### Added
+- admin-web: Health page (WBS-11.2, FR-69, UC-24): git2, git-svc and ci-svc with each dependency they check, read again every 15 s while visible; the last result stays when a read fails, results over a minute old are flagged, and an unset ci-svc address says which variable to set. `@git2/api`: `getHealth`
+- admin-api: `GET /api/admin/health` (admin read) lists git2 and the services next to it, reading git-svc's and ci-svc's `/healthz` with a 3 s timeout (git2#93); new `CI_SVC_HEALTH_URL`, and git2 core now reads `GIT_SVC_HTTP_URL` too
 - dev: `helpers/dev/ldap/seed.ldif` and its README, an OpenLDAP seed (people, groups, the service account) for trying LDAP sign-in and for an end-to-end test; `auth-svc/ldap_seed_test.go` keeps it in step with the code
 - docs: the Dash lane's section of the Software Design Report (WBS-18.6) in `docs/reports/software-design-dash.md`: components and why dash-api decides repository access, the `dash_api` schema with merge requests, the REST groups and the gRPC calls behind them, a repository request, merging a merge request and following a live log, failures and quality attributes
 - web: Admin users screens (WBS-3.1): a section menu, the user list (search by username or email, role and status filters, paging), a new-user form, and a user page to change email and role, see teams, and disable or enable the account with a confirmation. Accounts without the admin role see an explanation instead of the pages
@@ -72,6 +74,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - deps: `github.com/go-ldap/ldap/v3` v3.4.15
 
 ### Changed
+- git2 core: `/healthz` reports Postgres and Redis (FR-07) in ci-svc's shape, `{"status", "checks", "checked_at"}`, and answers 503 while either is down, so the gateway's `/readyz` turns not ready; checks run every 10 s in the background, never per request (`internal/health`, `docs/design/health-v0.md`); new `/livez` (200 while serving) is the liveness check, `/healthz` the readiness one
 - deps: git2-codeplane `v0.4.0` → `v0.5.0` in `go.mod`, for the merge request RPCs; nothing calls them yet (#78)
 - contracts: `git.v1` and `events.v1` references pinned to git2-codeplane `v0.5.0`; `events.v1` is unchanged, and the RPCs that were already there changed only in comments (page tokens are encoded, not encrypted) (#78)
 - deps: git2-codeplane `v0.1.0` → `v0.4.0` in `go.mod`, for the code-browsing RPCs; the gateway is unchanged (#57)

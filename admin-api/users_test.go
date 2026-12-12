@@ -15,6 +15,7 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	authsvc "github.com/git2-project/git2/auth-svc"
+	"github.com/git2-project/git2/internal/health"
 	authjwt "github.com/git2-project/git2/internal/jwt"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -226,6 +227,8 @@ type harness struct {
 	// admin is a signed-in active admin; adminToken is their access token.
 	admin      authsvc.User
 	adminToken string
+	// health backs /admin/health; set it before setOIDC to change it.
+	health *health.Board
 }
 
 func newHarness(t *testing.T) *harness {
@@ -257,7 +260,7 @@ func (h *harness) setOIDC(s authsvc.OIDCSettings) {
 		Users: h.store, Teams: h.store, OIDCProviders: h.store, OIDC: s,
 		// As in cmd/git2: LDAP uses the same key.
 		LDAPStore: h.store, LDAP: authsvc.LDAPDirectory{Box: s.Box},
-		JWT: h.jwt, Redis: h.redis,
+		JWT: h.jwt, Redis: h.redis, Health: h.health,
 	}).Mount)
 	// A route behind RequireAuth only, like every Dash route: it reads no
 	// database, so it sees a disable only through the Redis marker.

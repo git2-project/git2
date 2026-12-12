@@ -23,6 +23,7 @@ import (
 	"github.com/git2-project/git2/internal/cache"
 	"github.com/git2-project/git2/internal/config"
 	"github.com/git2-project/git2/internal/database"
+	"github.com/git2-project/git2/internal/health"
 	"github.com/git2-project/git2/internal/httpx"
 	authjwt "github.com/git2-project/git2/internal/jwt"
 	"github.com/git2-project/git2/internal/realip"
@@ -69,6 +70,23 @@ func run(ctx context.Context, cfg *config.Config) error {
 		return err
 	}
 	defer rdb.Close()
+
+	// FR-07: /healthz reports Postgres and Redis, checked in the background.
+	checker := health.NewChecker(map[string]health.Probe{
+		"postgres": func(ctx context.Context) error { return db.Ping(ctx) },
+		"redis":    func(ctx context.Context) error { return rdb.Ping(ctx).Err() },
+	})
+	checker.Check(ctx)
+	go checker.Run(ctx)
+	board := &health.Board{
+		SelfName: "git2",
+		Self:     checker,
+		Remotes: []health.Remote{
+			{Name: "git-svc", URL: cfg.GitSvcHealthURL},
+			{Name: "ci-svc", URL: cfg.CISvcHealthURL},
+		},
+		Client: &http.Client{Timeout: health.FetchTimeout},
+	}
 
 	store := authsvc.NewPostgresStore(db)
 	setup, err := authsvc.PrepareSetup(ctx, store, cfg.SetupToken)
@@ -131,6 +149,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 		Users: store, Teams: store, OIDCProviders: store, OIDC: oidcSettings,
 		LDAPStore: store, LDAP: ldapDir,
 		JWT: jwtMgr, Redis: rdb,
+		Health: board,
 	})
 
 	// git-svc's gRPC port is reachable only on the instance's internal
@@ -159,7 +178,12 @@ func run(ctx context.Context, cfg *config.Config) error {
 	r := chi.NewRouter()
 	// realip first, so the logger and the rate limits see the client, not the gateway.
 	r.Use(realip.FromTrusted(cfg.TrustedProxies), middleware.RequestID, middleware.Logger, middleware.Recoverer, middleware.Timeout(30*time.Second))
-	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
+	// 503 while Postgres or Redis is down, which takes git2 out of the
+	// gateway's /readyz too: use it for readiness.
+	r.Method(http.MethodGet, "/healthz", checker.Handler())
+	// Liveness: 200 while the process serves. A restart does not bring a
+	// database back, so a liveness probe must not use /healthz.
+	r.Get("/livez", func(w http.ResponseWriter, _ *http.Request) {
 		httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	r.Route("/api", func(r chi.Router) {
