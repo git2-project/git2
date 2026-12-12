@@ -81,8 +81,9 @@ function SetupForm() {
     try {
       await createFirstAdmin({ setupToken: token.trim(), email: email.trim(), username: username.trim(), password });
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
-        // Someone finished setup meanwhile: the wizard is gone.
+      if (err instanceof ApiError && err.status === 409 && (await setupDone())) {
+        // Someone finished setup meanwhile: the wizard is gone. Other 409s
+        // ("username already taken") are shown below like a 400 (#98 review).
         navigate("/sign-in", { replace: true });
         return;
       }
@@ -112,7 +113,9 @@ function SetupForm() {
       <PasswordField
         label="Setup token"
         icon={<ShieldIcon />}
-        autoComplete="off"
+        // Not "off": browsers ignore it on password inputs and may offer to
+        // save the token as a password. A one-time code is what it is.
+        autoComplete="one-time-code"
         spellCheck={false}
         hint="git2 printed it in its log when it started (setup_token), or it is the GIT2_SETUP_TOKEN you set. It works once, for one hour."
         required
@@ -155,6 +158,16 @@ function SetupForm() {
   );
 }
 
+// setupDone asks the status again: a 409 means "done" only when no setup is
+// needed any more. Unreadable reads as not done, so the message shows.
+async function setupDone(): Promise<boolean> {
+  try {
+    return !(await getSetupStatus()).needsSetup;
+  } catch {
+    return false;
+  }
+}
+
 function passwordProblem(password: string): string | null {
   if (password.length < MIN_PASSWORD) return `Password must be at least ${MIN_PASSWORD} characters.`;
   if (new TextEncoder().encode(password).length > MAX_PASSWORD_BYTES) {
@@ -168,7 +181,7 @@ function passwordProblem(password: string): string | null {
 // a new one"), so they are shown as they come.
 function setupErrorText(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.status === 400 || err.status === 403) return sentence(err.message);
+    if (err.status === 400 || err.status === 403 || err.status === 409) return sentence(err.message);
     if (err.status === 429) return "Too many tries. Wait a minute, then try again.";
     if (err.status === 0) return "git2 could not be reached. Check that it is running, then try again.";
   }

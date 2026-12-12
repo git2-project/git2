@@ -36,9 +36,8 @@ beforeEach(() => {
     }
     if (path === "/api/setup/admin" && init?.method === "POST") {
       const res = answerSetup(JSON.parse(String(init.body)) as Record<string, string>);
-      // As auth-svc: once an admin exists (made now, or by someone else for
-      // the 409), the status says so.
-      if (res.status === 201 || res.status === 409) needsSetup = false;
+      // As auth-svc: once an admin exists, the status says so.
+      if (res.status === 201) needsSetup = false;
       return res;
     }
     return json({ error: "not found" }, 404);
@@ -137,8 +136,37 @@ describe("setup wizard (FR-64)", () => {
     expect(signIn).not.toHaveBeenCalled();
   });
 
+  it("shows a 409 that is not 'setup done' as a message and stays in the wizard", async () => {
+    answerSetup = () => json({ error: "username already taken" }, 409);
+    renderAt("/setup");
+    await fillIn();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Username already taken.");
+    expect(screen.getByLabelText("Email")).toHaveValue("root@example.com");
+    expect(screen.queryByText("sign-in page")).not.toBeInTheDocument();
+  });
+
+  it("does not offer the token to password managers", async () => {
+    renderAt("/setup");
+    expect(await screen.findByLabelText("Setup token")).toHaveAttribute("autocomplete", "one-time-code");
+  });
+
+  it("shows no sign-in form while the status loads", async () => {
+    let release: () => void = () => {};
+    fetchMock.mockImplementationOnce(
+      () => new Promise<Response>((resolve) => (release = () => resolve(json({ needs_setup: true })))),
+    );
+    renderAt("/sign-in");
+    expect(screen.queryByText("sign-in page")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading");
+    release();
+    expect(await screen.findByRole("heading", { name: "Set up git2" })).toBeInTheDocument();
+  });
+
   it("goes to sign-in when someone else finished setup meanwhile (409)", async () => {
-    answerSetup = () => json({ error: "setup already completed" }, 409);
+    answerSetup = () => {
+      needsSetup = false; // someone else's setup just finished
+      return json({ error: "setup already completed" }, 409);
+    };
     renderAt("/setup");
     await fillIn();
     expect(await screen.findByText("sign-in page")).toBeInTheDocument();
