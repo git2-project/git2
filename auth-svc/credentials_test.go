@@ -3,101 +3,55 @@ package authsvc
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
-	"time"
-
-	"github.com/git2-project/git2/internal/password"
-	"github.com/google/uuid"
 )
 
-type usernames struct {
-	users map[string]User
-	err   error
-}
-
-func (u usernames) FindByUsername(_ context.Context, name string) (User, error) {
-	if u.err != nil {
-		return User{}, u.err
-	}
-	if user, ok := u.users[name]; ok {
-		return user, nil
-	}
-	return User{}, ErrNotFound
-}
-
 func TestCredentialsCheck(t *testing.T) {
-	hash, err := password.Hash("right-password")
-	if err != nil {
-		t.Fatal(err)
+	h := newPATHarness(t)
+	write, _ := h.create("git", ScopeWrite)
+	read, _ := h.create("ci", ScopeRead)
+	h.register("bob@example.com", "bob")
+	creds := NewCredentials(h.pats)
+	ctx := context.Background()
+
+	u, scopes, err := creds.Check(ctx, "Ada", write)
+	if err != nil || u.Username != "ada" || !slices.Equal(scopes, []Scope{ScopeRead, ScopeWrite}) {
+		t.Fatalf("write token: %v, %v, %v", u.Username, scopes, err)
 	}
-	active := User{ID: uuid.New(), Username: "deniz", PasswordHash: hash, IsActive: true}
-	disabled := User{ID: uuid.New(), Username: "murat", PasswordHash: hash, IsActive: false}
-	creds, err := NewCredentials(usernames{users: map[string]User{"deniz": active, "murat": disabled}})
-	if err != nil {
-		t.Fatal(err)
+	if _, scopes, err = creds.Check(ctx, "ada", read); err != nil || !slices.Equal(scopes, []Scope{ScopeRead}) {
+		t.Fatalf("read token: %v, %v", scopes, err)
 	}
 
-	cases := []struct {
-		name, username, password string
-		wantErr                  error
-	}{
-		{"right password", "deniz", "right-password", nil},
-		{"username in another case", "Deniz", "right-password", nil},
-		{"wrong password", "deniz", "wrong-password", ErrBadCredentials},
-		{"unknown user", "nobody", "right-password", ErrBadCredentials},
-		{"disabled account", "murat", "right-password", ErrBadCredentials},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			u, err := creds.Check(context.Background(), c.username, c.password)
-			if !errors.Is(err, c.wantErr) {
-				t.Fatalf("err = %v, want %v", err, c.wantErr)
-			}
-			if c.wantErr == nil && u.ID != active.ID {
-				t.Fatalf("user = %v, want %v", u.ID, active.ID)
-			}
-		})
-	}
-}
-
-// An SSO-only account (no password) is refused for every password, even the
-// one the dummy hash was made from, and costs a bcrypt check like a wrong
-// password, so its timing does not reveal that the username exists.
-func TestCredentialsPasswordlessAccount(t *testing.T) {
-	sso := User{ID: uuid.New(), Username: "selin", IsActive: true}
-	creds, err := NewCredentials(usernames{users: map[string]User{"selin": sso}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if creds.dummyHash, err = password.Hash("dummy-password"); err != nil {
-		t.Fatal(err)
-	}
-	for _, pw := range []string{"", "dummy-password", "anything"} {
-		if _, err := creds.Check(context.Background(), "selin", pw); !errors.Is(err, ErrBadCredentials) {
-			t.Fatalf("password %q: err = %v, want ErrBadCredentials", pw, err)
+	for name, c := range map[string]struct{ username, secret string }{
+		"the account password": {"ada", "s3cret-pass"},
+		"another user's name":  {"bob", write},
+		"unknown user":         {"nobody", write},
+		"unknown token":        {"ada", "git2_pat_" + "0000000000000000000000000000000000000000"},
+		"token with a typo":    {"ada", write[:len(write)-1]},
+		"empty":                {"ada", ""},
+	} {
+		if _, _, err := creds.Check(ctx, c.username, c.secret); !errors.Is(err, ErrBadCredentials) {
+			t.Errorf("%s: err = %v, want ErrBadCredentials", name, err)
 		}
 	}
 
-	// bcrypt takes milliseconds; comparing an empty hash takes microseconds.
-	elapsed := func(username string) time.Duration {
-		start := time.Now()
-		_, _ = creds.Check(context.Background(), username, "anything")
-		return time.Since(start)
+	ada, _ := h.store.FindByEmail(ctx, "ada@example.com")
+	if _, err := h.store.Disable(ctx, ada.ID); err != nil {
+		t.Fatal(err)
 	}
-	unknown, passwordless := elapsed("nobody"), elapsed("selin")
-	if passwordless < unknown/4 {
-		t.Fatalf("passwordless account took %v, unknown user %v: the dummy hash was skipped", passwordless, unknown)
+	if _, _, err := creds.Check(ctx, "ada", write); !errors.Is(err, ErrBadCredentials) {
+		t.Fatalf("disabled account: err = %v, want ErrBadCredentials", err)
 	}
 }
 
 // A store fault is not a refusal: the caller must answer 503, not 401.
 func TestCredentialsStoreFaultIsNotBadCredentials(t *testing.T) {
+	h := newPATHarness(t)
+	token, _ := h.create("git", ScopeWrite)
 	fault := errors.New("connection refused")
-	creds, err := NewCredentials(usernames{err: fault})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := creds.Check(context.Background(), "deniz", "x"); !errors.Is(err, fault) || errors.Is(err, ErrBadCredentials) {
+	h.pats.setFail(fault)
+	if _, _, err := NewCredentials(h.pats).Check(context.Background(), "ada", token); !errors.Is(err, fault) || errors.Is(err, ErrBadCredentials) {
 		t.Fatalf("err = %v, want the store fault", err)
 	}
 }
