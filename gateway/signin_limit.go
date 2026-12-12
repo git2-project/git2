@@ -32,7 +32,7 @@ const (
 
 // SignInLimiter counts failed sign-ins in Redis. Like the other limits it
 // fails open: when Redis cannot answer, sign-in still works and the
-// password check stays the boundary.
+// token check stays the boundary.
 type SignInLimiter struct {
 	rdb       *redis.Client
 	window    time.Duration
@@ -70,7 +70,7 @@ func (l *SignInLimiter) Blocked(ctx context.Context, ip, username string) (time.
 
 // Failed counts one failed sign-in for ip and username. The window starts at
 // the first failure. The count does not use the request's context: a guesser
-// who hangs up during the password check would otherwise cancel it and
+// who hangs up during the token check would otherwise cancel it and
 // guess for free.
 func (l *SignInLimiter) Failed(ctx context.Context, ip, username string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), countTimeout)

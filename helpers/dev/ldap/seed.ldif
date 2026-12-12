@@ -1,0 +1,119 @@
+# Dev and CI seed for an OpenLDAP directory, for git2's LDAP sign-in
+# (docs/design/ldap-v0.md). DEV ONLY: every password here is public.
+#
+# The names match auth-svc's tests (dc=example,dc=org, ou=people, ou=groups,
+# cn=git2,ou=services). If the image creates the base entry itself, drop the
+# first entry. People list person and organizationalPerson too, so the
+# default user_filter (objectClass=person) matches them in any directory.
+# See README.md for the git2 settings and what to try.
+
+dn: dc=example,dc=org
+objectClass: dcObject
+objectClass: organization
+dc: example
+o: git2 dev
+
+dn: ou=people,dc=example,dc=org
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,dc=example,dc=org
+objectClass: organizationalUnit
+ou: groups
+
+dn: ou=services,dc=example,dc=org
+objectClass: organizationalUnit
+ou: services
+
+# The service account git2 binds as to find users and read groups.
+dn: cn=git2,ou=services,dc=example,dc=org
+objectClass: organizationalRole
+objectClass: simpleSecurityObject
+cn: git2
+description: git2 LDAP sign-in (bind_dn)
+userPassword: service-secret
+
+# ada: in devs and leads. First sign-in creates her account; the sync puts
+# her in the devs team as member and in leads as maintainer.
+dn: uid=ada,ou=people,dc=example,dc=org
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+uid: ada
+cn: Ada Lovelace
+sn: Lovelace
+mail: ada@example.com
+userPassword: ada-pass
+
+# bob: in devs only, and in ops (groupOfUniqueNames, see README.md).
+dn: uid=bob,ou=people,dc=example,dc=org
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+uid: bob
+cn: Bob Smith
+sn: Smith
+mail: bob@example.com
+userPassword: bob-pass
+
+# carol: in no group. Signs in, gets no team.
+dn: uid=carol,ou=people,dc=example,dc=org
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+uid: carol
+cn: Carol Jones
+sn: Jones
+mail: carol@example.com
+userPassword: carol-pass
+
+# john.doe: the git2 username is cleaned to john-doe.
+dn: uid=john.doe,ou=people,dc=example,dc=org
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+uid: john.doe
+cn: John Doe
+sn: Doe
+mail: john.doe@example.com
+userPassword: john-pass
+
+# nomail: no mail attribute. Sign-in answers 403 (no usable email).
+dn: uid=nomail,ou=people,dc=example,dc=org
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+uid: nomail
+cn: No Mail
+sn: Mail
+userPassword: nomail-pass
+
+# root: the same email as the first admin made with the setup wizard
+# (root@example.com in the README). Never linked to an admin account: 409.
+dn: uid=root,ou=people,dc=example,dc=org
+objectClass: person
+objectClass: organizationalPerson
+objectClass: inetOrgPerson
+uid: root
+cn: Root Entry
+sn: Entry
+mail: root@example.com
+userPassword: root-pass
+
+dn: cn=devs,ou=groups,dc=example,dc=org
+objectClass: groupOfNames
+cn: devs
+member: uid=ada,ou=people,dc=example,dc=org
+member: uid=bob,ou=people,dc=example,dc=org
+
+dn: cn=leads,ou=groups,dc=example,dc=org
+objectClass: groupOfNames
+cn: leads
+member: uid=ada,ou=people,dc=example,dc=org
+
+# groupOfUniqueNames keeps members in uniqueMember. The default group
+# settings do not read it; see README.md.
+dn: cn=ops,ou=groups,dc=example,dc=org
+objectClass: groupOfUniqueNames
+cn: ops
+uniqueMember: uid=bob,ou=people,dc=example,dc=org
