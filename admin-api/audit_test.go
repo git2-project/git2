@@ -279,3 +279,87 @@ func TestListAuditLogDatabaseFault(t *testing.T) {
 		t.Errorf("status %d, want 503", rec.Code)
 	}
 }
+
+// #100 review: a PUT with the member's current role is not a change, and
+// the retry of a partial disable is recorded when it finishes the job.
+func TestAuditNoOpMemberPutAndDisableRetry(t *testing.T) {
+	h := newHarness(t)
+	ada := h.addUser("ada@example.com", "ada", authsvc.RoleUser)
+	team := decode[Team](t, h.do(http.MethodPost, "/api/admin/teams", h.adminToken, map[string]any{"name": "backend"}))
+	mp := "/api/admin/teams/" + team.ID.String() + "/members/" + ada.ID.String()
+	h.do(http.MethodPut, mp, h.adminToken, map[string]any{"role": "member"})
+	n := len(h.actions())
+	h.do(http.MethodPut, mp, h.adminToken, map[string]any{"role": "member"})
+	if got := h.actions(); len(got) != n {
+		t.Fatalf("the same role again was audited: %v", got[n:])
+	}
+	h.do(http.MethodPut, mp, h.adminToken, map[string]any{"role": "maintainer"})
+	if e := h.lastAudit(); e.Action != "team.member_put" {
+		t.Fatalf("role change = %+v", e)
+	} else if role, _ := e.Details["role"].(map[string]any); role["from"] != authsvc.RoleMember || role["to"] != authsvc.RoleMaintainer {
+		t.Fatalf("role change details = %+v", e.Details)
+	}
+
+	// A partial disable, as when Redis was down, then the retry.
+	up := "/api/admin/users/" + ada.ID.String()
+	h.store.mu.Lock()
+	h.store.audit = append(h.store.audit, authsvc.AuditEntry{
+		ID: int64(len(h.store.audit) + 1), Action: "user.disable", ObjectType: "user", ObjectID: ada.ID.String(),
+		ObjectName: "ada", Details: map[string]any{"sessions_ended": false},
+	})
+	h.store.users[h.store.index(ada.ID)].IsActive = false
+	h.store.mu.Unlock()
+	if rec := h.do(http.MethodPatch, up, h.adminToken, map[string]any{"is_active": false}); rec.Code != http.StatusOK {
+		t.Fatalf("retry: %d %s", rec.Code, rec.Body)
+	}
+	if e := h.lastAudit(); e.Action != "user.disable" || e.Details["sessions_ended"] != true {
+		t.Fatalf("retry entry = %+v", e)
+	}
+	// Once finished, another disable is a no-op again.
+	n = len(h.actions())
+	h.do(http.MethodPatch, up, h.adminToken, map[string]any{"is_active": false})
+	if len(h.actions()) != n {
+		t.Fatal("a disable of a finished, disabled account was audited")
+	}
+}
+
+// LDAP's admin actions (#65) are recorded too, never with the bind password.
+func TestAuditRecordsLDAPActions(t *testing.T) {
+	h := newHarness(t)
+	dir := testDirectory(t)
+	h.do(http.MethodPut, "/api/admin/ldap", h.adminToken, ldapBody(dir.URL))
+	b := ldapBody(dir.URL)
+	delete(b, "bind_password")
+	b["enabled"] = false
+	h.do(http.MethodPut, "/api/admin/ldap", h.adminToken, b)
+	h.do(http.MethodPut, "/api/admin/ldap", h.adminToken, b) // the same again: no change
+	team := decode[Team](t, h.do(http.MethodPost, "/api/admin/teams", h.adminToken, map[string]any{"name": "devs"}))
+	m := decode[LDAPGroupMapping](t, h.do(http.MethodPost, "/api/admin/ldap/group-mappings", h.adminToken,
+		map[string]any{"group_dn": "cn=devs,ou=groups,dc=example,dc=org", "team_id": team.ID, "role": "maintainer"}))
+	h.do(http.MethodDelete, "/api/admin/ldap/group-mappings/"+m.ID.String(), h.adminToken, nil)
+	h.do(http.MethodDelete, "/api/admin/ldap", h.adminToken, nil)
+
+	want := []string{"ldap.settings_create", "ldap.settings_update", "team.create", "ldap.mapping_create", "ldap.mapping_delete", "ldap.settings_delete"}
+	if got := h.actions(); !slices.Equal(got, want) {
+		t.Fatalf("actions = %v, want %v", got, want)
+	}
+	h.store.mu.Lock()
+	defer h.store.mu.Unlock()
+	create, update, del := h.store.audit[0], h.store.audit[1], h.store.audit[4]
+	if create.Details["bind_password"] != "changed" || create.Details["url"] != dir.URL || create.ObjectName != dir.URL {
+		t.Fatalf("create = %+v", create)
+	}
+	if enabled, _ := update.Details["enabled"].(map[string]any); enabled["from"] != true || enabled["to"] != false || len(update.Details) != 1 {
+		t.Fatalf("update = %+v, want only enabled", update.Details)
+	}
+	if del.ObjectName != "cn=devs,ou=groups,dc=example,dc=org" || del.Details["team"] != "devs" {
+		t.Fatalf("mapping delete = %+v", del)
+	}
+	for _, e := range h.store.audit {
+		for k, v := range e.Details {
+			if s, ok := v.(string); ok && strings.Contains(s, testServicePW) {
+				t.Fatalf("the bind password is in %s's %s", e.Action, k)
+			}
+		}
+	}
+}

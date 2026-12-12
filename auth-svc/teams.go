@@ -223,17 +223,39 @@ func (s *PostgresStore) ListTeamMembers(ctx context.Context, teamID uuid.UUID, a
 // membership the LDAP sync made becomes the admin's: sync leaves it alone
 // from then on.
 // ErrTeamNotFound, ErrNotFound (no such user).
-func (s *PostgresStore) PutTeamMember(ctx context.Context, teamID, userID uuid.UUID, role Role) (m TeamMember, added bool, err error) {
+// PutMemberResult says what PutTeamMember did, for the audit log: only a
+// change is an action.
+type PutMemberResult struct {
+	Added bool // a new member
+	// PrevRole is the role before; "" when Added.
+	PrevRole Role
+	// WasFromLDAP: the LDAP sync made the membership, and the admin has now
+	// taken it over (from_ldap is cleared).
+	WasFromLDAP bool
+}
+
+// Changed reports whether the put changed anything: a new member, another
+// role, or a membership taken over from the LDAP sync.
+func (r PutMemberResult) Changed(role Role) bool {
+	return r.Added || r.PrevRole != role || r.WasFromLDAP
+}
+
+func (s *PostgresStore) PutTeamMember(ctx context.Context, teamID, userID uuid.UUID, role Role) (m TeamMember, res PutMemberResult, err error) {
 	// xmax is 0 on a row this statement inserted and set on one it updated.
+	// prev reads the row as it was before the statement: every part of one
+	// statement sees the same snapshot.
 	err = s.db.QueryRow(ctx, `
-		WITH put AS (
+		WITH prev AS (
+			SELECT role, from_ldap FROM auth_svc.team_members WHERE team_id = $1 AND user_id = $2
+		), put AS (
 			INSERT INTO auth_svc.team_members (team_id, user_id, role) VALUES ($1, $2, $3)
 			ON CONFLICT (team_id, user_id) DO UPDATE SET role = EXCLUDED.role, from_ldap = FALSE
 			RETURNING user_id, role, added_at, xmax = 0 AS added
 		)
-		SELECT put.user_id, u.username, put.role, put.added_at, put.added
+		SELECT put.user_id, u.username, put.role, put.added_at, put.added,
+			COALESCE((SELECT role FROM prev), ''), COALESCE((SELECT from_ldap FROM prev), FALSE)
 		FROM put JOIN auth_svc.users u ON u.id = put.user_id`, teamID, userID, role).
-		Scan(&m.UserID, &m.Username, &m.Role, &m.AddedAt, &added)
+		Scan(&m.UserID, &m.Username, &m.Role, &m.AddedAt, &res.Added, &res.PrevRole, &res.WasFromLDAP)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" { // foreign key violation
 		// Only the team and user keys mean "not found". Any other one (the
@@ -241,15 +263,15 @@ func (s *PostgresStore) PutTeamMember(ctx context.Context, teamID, userID uuid.U
 		// fault and falls through.
 		switch pgErr.ConstraintName {
 		case "team_members_team_fkey":
-			return TeamMember{}, false, ErrTeamNotFound
+			return TeamMember{}, PutMemberResult{}, ErrTeamNotFound
 		case "team_members_user_fkey":
-			return TeamMember{}, false, ErrNotFound
+			return TeamMember{}, PutMemberResult{}, ErrNotFound
 		}
 	}
 	if err != nil {
-		return TeamMember{}, false, fmt.Errorf("put team member: %w", err)
+		return TeamMember{}, PutMemberResult{}, fmt.Errorf("put team member: %w", err)
 	}
-	return m, added, nil
+	return m, res, nil
 }
 
 // DeleteTeamMember removes the user from the team. ErrMemberNotFound.
