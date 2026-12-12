@@ -1,6 +1,6 @@
 // Package adminapi is git2's admin plane API (contracts/admin-api). Every
-// route needs the admin instance role; the accounts, teams and OIDC
-// providers themselves live in auth-svc, which owns the auth_svc schema.
+// route needs the admin instance role; the accounts, teams, OIDC providers
+// and LDAP settings themselves live in auth-svc, which owns the auth_svc schema.
 package adminapi
 
 import (
@@ -26,8 +26,12 @@ type Deps struct {
 	// Audit records every admin action and serves GET /admin/audit-log
 	// (FR-68, docs/design/audit-log-v0.md).
 	Audit authsvc.AuditStore
-	JWT   *authjwt.Manager
-	Redis *redis.Client
+	// LDAPStore and LDAP back /admin/ldap; when LDAPStore is nil those
+	// routes are not mounted. Settings cannot be saved without LDAP.Box.
+	LDAPStore LDAPStore
+	LDAP      authsvc.LDAPDirectory
+	JWT       *authjwt.Manager
+	Redis     *redis.Client
 }
 
 type Handler struct {
@@ -65,6 +69,15 @@ func (h *Handler) Mount(r chi.Router) {
 		r.With(read).Get("/oidc-providers/{provider_id}", h.GetOIDCProvider)
 		r.With(write).Patch("/oidc-providers/{provider_id}", h.UpdateOIDCProvider)
 		r.With(write).Delete("/oidc-providers/{provider_id}", h.DeleteOIDCProvider)
+
+		if h.deps.LDAPStore != nil {
+			r.With(read).Get("/ldap", h.GetLDAPSettings)
+			r.With(write).Put("/ldap", h.PutLDAPSettings)
+			r.With(write).Delete("/ldap", h.DeleteLDAPSettings)
+			r.With(read).Get("/ldap/group-mappings", h.ListLDAPGroupMappings)
+			r.With(write).Post("/ldap/group-mappings", h.CreateLDAPGroupMapping)
+			r.With(write).Delete("/ldap/group-mappings/{mapping_id}", h.DeleteLDAPGroupMapping)
+		}
 
 		// Read only: the log has no update or delete (FR-68).
 		r.With(read).Get("/audit-log", h.ListAuditLog)

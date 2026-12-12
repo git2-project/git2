@@ -43,6 +43,12 @@ type memStore struct {
 	// audit is the audit log; auditFail, when set, fails every write to it.
 	audit     []authsvc.AuditEntry
 	auditFail error
+	// ldap is the LDAP settings row (nil: none) and mappings its group
+	// mappings; teamFail fails them too.
+	ldap *authsvc.LDAPSettings
+	// ldapLinked plays auth_svc.ldap_identities having rows.
+	ldapLinked bool
+	mappings   []authsvc.LDAPGroupMapping
 }
 
 func newMemStore() *memStore {
@@ -245,12 +251,15 @@ func newHarness(t *testing.T) *harness {
 	return h
 }
 
-// setOIDC rebuilds the router with these OIDC settings.
+// setOIDC rebuilds the router with these OIDC settings, and LDAP with the
+// same key.
 func (h *harness) setOIDC(s authsvc.OIDCSettings) {
 	h.oidc = s
 	r := chi.NewRouter()
 	r.Route("/api", NewHandler(Deps{
 		Users: h.store, Teams: h.store, OIDCProviders: h.store, OIDC: s, Audit: h.store,
+		// As in cmd/git2: LDAP uses the same key.
+		LDAPStore: h.store, LDAP: authsvc.LDAPDirectory{Box: s.Box},
 		JWT: h.jwt, Redis: h.redis,
 	}).Mount)
 	// A route behind RequireAuth only, like every Dash route: it reads no
