@@ -932,11 +932,27 @@ func TestOIDCOff(t *testing.T) {
 	hd, _ := NewHandler(Deps{Users: h.store, Providers: h.store, OIDC: OIDCSettings{}, JWT: h.jwt, Redis: rdb})
 	r := chi.NewRouter()
 	r.Route("/api", hd.Mount)
-	for path, want := range map[string]int{"/api/auth/oidc/providers": http.StatusOK, "/api/auth/oidc/company/start": http.StatusSeeOther} {
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/auth/oidc/providers", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"providers":[]`) {
+		t.Errorf("providers: status %d body %s", rec.Code, rec.Body)
+	}
+
+	// Start goes back to the sign-in page of the plane it came from, with
+	// the reason, and begins no flow (#97 review).
+	for path, wantLoc := range map[string]string{
+		"/api/auth/oidc/company/start":                            "/sign-in?sso_error=failed",
+		"/api/auth/oidc/company/start?return_to=%2Fadmin%2Fusers": "/admin/sign-in?sso_error=failed",
+	} {
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-		if rec.Code != want || (want == http.StatusOK && !strings.Contains(rec.Body.String(), `"providers":[]`)) {
-			t.Errorf("%s: status %d body %s", path, rec.Code, rec.Body)
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != wantLoc {
+			t.Errorf("%s: status %d Location %q, want 303 %q", path, rec.Code, rec.Header().Get("Location"), wantLoc)
+		}
+	}
+	for _, k := range mr.Keys() {
+		if strings.HasPrefix(k, oidcStatePrefix) {
+			t.Errorf("OIDC off began a flow: %s", k)
 		}
 	}
 }
