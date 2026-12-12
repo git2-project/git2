@@ -21,6 +21,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Health of git2 and the services next to it
+         * @description The health dashboard (FR-69, UC-24). git2 itself comes first, then
+         *     git-svc and ci-svc, each with the dependencies it checks (FR-07).
+         *     Each service checks its own every 10 s; git2 reads git-svc's and
+         *     ci-svc's `/healthz` with a 3 s timeout on each request.
+         *
+         *     git2's own `/healthz` (no sign-in, outside `/api`) has the same
+         *     shape as one entry here without `name`: `{"status": "ok" |
+         *     "unhealthy", "checks": {"postgres": "up" | "down", "redis": ...},
+         *     "checked_at": ...}`, 200 when every check is up, 503 otherwise.
+         *
+         *     This route needs Postgres to check the caller's role, so while
+         *     git2's database is down it answers 503 and only `/healthz` tells.
+         */
+        get: operations["getHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users": {
         parameters: {
             query?: never;
@@ -549,6 +580,32 @@ export interface components {
             /** @default true */
             enabled: boolean;
         };
+        ServiceHealth: {
+            /**
+             * @example git2
+             * @example git-svc
+             * @example ci-svc
+             */
+            name: string;
+            /**
+             * @description `ok`: every check up. `unhealthy`: the service answers, but a
+             *     dependency is down (its `/healthz` said 503). `down`: its
+             *     `/healthz` could not be read (refused, timed out, another
+             *     status). `not_configured`: git2 has no address for it
+             *     (`CI_SVC_HEALTH_URL` unset).
+             * @enum {string}
+             */
+            status: "ok" | "unhealthy" | "down" | "not_configured";
+            /** @description The dependencies the service checks, such as `postgres`, `redis` and `bucket`. Empty when unknown. */
+            checks: {
+                [key: string]: "up" | "down";
+            };
+            /**
+             * Format: date-time
+             * @description When the service last checked them, or when git2 tried to read it. Null when not configured.
+             */
+            checked_at: string | null;
+        };
         LdapGroupMapping: {
             /** Format: uuid */
             id: string;
@@ -656,6 +713,32 @@ export interface operations {
                 content: {
                     "application/json": {
                         roles: components["schemas"]["Role"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every service, git2 first. Always 200; a service that cannot be read is `down`. */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        services: components["schemas"]["ServiceHealth"][];
                     };
                 };
             };

@@ -25,3 +25,16 @@ func TestExternalURL(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceURL(t *testing.T) {
+	for _, ok := range []string{"http://ci-svc:9092/healthz", "https://git-svc.internal", "http://localhost:9080/"} {
+		if _, err := serviceURL(ok); err != nil {
+			t.Errorf("%s: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"ci-svc:9092", "ftp://x", "http://", "http://u:p@ci-svc/healthz", "http://ci-svc/healthz?x=1", "http://ci-svc/#a"} {
+		if _, err := serviceURL(bad); err == nil {
+			t.Errorf("%s: accepted", bad)
+		}
+	}
+}

@@ -48,6 +48,13 @@ type Config struct {
 	// GitSvcGRPCAddr is git-svc's gRPC address (GIT_SVC_GRPC_ADDR), the same
 	// variable the gateway reads.
 	GitSvcGRPCAddr string
+	// GitSvcHealthURL is git-svc's /healthz on its Smart HTTP port: the
+	// gateway's GIT_SVC_HTTP_URL plus /healthz. The health dashboard reads it.
+	GitSvcHealthURL string
+	// CISvcHealthURL (CI_SVC_HEALTH_URL) is ci-svc's /healthz on its metrics
+	// port, such as http://ci-svc:9092/healthz (git2#93). Empty: the health
+	// dashboard lists ci-svc as not configured.
+	CISvcHealthURL string
 	// ExternalURL (GIT2_EXTERNAL_URL) is the address users type,
 	// scheme://host[:port] without a trailing slash; dash-api builds clone
 	// URLs from it. Required in prod; in dev it defaults to the gateway on
@@ -91,6 +98,17 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("TRUSTED_PROXY_CIDRS: %w", err)
 	}
 
+	gitHTTP, err := serviceURL(getenv("GIT_SVC_HTTP_URL", "http://localhost:9080"))
+	if err != nil {
+		return nil, fmt.Errorf("GIT_SVC_HTTP_URL: %w", err)
+	}
+	cfg.GitSvcHealthURL = strings.TrimSuffix(gitHTTP, "/") + "/healthz"
+	if v := os.Getenv("CI_SVC_HEALTH_URL"); v != "" {
+		if cfg.CISvcHealthURL, err = serviceURL(v); err != nil {
+			return nil, fmt.Errorf("CI_SVC_HEALTH_URL: %w", err)
+		}
+	}
+
 	if cfg.ExternalURL, err = externalURL(os.Getenv("GIT2_EXTERNAL_URL"), cfg.Environment); err != nil {
 		return nil, fmt.Errorf("GIT2_EXTERNAL_URL: %w", err)
 	}
@@ -125,6 +143,17 @@ func externalURL(raw, env string) (string, error) {
 		return "", fmt.Errorf("must be http(s)://<host>[:port], got %q", raw)
 	}
 	return strings.TrimSuffix(u.String(), "/"), nil
+}
+
+// serviceURL checks the address of another service on the instance
+// network: http or https and a host, no credentials, query or fragment.
+func serviceURL(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return "", fmt.Errorf("must be http(s)://<host>[:port][/path], without credentials, query or fragment")
+	}
+	return u.String(), nil
 }
 
 func getenv(key, fallback string) string {

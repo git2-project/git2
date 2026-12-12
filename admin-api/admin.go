@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	authsvc "github.com/git2-project/git2/auth-svc"
+	"github.com/git2-project/git2/internal/health"
 	"github.com/git2-project/git2/internal/httpx"
 	authjwt "github.com/git2-project/git2/internal/jwt"
 	"github.com/go-chi/chi/v5"
@@ -29,6 +30,8 @@ type Deps struct {
 	LDAP      authsvc.LDAPDirectory
 	JWT       *authjwt.Manager
 	Redis     *redis.Client
+	// Health backs /admin/health; nil, the route is not mounted.
+	Health *health.Board
 }
 
 type Handler struct {
@@ -46,6 +49,10 @@ func (h *Handler) Mount(r chi.Router) {
 		r.Use(authsvc.RequireAuth(h.deps.JWT, h.deps.Redis))
 
 		r.With(read).Get("/roles", h.ListRoles)
+
+		if h.deps.Health != nil {
+			r.With(read).Get("/health", h.GetHealth)
+		}
 
 		r.With(read).Get("/users", h.ListUsers)
 		r.With(write).Post("/users", h.CreateUser)

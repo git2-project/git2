@@ -375,3 +375,17 @@ h1 .admin-status {
   color: var(--g2-error-bg);
   background: var(--g2-error-text);
 }
+
+/* Health (WBS-11.2) */
+.admin-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-checks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

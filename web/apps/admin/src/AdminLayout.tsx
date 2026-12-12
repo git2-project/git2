@@ -3,7 +3,10 @@ import { NavLink, Outlet } from "react-router-dom";
 
 // Sections of Admin. Teams and Authentication (OIDC, LDAP) join as their
 // pages land; the API for them already exists.
-const sections = [{ to: "/users", label: "Users" }];
+const sections = [
+  { to: "/users", label: "Users" },
+  { to: "/health", label: "Health" },
+];
 
 // AdminLayout puts the section menu next to the page. Admin is for the admin
 // instance role only: everyone else gets an explanation instead of pages

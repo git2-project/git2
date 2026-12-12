@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createUser, getUser, listUsers, updateUser } from "./index";
+import { createUser, getHealth, getUser, listUsers, updateUser } from "./index";
 import { saveTokens } from "./tokens";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -68,5 +68,11 @@ describe("admin client", () => {
       status: 409,
       message: "the last active admin cannot be demoted or disabled",
     });
+  });
+
+  it("reads the health of every service", async () => {
+    fetchMock.mockResolvedValueOnce(json({ services: [{ name: "git2", status: "ok", checks: {}, checked_at: null }] }));
+    expect((await getHealth())[0].name).toBe("git2");
+    expect(calledURL().pathname).toBe("/api/admin/health");
   });
 });
