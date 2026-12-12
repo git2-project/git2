@@ -1,10 +1,9 @@
 import { ApiError, getUser, updateUser, type AdminUserDetail, type InstanceRole, type UpdateUserRequest } from "@git2/api";
-import { useAuth } from "@git2/ui";
+import { fullDate, timeAgo, useAuth } from "@git2/ui";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { ErrorView, Loading } from "../components/Status";
 import { errorText } from "../lib/errors";
-import { fullDate, timeAgo } from "../lib/format";
 import { RoleBadge, StatusBadge } from "./UsersPage";
 
 const notFound = "This user does not exist.";
@@ -44,8 +43,8 @@ export function UserPage() {
   }
 
   return (
-    <section className="admin-page admin-narrow">
-      <header className="admin-page-header">
+    <section className="g2-page g2-narrow">
+      <header className="g2-page-header">
         <p className="admin-crumb">
           <Link to="/users">Users</Link>
         </p>
@@ -140,21 +139,21 @@ function AccountForm({
   }
 
   return (
-    <form className="admin-card admin-form" onSubmit={onSubmit} noValidate>
+    <form className="admin-card g2-page-form" onSubmit={onSubmit} noValidate>
       <h2>Account</h2>
       {error && (
         <p className="g2-error" role="alert">
           {error}
         </p>
       )}
-      <div className="admin-field">
+      <div className="g2-field">
         <label htmlFor="user-username">Username</label>
         <input id="user-username" value={user.username} readOnly aria-describedby="user-username-hint" />
-        <p id="user-username-hint" className="g2-muted admin-hint">
+        <p id="user-username-hint" className="g2-muted g2-hint">
           Usernames are part of repository URLs and cannot be changed.
         </p>
       </div>
-      <div className="admin-field">
+      <div className="g2-field">
         <label htmlFor="user-email">Email</label>
         <input
           id="user-email"
@@ -166,7 +165,7 @@ function AccountForm({
           onChange={(e) => setEmail(e.target.value)}
         />
       </div>
-      <div className="admin-field">
+      <div className="g2-field">
         <label htmlFor="user-role">Role</label>
         <select
           id="user-role"
@@ -179,12 +178,12 @@ function AccountForm({
           <option value="admin">Admin</option>
         </select>
         {self && (
-          <p id="user-role-hint" className="g2-muted admin-hint">
+          <p id="user-role-hint" className="g2-muted g2-hint">
             You cannot change your own role. Another admin can.
           </p>
         )}
       </div>
-      <div className="admin-form-actions">
+      <div className="g2-form-actions">
         <button type="submit" className="g2-button g2-primary" disabled={!dirty || saving}>
           {saving ? "Saving…" : "Save changes"}
         </button>
@@ -220,7 +219,7 @@ function AccessForm({
 
   if (!user.is_active) {
     return (
-      <section className="admin-card admin-form">
+      <section className="admin-card g2-page-form">
         <h2>Account disabled</h2>
         <p>
           {user.username} cannot sign in, and their tokens are rejected. Enabling the account lets them sign in again.
@@ -231,7 +230,7 @@ function AccessForm({
             {error}
           </p>
         )}
-        <div className="admin-form-actions">
+        <div className="g2-form-actions">
           <button type="button" className="g2-button" disabled={saving} onClick={() => void apply(true)}>
             {saving ? "Enabling…" : "Enable account"}
           </button>
@@ -242,7 +241,7 @@ function AccessForm({
 
   if (self) {
     return (
-      <section className="admin-card admin-form">
+      <section className="admin-card g2-page-form">
         <h2>Disable account</h2>
         <p className="g2-muted">You cannot disable your own account. Another admin can.</p>
       </section>
@@ -250,7 +249,7 @@ function AccessForm({
   }
 
   return (
-    <section className="admin-card admin-form admin-danger-zone">
+    <section className="admin-card g2-page-form g2-danger-zone">
       <h2>Disable account</h2>
       <p>
         {user.username} is signed out everywhere at once, and their tokens, personal access tokens included, stop
@@ -261,10 +260,10 @@ function AccessForm({
           {error}
         </p>
       )}
-      <div className="admin-form-actions">
+      <div className="g2-form-actions">
         {confirming ? (
           <>
-            <button type="button" className="g2-button admin-danger" disabled={saving} onClick={() => void apply(false)}>
+            <button type="button" className="g2-button g2-danger" disabled={saving} onClick={() => void apply(false)}>
               {saving ? "Disabling…" : `Disable ${user.username}`}
             </button>
             <button type="button" className="g2-button" disabled={saving} onClick={() => setConfirming(false)}>
@@ -272,7 +271,7 @@ function AccessForm({
             </button>
           </>
         ) : (
-          <button type="button" className="g2-button admin-danger" onClick={() => setConfirming(true)}>
+          <button type="button" className="g2-button g2-danger" onClick={() => setConfirming(true)}>
             Disable account…
           </button>
         )}

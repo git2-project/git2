@@ -11,6 +11,9 @@ export default defineConfig({
   plugins: [react()],
   resolve: { dedupe: ["react", "react-dom", "react-router-dom"] },
   server: {
+    // Dash's /admin/ proxy targets 127.0.0.1. Listening there too keeps them
+    // on the same address where "localhost" resolves to ::1 only (#67).
+    host: "127.0.0.1",
     port: 5174,
     strictPort: true,
     hmr: { clientPort: 5174 },

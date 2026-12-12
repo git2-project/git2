@@ -1033,7 +1033,7 @@ export interface components {
              */
             updated_at: string;
             visibility: components["schemas"]["Visibility"];
-            /** @description The caller's level on this repository; at least `read`, since otherwise it is not shown. */
+            /** @description The caller's level on this repository; at least `read`, since otherwise it is not shown. With a personal access token, the level its scopes allow (`write` or `read`). */
             permission: components["schemas"]["Level"];
         };
         CreateRepositoryRequest: {

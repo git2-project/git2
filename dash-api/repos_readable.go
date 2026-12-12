@@ -100,7 +100,7 @@ func (h *Handler) listReadable(w http.ResponseWriter, r *http.Request, me, owner
 			continue
 		}
 		ra := RepoAccess{Visibility: rows[i].Visibility, Grant: rows[i].Grant}
-		page.Repositories = append(page.Repositories, toRepository(repo, userOwner(owner), h.deps.ExternalURL, ra.Visibility, ra.Level()))
+		page.Repositories = append(page.Repositories, toRepository(repo, userOwner(owner), h.deps.ExternalURL, ra.Visibility, CapByScopes(r.Context(), ra.Level())))
 	}
 	httpx.JSON(w, http.StatusOK, page)
 }

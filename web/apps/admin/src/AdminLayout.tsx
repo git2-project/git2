@@ -14,7 +14,7 @@ export function AdminLayout() {
 
   if (user && user.role !== "admin") {
     return (
-      <section className="admin-page admin-narrow">
+      <section className="g2-page g2-narrow">
         <h1>Admin is for administrators</h1>
         <p>
           You are signed in as <strong>{user.username}</strong>, which has the <strong>user</strong> role. Ask an
