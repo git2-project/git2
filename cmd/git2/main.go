@@ -141,9 +141,14 @@ func run(ctx context.Context, cfg *config.Config) error {
 		return fmt.Errorf("git-svc client: %w", err)
 	}
 	defer gitConn.Close()
+	// Repository access lives in dash-api's own schema, dash_api; teams come
+	// from auth-svc (docs/design/repo-access-v0.md).
+	dashStore := dashapi.NewPostgresStore(db)
 	dash, err := dashapi.NewHandler(dashapi.Deps{
 		Users:       store,
 		Teams:       store,
+		Store:       dashStore,
+		Access:      dashapi.NewAccess(dashStore, store),
 		Repos:       gitv1.NewRepositoryServiceClient(gitConn),
 		Refs:        gitv1.NewRefServiceClient(gitConn),
 		Commits:     gitv1.NewCommitServiceClient(gitConn),

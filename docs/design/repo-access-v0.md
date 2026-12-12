@@ -38,6 +38,8 @@ A user's level on a repository is the **highest** of:
 
 No match means no access. Disabled users never get this far: `RequireAuth` and the gateway's sign-in reject them first. Their grants stay in place, so enabling them again restores their access.
 
+**Teams synced from LDAP lag behind the directory.** LDAP sign-in (#65, [`ldap-v0.md`](ldap-v0.md)) syncs a user's team memberships from their groups only when they sign in. A user removed from a group keeps the team, and so keeps that team's repository grants, until their next LDAP sign-in. Sessions that refresh and personal access tokens never go through the directory, so for a user who only uses a token that may be never. To cut someone off at once, an admin disables the git2 account (FR-14), which ends every session and token. A periodic sync would close the gap; it is not in v0.
+
 Organization-owned repositories (WBS-3.1) add one more source: the user's role in the organization. Owners get `maintain`; members get access only through teams (see "Decided with this note", 1).
 
 ## Visibility
@@ -51,19 +53,26 @@ Organization-owned repositories (WBS-3.1) add one more source: the user's role i
 
 ## Storage
 
-Migration `009_dash_api_repo_access.sql` (007 and 008 are taken by open PRs; renumbered if needed at merge):
+Migration `012_dash_api_repo_access.sql` (007 to 011 are taken by open PRs: #53, #39–#41, #63, #64 and #65; renumbered if needed at merge, and `helpers/ci/check-migrations.sh origin/dev/main` shows any gap or clash):
 
 ```sql
 CREATE SCHEMA IF NOT EXISTS dash_api;
 
--- One row per repository dash-api created. repo_id is git-svc's ID; there is
--- no foreign key into git_svc, because each service owns its own schema.
+-- One row per repository dash-api created. repo_id and owner_id are
+-- git-svc's; there is no foreign key into git_svc, because each service owns
+-- its own schema. lower_name lets another owner's list be read and paged
+-- here (see "Who calls it"); git.v1 has no rename or transfer, so neither
+-- changes.
 CREATE TABLE IF NOT EXISTS dash_api.repositories (
     repo_id    UUID        PRIMARY KEY,
+    owner_id   UUID        NOT NULL,
+    lower_name TEXT        NOT NULL,
     visibility TEXT        NOT NULL DEFAULT 'private',
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT repositories_visibility_check CHECK (visibility IN ('private', 'internal'))
+    CONSTRAINT repositories_visibility_check CHECK (visibility IN ('private', 'internal')),
+    CONSTRAINT repositories_lower_name_check CHECK (lower_name <> '' AND lower_name = lower(lower_name)),
+    CONSTRAINT repositories_owner_name_key   UNIQUE (owner_id, lower_name)
 );
 
 -- A grant goes either to one user or to one team, never both.
@@ -130,7 +139,12 @@ Below `read` the gateway answers `404`, as it does today. A reader who pushes ge
 
 **ci-svc is never called for a repository the user cannot read.** Viewing pipelines needs `read`; cancel and retry need `write`.
 
-**The repository list** (`GET /api/repos`) returns only repositories the caller can read: owned, granted directly or through a team, or `internal`.
+**The repository list** (`GET /api/repos`) returns only repositories the caller can read: owned, granted directly or through a team, or `internal`. It takes two paths:
+
+- **The caller's own list** comes from git-svc's `ListRepositories` as it is. The owner can read every repository they own, so nothing is filtered, git-svc's page token may go to them, and repositories without a row are listed too.
+- **Another owner's list** comes from `dash_api.repositories`, with the access rule in the query, sorted by `lower_name` byte-wise (`COLLATE "C"`, git-svc's order for the owner's own list), and with a page token of dash-api's own (the last name of the page, which the caller could read). git-svc's `GetRepository` fills in each row. A row git-svc does not know, or knows under another owner, is left out of the page and logged; the row and its grants stay, so a wrong `NOT_FOUND` cannot cost a repository its grants. Only `DELETE /repos/{owner}/{repo}` drops a row.
+
+git-svc's page tokens are base64url JSON naming the last repository of their page, not encrypted (git2-codeplane, 29 Nov version note), so one never reaches a caller for a list that was filtered. The rule is then written twice, in `Level` and in the list query; a Postgres test checks that both agree for every case.
 
 ## Creating and deleting
 
@@ -140,7 +154,9 @@ Below `read` the gateway answers `404`, as it does today. A reader who pushes ge
 2. dash-api calls git-svc `CreateRepository`.
 3. dash-api inserts the `dash_api.repositories` row with the chosen visibility (default `private`).
 
-If step 3 fails, the repository exists without a row: it is private, and its owner can still use it and set its visibility again. Nothing becomes readable by accident.
+If step 3 fails, the repository exists without a row: it is private, and its owner can still use it and set its visibility again. Nothing becomes readable by accident. The create still answers 201, and the fault is logged. A row left behind by a deleted repository with the same owner and name is replaced in step 3, and its grants go with it.
+
+dash-api does not follow git-svc's `RepositoryCreated` / `RepositoryDeleted` events in v0. A missing row only takes access away, and a row left behind is cleaned up when it is next met, so the events would add a gRPC server, an inbox and Compose configuration to dash-api for no change in who can read what.
 
 **Delete** (`DELETE /api/repos/{owner}/{repo}`) needs `maintain` and the name typed back (FR-26). dash-api calls `DeleteRepository`, then deletes its row; the grants go with it (`ON DELETE CASCADE`). A new repository with the same name gets a new ID, so old grants never apply to it.
 

@@ -46,8 +46,11 @@ type Deps struct {
 	Refs    gitv1.RefServiceClient
 	Commits gitv1.CommitServiceClient
 
-	// Access decides a user's level on a repository. Nil means the v0 rule,
-	// where only the owner may use a repository.
+	// Store is dash-api's own schema, dash_api: visibility and grants.
+	Store RepoStore
+	// Access decides a user's level on a repository; cmd/git2 passes
+	// NewAccess(Store, Teams). Nil means only the owner may use a
+	// repository, which only tests rely on.
 	Access AccessChecker
 
 	JWT   *authjwt.Manager
@@ -67,9 +70,9 @@ type Handler struct {
 }
 
 func NewHandler(deps Deps) (*Handler, error) {
-	if deps.Users == nil || deps.Teams == nil || deps.Repos == nil || deps.Refs == nil ||
+	if deps.Users == nil || deps.Teams == nil || deps.Store == nil || deps.Repos == nil || deps.Refs == nil ||
 		deps.Commits == nil || deps.JWT == nil || deps.Redis == nil || deps.ExternalURL == "" {
-		return nil, errors.New("dashapi: Users, Teams, Repos, Refs, Commits, JWT, Redis and ExternalURL are required")
+		return nil, errors.New("dashapi: Users, Teams, Store, Repos, Refs, Commits, JWT, Redis and ExternalURL are required")
 	}
 	deps.ExternalURL = strings.TrimSuffix(deps.ExternalURL, "/")
 	access := deps.Access
