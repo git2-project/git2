@@ -10,7 +10,7 @@ from typing import Annotated
 import typer
 
 from git2cli import __version__
-from git2cli.localgit import GitCliRepo
+from git2cli.gitops import GitNotFound, GitRepo
 from git2cli.tui.app import Git2App
 
 app = typer.Typer(no_args_is_help=False, add_completion=False)
@@ -34,7 +34,12 @@ def root(
 ) -> None:
     """git2 on the command line. Run it with no arguments for the terminal UI."""
     if ctx.invoked_subcommand is None:
-        Git2App(local_repo=GitCliRepo.discover(Path.cwd())).run()
+        try:
+            local_repo = GitRepo.discover(Path.cwd())
+        except GitNotFound:
+            # The terminal UI still opens without Git; a Git operation says why it fails.
+            local_repo = None
+        Git2App(local_repo=local_repo).run()
 
 
 def main() -> None:

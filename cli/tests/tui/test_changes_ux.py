@@ -117,11 +117,11 @@ async def test_question_mark_toggles_the_help_panel(tmp_path):
 
 
 async def test_clean_tree_says_there_is_nothing_to_commit(tmp_path):
-    from git2cli.localgit import GitCliRepo
+    from git2cli.gitops import GitRepo
 
     from .gitrepo import make_repo
 
-    app = Git2App(local_repo=GitCliRepo.discover(make_repo(tmp_path)))
+    app = Git2App(local_repo=GitRepo.discover(make_repo(tmp_path)))
     async with app.run_test(size=SIZE) as pilot:
         await settle(app, pilot)
         assert "clean" in str(app.screen.query_one("#diff", Static).content).lower()
