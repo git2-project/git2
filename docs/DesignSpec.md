@@ -560,8 +560,8 @@ erDiagram
 
 *Figure 3.2-2. Schema `backup_svc`, designed from `backup.v1`. The migration is git2 #99 and lands with WBS-12.3.*
 
-- A partial unique index keeps at most one snapshot in `PENDING` or `RUNNING`. A second `CreateSnapshot` gets `ABORTED`.
-- The bucket, its credentials and the age recipient stay in `git2.yaml`, not in rows, so admin-api never sees them and the private key is never stored (NFR-05).
+- At most one snapshot is `PENDING` or `RUNNING`. The same `request_id` returns that snapshot. A different `CreateSnapshot` gets `ABORTED`.
+- Bucket credentials and the age private key stay in `git2.yaml` and are not returned. The public recipient is stored on the snapshot and shown read-only with the destination (FR-65, NFR-05).
 
 Format version 1 (`docs/api/snapshot-format.md` in git2-deploy):
 
@@ -585,7 +585,7 @@ backups/latest            the newest succeeded snapshot, written last
 | Snapshot format v1 | the writer; `git2ctl restore` reads it | No RPC. A restore works with no instance running |
 | `git2ctl` | operators | `install` and `upgrade` are built; `restore` comes with WBS-12.3 |
 
-Git over HTTPS is HTTP Basic (password or personal access token). The gateway answers `401` for a bad, expired, revoked or tampered token, before git2 core (FR-03); `404`, never `403`, for a hidden repository; `429` with `Retry-After` after 30 Git failures per IP or 100 per username in 10 minutes; and `503`, never `401`, on a database, Redis or upstream fault (NFR-22). A Redis fault still checks the token's signature and expiry. backup-svc does not authorize: admin-api does. API rate limits (FR-05, WBS-1.4) are not built.
+The API needs an access token or a personal access token (FR-03). Git over HTTPS is HTTP Basic with the username and password until personal access tokens exist (FR-27). The gateway answers `401` for a missing, expired or tampered token, and for a revoked one when Redis answers, before git2 core; `404`, never `403`, for a hidden repository; and `429` with `Retry-After` after 30 Git failures per IP or 100 per username in 10 minutes. A database or upstream fault is `503`, never `401` (NFR-22). A Redis fault fails open: signature and expiry are still checked, and revocation and the Git sign-in limit are skipped. backup-svc does not authorize: admin-api does. API rate limits (FR-05, WBS-1.4) are not built.
 
 #### 3.2.5 Dynamic behaviour
 
@@ -626,7 +626,7 @@ A run is `PENDING`, then `RUNNING`, then `SUCCEEDED` or `FAILED`, with a reason 
 | FR-74 | Snapshot row: state, size, failure reason. The Console is Admin | 3.2.3 |
 | FR-75, FR-76, NFR-23 | Restore checks checksums, then writes. The command is WBS-12.3 | 3.2.5 |
 | FR-77, FR-78, FR-79, NFR-25 | `git2ctl install` and `upgrade`; Compose and Helm | 3.2.2, 3.2.5 |
-| NFR-21, NFR-22 | Redis is not durable; a fault is 503, never 401 | 3.2.2, 3.2.4 |
+| NFR-21, NFR-22 | Redis is not durable. A database or upstream fault is 503, never 401; a Redis fault fails open | 3.2.2, 3.2.4 |
 
 **Still to build:**
 
