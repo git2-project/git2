@@ -55,21 +55,10 @@
   min-width: 0;
 }
 
-/* Page layout */
+/* Page layout: on top of @git2/ui's .g2-page, a title can carry badges. */
 
-.admin-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-
-.admin-narrow {
-  max-width: 640px;
-}
-
-.admin-page h1,
-.admin-page-header h1 {
+.g2-page h1,
+.g2-page-header h1 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -79,38 +68,13 @@
   font-weight: 600;
 }
 
-.admin-page-header p {
-  margin: 4px 0 0;
-}
-
-.admin-page-header-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
 .admin-crumb {
   margin: 0 0 4px;
   font-size: 14px;
 }
 
-.admin-loading {
-  margin: 12px 0;
-}
-
-.admin-nowrap {
-  white-space: nowrap;
-}
-
 .admin-break {
   overflow-wrap: anywhere;
-}
-
-.admin-empty {
-  padding: 32px 16px;
-  text-align: center;
 }
 
 .admin-sr-only {
@@ -122,22 +86,7 @@
   white-space: nowrap;
 }
 
-/* A link styled as a button reads as a button, as in Dash. */
-a.g2-button {
-  display: inline-block;
-  color: var(--g2-text);
-  text-decoration: none;
-}
-
-a.g2-button.g2-primary {
-  color: var(--g2-primary-text);
-}
-
-a.g2-button.g2-primary:hover {
-  filter: brightness(1.08);
-}
-
-/* Badges */
+/* A link styled as a button reads as a button, as in Dash. *//* Badges */
 
 .admin-badge {
   display: inline-block;
@@ -201,9 +150,7 @@ h1 .admin-status {
 }
 
 .admin-filters input,
-.admin-filters select,
-.admin-field input:not([type="radio"]),
-.admin-field select {
+.admin-filters select {
   width: 100%;
   min-width: 0;
   padding: 8px 10px;
@@ -224,17 +171,10 @@ h1 .admin-status {
 }
 
 .admin-filters input:focus-visible,
-.admin-filters select:focus-visible,
-.admin-field input:not([type="radio"]):focus-visible,
-.admin-field select:focus-visible {
+.admin-filters select:focus-visible {
   border-color: var(--g2-primary);
   outline: none;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--g2-primary) 18%, transparent);
-}
-
-.admin-field input[readonly],
-.admin-field select:disabled {
-  color: var(--g2-muted);
 }
 
 .admin-table {
@@ -298,34 +238,8 @@ h1 .admin-status {
   margin: 0;
 }
 
-.admin-form {
-  display: grid;
-  gap: 16px;
-}
-
-.admin-form.admin-card h2 {
+.g2-page-form.admin-card h2 {
   margin: 0;
-}
-
-.admin-field {
-  display: grid;
-  gap: 6px;
-}
-
-.admin-field label,
-.admin-field legend {
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.admin-input-row {
-  display: flex;
-  gap: 8px;
-}
-
-.admin-hint {
-  margin: 0;
-  font-size: 13px;
 }
 
 .admin-choice {
@@ -346,13 +260,6 @@ h1 .admin-status {
   font-weight: 400;
 }
 
-
-.admin-form-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
 .admin-plain-list {
   display: grid;
   gap: 6px;
@@ -361,17 +268,8 @@ h1 .admin-status {
   list-style: none;
 }
 
-.admin-danger-zone {
+/* A card that is a danger zone keeps the red border over the card's own. */
+.admin-card.g2-danger-zone {
   border-color: var(--g2-error-text);
 }
 
-.admin-danger {
-  color: var(--g2-error-text);
-  border-color: var(--g2-error-text);
-  font-weight: 600;
-}
-
-.admin-danger:not(:disabled):hover {
-  color: var(--g2-error-bg);
-  background: var(--g2-error-text);
-}

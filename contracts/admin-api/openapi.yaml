@@ -3,10 +3,11 @@ info:
   title: git2 admin-api
   version: 0.1.0-draft
   description: |
-    The admin plane: users, roles and teams (WBS-3.1), and the OIDC
-    providers for single sign-on (WBS-4.1). Every operation is implemented.
-    Design notes: docs/design/identity-v0.md and
-    docs/design/oidc-v0.md.
+    The admin plane: users, roles and teams (WBS-3.1), the OIDC providers
+    for single sign-on (WBS-4.1), and the LDAP directory with its
+    group-to-team mappings (WBS-4.2). Every operation is implemented.
+    Design notes: docs/design/identity-v0.md, docs/design/oidc-v0.md and
+    docs/design/ldap-v0.md.
 
     Every operation needs the `admin` instance role (Requirements
     Specification FR-08, UT-03). The role is read from the database on every request, so a change takes
@@ -27,6 +28,7 @@ tags:
   - name: users
   - name: teams
   - name: oidc
+  - name: ldap
 
 paths:
   /admin/roles:
@@ -431,6 +433,170 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /admin/ldap:
+    get:
+      tags: [ldap]
+      operationId: getLdapSettings
+      summary: The LDAP directory settings
+      responses:
+        '200':
+          description: The settings.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LdapSettings' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`LDAP is not configured`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    put:
+      tags: [ldap]
+      operationId: putLdapSettings
+      summary: Save the LDAP directory settings
+      description: |
+        Creates or replaces the one directory of the instance (UC-05 step 3).
+        Before saving, git2 binds as `bind_dn` and runs a sample search in
+        `user_base_dn` and, if set, `group_base_dn` (FR-23). If any step
+        fails, nothing is saved and the 400 says which step and why
+        (UC-05 E2).
+
+        Empty optional fields get the defaults shown, which fit OpenLDAP.
+        `ldap://` needs `start_tls`, except on localhost or outside prod. With
+        `enabled: false` nothing is checked, so LDAP can be turned off while
+        the directory is down.
+
+        `bind_password` may be left out to keep the stored one, but only
+        while `url`, `start_tls` and `bind_dn` are unchanged; otherwise the
+        answer is 400 `bind_password is required when url, start_tls or
+        bind_dn change`, before anything is dialled. The stored password
+        never goes to another server. It is stored encrypted with
+        `GIT2_SECRET_KEY`; without that key the answer is 503.
+
+        `id_attribute` cannot change while accounts are linked to directory
+        entries (409); delete the settings first.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PutLdapSettingsRequest' }
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LdapSettings' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: '`id_attribute cannot change while accounts are linked to directory entries; delete the LDAP settings first`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    delete:
+      tags: [ldap]
+      operationId: deleteLdapSettings
+      summary: Turn LDAP sign-in off and forget the settings
+      description: |
+        Also forgets which account belongs to which directory entry. The
+        accounts and the group mappings stay; team memberships made by the
+        sync stay as they are, and nothing is revoked: sessions and PATs of
+        accounts made through LDAP keep working. To cut someone off,
+        disable the account.
+      responses:
+        '204':
+          description: Deleted.
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: '`LDAP is not configured`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /admin/ldap/group-mappings:
+    get:
+      tags: [ldap]
+      operationId: listLdapGroupMappings
+      summary: Which LDAP groups put their members in which teams
+      responses:
+        '200':
+          description: All mappings, by group DN, then team name. No paging.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mappings]
+                properties:
+                  mappings:
+                    type: array
+                    items: { $ref: '#/components/schemas/LdapGroupMapping' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    post:
+      tags: [ldap]
+      operationId: createLdapGroupMapping
+      summary: Map an LDAP group to a team
+      description: |
+        UC-05 step 5, FR-24. At each LDAP sign-in, a member of `group_dn` is
+        put in the team with `role`. When several of a user's groups map to
+        the same team, `maintainer` wins. A user who is no longer in any
+        mapped group of a team is removed from it at their next sign-in.
+        Memberships an admin made or changed are never touched by the sync.
+
+        The DN is stored normalized (lowercase, no spaces between RDNs), so
+        `CN=Devs, OU=Groups,DC=example,DC=org` and
+        `cn=devs,ou=groups,dc=example,dc=org` are the same group.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateLdapGroupMappingRequest' }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LdapGroupMapping' }
+        '400':
+          description: Invalid DN or role, or `team_id` names no team.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: This group is already mapped to this team.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /admin/ldap/group-mappings/{mapping_id}:
+    parameters:
+      - name: mapping_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [ldap]
+      operationId: deleteLdapGroupMapping
+      summary: Remove a mapping
+      description: The memberships it made are removed at each member's next LDAP sign-in.
+      responses:
+        '204':
+          description: Deleted.
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     bearer:
@@ -720,3 +886,112 @@ components:
         client_id: { type: string, minLength: 1, maxLength: 255 }
         client_secret: { type: string, minLength: 1, maxLength: 1024, writeOnly: true }
         enabled: { type: boolean }
+
+    LdapSettings:
+      type: object
+      required: [url, start_tls, bind_dn, has_bind_password, user_base_dn, user_filter, username_attribute,
+        email_attribute, id_attribute, group_base_dn, group_filter, group_member_attribute, enabled,
+        created_at, updated_at]
+      properties:
+        url: { type: string, examples: ['ldaps://ldap.example.org'] }
+        start_tls: { type: boolean }
+        bind_dn: { type: string }
+        has_bind_password:
+          type: boolean
+          description: The password itself is never returned.
+        user_base_dn: { type: string }
+        user_filter: { type: string }
+        username_attribute: { type: string }
+        email_attribute: { type: string }
+        id_attribute: { type: string }
+        group_base_dn:
+          type: string
+          description: Empty when groups are not read; then no team is synced.
+        group_filter: { type: string }
+        group_member_attribute: { type: string }
+        enabled: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    PutLdapSettingsRequest:
+      type: object
+      additionalProperties: false
+      required: [url, bind_dn, user_base_dn]
+      properties:
+        url:
+          type: string
+          maxLength: 2048
+          description: '`ldaps://host[:port]`, or `ldap://host[:port]` with `start_tls` (plain `ldap://` only on localhost, or when the instance runs outside prod); nothing after the host.'
+        start_tls:
+          type: boolean
+          default: false
+          description: Upgrade an `ldap://` connection with StartTLS. Not allowed with `ldaps://`.
+        bind_dn:
+          type: string
+          maxLength: 1024
+          description: The service account that searches the directory.
+        bind_password:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          writeOnly: true
+          description: Required the first time; left out, the stored one is kept.
+        user_base_dn: { type: string, maxLength: 1024 }
+        user_filter:
+          type: string
+          maxLength: 1024
+          default: '(objectClass=person)'
+          description: An LDAP filter in parentheses. Users must also match it to sign in.
+        username_attribute:
+          type: string
+          default: uid
+          description: What users type as their username. `sAMAccountName` on Active Directory.
+        email_attribute: { type: string, default: mail }
+        id_attribute:
+          type: string
+          default: entryUUID
+          description: |
+            A value that never changes for an entry, which links it to its
+            account. `objectGUID` on Active Directory. Cannot change while
+            accounts are linked.
+        group_base_dn:
+          type: string
+          maxLength: 1024
+          default: ''
+          description: Where groups are searched. Empty to not read groups.
+        group_filter:
+          type: string
+          maxLength: 1024
+          default: '(|(objectClass=groupOfNames)(objectClass=group))'
+          description: |
+            Nested groups are not followed. To read groupOfUniqueNames, add
+            it here and set `group_member_attribute` to `uniqueMember`.
+        group_member_attribute:
+          type: string
+          default: member
+          description: The group attribute holding member DNs. `uniqueMember` for groupOfUniqueNames.
+        enabled: { type: boolean, default: true }
+
+    LdapGroupMapping:
+      type: object
+      required: [id, group_dn, team_id, team_name, role, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        group_dn:
+          type: string
+          description: Normalized.
+        team_id: { type: string, format: uuid }
+        team_name: { type: string }
+        role: { $ref: '#/components/schemas/TeamRole' }
+        created_at: { type: string, format: date-time }
+
+    CreateLdapGroupMappingRequest:
+      type: object
+      additionalProperties: false
+      required: [group_dn, team_id]
+      properties:
+        group_dn: { type: string, maxLength: 1024 }
+        team_id: { type: string, format: uuid }
+        role:
+          allOf: [{ $ref: '#/components/schemas/TeamRole' }]
+          default: member

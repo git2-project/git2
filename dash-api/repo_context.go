@@ -78,6 +78,8 @@ func (h *Handler) resolveRepo(next http.Handler) http.Handler {
 			writeUnavailable(w, r, "check repository access", err)
 			return
 		}
+		// A PAT can do no more than its scopes allow (repo-access v0, 3).
+		level = CapByScopes(ctx, level)
 		if level < LevelRead {
 			httpx.Error(w, http.StatusNotFound, msgRepoNotFound)
 			return

@@ -11,7 +11,12 @@ import { UsersPage } from "./pages/UsersPage";
 const when = "2026-11-27T10:00:00Z";
 let signedIn: User = { id: "me", email: "root@example.com", username: "root", role: "admin", created_at: when };
 
-vi.mock("@git2/ui", () => ({ useAuth: () => ({ user: signedIn }) }));
+// Only useAuth is faked; the rest of the kit (Loading, ErrorView, timeAgo) is
+// the real one.
+vi.mock("@git2/ui", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@git2/ui")>()),
+  useAuth: () => ({ user: signedIn }),
+}));
 
 function adminUser(over: Partial<AdminUser> = {}): AdminUser {
   return {
