@@ -2,7 +2,9 @@ package gateway
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net/http"
@@ -127,6 +129,7 @@ func TestGitForwardsByIDWithTheUserAndWithoutThePassword(t *testing.T) {
 	g := newGitFixture(t)
 	hdr := basic("Deniz", gitPassword)
 	hdr[headerUserID] = uuid.NewString() // a client claiming another user
+	hdr[headerRepoRole] = "maintain"     // a client claiming a higher role
 	hdr["X-Real-IP"] = "10.0.0.1"
 
 	rec := g.do(t, http.MethodGet, "/Deniz/API.git/info/refs?service=git-upload-pack", hdr)
@@ -146,6 +149,9 @@ func TestGitForwardsByIDWithTheUserAndWithoutThePassword(t *testing.T) {
 	}
 	if got.Header.Get(headerUserID) != g.creds.user.ID.String() {
 		t.Errorf("%s = %q, want the signed-in user %s", headerUserID, got.Header.Get(headerUserID), g.creds.user.ID)
+	}
+	if got.Header.Get(headerRepoRole) != "write" {
+		t.Errorf("%s = %q, want write: the owner capped by a write token", headerRepoRole, got.Header.Get(headerRepoRole))
 	}
 	if got.Header.Get("Authorization") != "" {
 		t.Error("the client's password reached git-svc")
@@ -175,7 +181,7 @@ func TestGitOnlyTheOwnerReachesARepository(t *testing.T) {
 
 func TestGitServesOnlySmartHTTPPaths(t *testing.T) {
 	g := newGitFixture(t)
-	for _, p := range []string{"/deniz/api.git/config", "/deniz/api.git/objects/info/packs", "/deniz/api.git/HEAD"} {
+	for _, p := range []string{"/deniz/api.git/config", "/deniz/api.git/objects/info/packs", "/deniz/api.git/HEAD", "/deniz/api.git/info/lfs/locks"} {
 		if rec := g.do(t, http.MethodGet, p, basic("deniz", gitPassword)); rec.Code != http.StatusNotFound {
 			t.Errorf("%s: status %d, want 404", p, rec.Code)
 		}
@@ -438,4 +444,160 @@ func TestGitPushNeedsTheWriteScope(t *testing.T) {
 	if rec := g.do(t, http.MethodPost, "/deniz/api.git/git-receive-pack", write); rec.Code != http.StatusOK {
 		t.Fatalf("push with a write token: status %d, want 200: %s", rec.Code, rec.Body)
 	}
+	calls := g.gitSvc.calls()
+	if got := calls[len(calls)-1].Header.Get(headerRepoRole); got != "write" {
+		t.Fatalf("push %s = %q, want write", headerRepoRole, got)
+	}
 }
+
+const lfsOID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+func (g *gitFixture) send(t *testing.T, method, target string, hdr map[string]string, body []byte) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, target, bytes.NewReader(body))
+	req.RemoteAddr = "203.0.113.7:51234"
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	g.h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestGitRoleFailureIs503AndIsNotForwarded(t *testing.T) {
+	g := newGitFixture(t)
+	svc, _ := url.Parse(g.gitSvc.srv.URL)
+	g.fixture = newFixture(t, func(d *Deps) {
+		d.Git = &GitDeps{
+			Creds: g.creds, Repos: g.repos, Limiter: NewSignInLimiter(d.Redis), GitSvc: svc,
+			Level: func(uuid.UUID, uuid.UUID, []authsvc.Scope) (string, error) {
+				return "", errors.New("rules unreadable")
+			},
+		}
+	})
+	rec := g.do(t, http.MethodPost, "/deniz/api.git/git-receive-pack", basic("deniz", gitPassword))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status %d, want 503 when the role cannot be decided", rec.Code)
+	}
+	if n := len(g.gitSvc.calls()); n != 0 {
+		t.Fatalf("git-svc got %d requests after a role failure", n)
+	}
+}
+
+func TestLFSRoutes(t *testing.T) {
+	oidPath := "/deniz/api.git/info/lfs/objects/" + lfsOID
+	batch := "/deniz/api.git/info/lfs/objects/batch"
+	read := basic("deniz", gitReadToken)
+	write := basic("deniz", gitPassword)
+
+	t.Run("download with a read token", func(t *testing.T) {
+		g := newGitFixture(t)
+		body := []byte(`{"operation":"download","objects":[]}`)
+		rec := g.send(t, http.MethodPost, batch, read, body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d, want 200: %s", rec.Code, rec.Body)
+		}
+		got := g.gitSvc.calls()[0]
+		if got.URL.Path != "/"+g.repos.id.String()+".git/info/lfs/objects/batch" {
+			t.Fatalf("path = %q", got.URL.Path)
+		}
+		if got.Header.Get(headerRepoRole) != "read" {
+			t.Fatalf("role = %q, want read", got.Header.Get(headerRepoRole))
+		}
+		if want := "http://example.com/deniz/api.git"; got.Header.Get(headerRepoURL) != want {
+			t.Fatalf("repo url = %q, want %q", got.Header.Get(headerRepoURL), want)
+		}
+		if !bytes.Equal(g.gitSvc.body(0), body) {
+			t.Fatalf("batch body = %q", g.gitSvc.body(0))
+		}
+		if rec := g.do(t, http.MethodGet, oidPath, read); rec.Code != http.StatusOK {
+			t.Fatalf("object download: status %d, want 200", rec.Code)
+		}
+	})
+
+	t.Run("upload needs write", func(t *testing.T) {
+		g := newGitFixture(t)
+		before := len(g.gitSvc.calls())
+		rec := g.send(t, http.MethodPost, batch, read, []byte(`{"operation":"upload"}`))
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("batch upload with a read token: status %d, want 403", rec.Code)
+		}
+		rec = g.send(t, http.MethodPut, oidPath, read, []byte("object"))
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("object upload with a read token: status %d, want 403", rec.Code)
+		}
+		if n := len(g.gitSvc.calls()) - before; n != 0 {
+			t.Fatalf("git-svc got %d uploads from a read-only token", n)
+		}
+		payload := bytes.Repeat([]byte("x"), 128<<10)
+		rec = g.send(t, http.MethodPut, oidPath, write, payload)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("object upload: status %d, want 200: %s", rec.Code, rec.Body)
+		}
+		if got := g.gitSvc.body(0); !bytes.Equal(got, payload) {
+			t.Fatalf("uploaded %d bytes, want %d", len(got), len(payload))
+		}
+	})
+
+	t.Run("a client cannot choose the repo url", func(t *testing.T) {
+		g := newGitFixture(t)
+		hdr := write
+		hdr[headerRepoURL] = "https://evil.example/other/repo.git"
+		req := httptest.NewRequest(http.MethodGet, oidPath, nil)
+		req.RemoteAddr = "203.0.113.7:51234"
+		req.Host = "git.example.com"
+		req.TLS = &tls.ConnectionState{}
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		g.h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d, want 200: %s", rec.Code, rec.Body)
+		}
+		if want := "https://git.example.com/deniz/api.git"; g.gitSvc.calls()[0].Header.Get(headerRepoURL) != want {
+			t.Fatalf("repo url = %q, want %q", g.gitSvc.calls()[0].Header.Get(headerRepoURL), want)
+		}
+	})
+
+	t.Run("invalid batch json is forwarded", func(t *testing.T) {
+		g := newGitFixture(t)
+		rec := g.send(t, http.MethodPost, batch, read, []byte(`not json`))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d, want the body forwarded for git-svc to refuse", rec.Code)
+		}
+	})
+
+	t.Run("an unreadable batch is not forwarded", func(t *testing.T) {
+		g := newGitFixture(t)
+		req := httptest.NewRequest(http.MethodPost, batch, errBody{})
+		req.RemoteAddr = "203.0.113.7:51234"
+		req.ContentLength = -1
+		for k, v := range read {
+			req.Header.Set(k, v)
+		}
+		rec := httptest.NewRecorder()
+		g.h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("status %d, want 503", rec.Code)
+		}
+		if n := len(g.gitSvc.calls()); n != 0 {
+			t.Fatalf("git-svc got %d requests", n)
+		}
+	})
+
+	t.Run("not an object id", func(t *testing.T) {
+		g := newGitFixture(t)
+		if rec := g.do(t, http.MethodGet, "/deniz/api.git/info/lfs/objects/abcd", read); rec.Code != http.StatusNotFound {
+			t.Fatalf("status %d, want 404", rec.Code)
+		}
+		if g.creds.calls.Load() != 0 {
+			t.Fatal("credentials were checked for a path that is not an object")
+		}
+	})
+}
+
+type errBody struct{}
+
+func (errBody) Read([]byte) (int, error) { return 0, errors.New("unreadable") }
+func (errBody) Close() error             { return nil }

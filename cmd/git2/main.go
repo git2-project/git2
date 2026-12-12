@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -34,6 +35,13 @@ import (
 )
 
 func main() {
+	// Before flag parsing and config.Load: Load requires Postgres, Redis and
+	// the JWT secret, and the image has no shell or wget. Compose calls
+	// `git2 health`, which only asks the process whether it is serving.
+	if len(os.Args) > 1 && os.Args[1] == "health" {
+		os.Exit(probeHealth())
+	}
+
 	portFlag := flag.String("port", "", "override SERVER_PORT env")
 	flag.Parse()
 
@@ -161,6 +169,14 @@ func run(ctx context.Context, cfg *config.Config) error {
 	r.Use(realip.FromTrusted(cfg.TrustedProxies), middleware.RequestID, middleware.Logger, middleware.Recoverer, middleware.Timeout(30*time.Second))
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	// Liveness. Readiness stays /healthz; git2#111 makes that report Postgres
+	// and Redis. A liveness probe on /healthz would then restart the pod
+	// during a database outage.
+	r.Get("/livez", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "ok\n")
 	})
 	r.Route("/api", func(r chi.Router) {
 		auth.Mount(r)

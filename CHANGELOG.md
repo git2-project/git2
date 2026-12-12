@@ -7,6 +7,9 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 ## [Unreleased]
 
 ### Added
+- gateway: `X-Git2-Repo-Role` on every Git request (the owner's level capped by the token: a write token sends `write`), and 503 without forwarding when the level cannot be decided
+- gateway: Git LFS batch (`POST .../info/lfs/objects/batch`) and object download and upload, with `X-Git2-Repo-Url` set from the connection; an upload and a batch `"operation":"upload"` need the write scope, and object bodies are streamed
+- git2: `git2 health` checks local `/healthz` for the distroless image, and `/livez` answers 200 while the process is serving so a liveness probe does not use `/healthz`
 - dev: `helpers/dev/ldap/seed.ldif` and its README, an OpenLDAP seed (people, groups, the service account) for trying LDAP sign-in and for an end-to-end test; `auth-svc/ldap_seed_test.go` keeps it in step with the code
 - docs: the Dash lane's section of the Software Design Report (WBS-18.6) in `docs/reports/software-design-dash.md`: components and why dash-api decides repository access, the `dash_api` schema with merge requests, the REST groups and the gRPC calls behind them, a repository request, merging a merge request and following a live log, failures and quality attributes
 - web: Admin users screens (WBS-3.1): a section menu, the user list (search by username or email, role and status filters, paging), a new-user form, and a user page to change email and role, see teams, and disable or enable the account with a confirmation. Accounts without the admin role see an explanation instead of the pages

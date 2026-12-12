@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -21,18 +22,21 @@ const testSecret = "test-secret-at-least-32-characters-long"
 
 // upstream records what git2 core would receive.
 type upstream struct {
-	mu   sync.Mutex
-	got  []*http.Request
-	srv  *httptest.Server
-	wait time.Duration
+	mu     sync.Mutex
+	got    []*http.Request
+	bodies [][]byte
+	srv    *httptest.Server
+	wait   time.Duration
 }
 
 func newUpstream(t *testing.T) *upstream {
 	t.Helper()
 	u := &upstream{}
 	u.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
 		u.mu.Lock()
 		u.got = append(u.got, r.Clone(r.Context()))
+		u.bodies = append(u.bodies, b)
 		wait := u.wait
 		u.mu.Unlock()
 		if wait > 0 {
@@ -55,6 +59,15 @@ func (u *upstream) calls() []*http.Request {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return append([]*http.Request(nil), u.got...)
+}
+
+func (u *upstream) body(i int) []byte {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if i < 0 || i >= len(u.bodies) {
+		return nil
+	}
+	return append([]byte(nil), u.bodies[i]...)
 }
 
 type fixture struct {
