@@ -3,7 +3,10 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import "./admin.css";
 import { AdminLayout } from "./AdminLayout";
 import { adminIntro } from "./intro";
+import { NewTeamPage } from "./pages/NewTeamPage";
 import { NewUserPage } from "./pages/NewUserPage";
+import { TeamPage } from "./pages/TeamPage";
+import { TeamsPage } from "./pages/TeamsPage";
 import { UserPage } from "./pages/UserPage";
 import { UsersPage } from "./pages/UsersPage";
 
@@ -22,6 +25,9 @@ export function App() {
             <Route path="users" element={<UsersPage />} />
             <Route path="users/new" element={<NewUserPage />} />
             <Route path="users/:id" element={<UserPage />} />
+            <Route path="teams" element={<TeamsPage />} />
+            <Route path="teams/new" element={<NewTeamPage />} />
+            <Route path="teams/:id" element={<TeamPage />} />
           </Route>
         </Route>
       </Route>

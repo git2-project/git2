@@ -814,11 +814,18 @@ components:
 
     TeamMember:
       type: object
-      required: [user, role, added_at]
+      required: [user, role, added_at, from_ldap]
       properties:
         user: { $ref: '#/components/schemas/UserRef' }
         role: { $ref: '#/components/schemas/TeamRole' }
         added_at: { type: string, format: date-time }
+        from_ldap:
+          type: boolean
+          description: |
+            The LDAP sync made this membership and keeps it in step with the
+            directory: removed, it comes back at the user's next LDAP sign-in
+            while their group still maps to the team. A PUT by an admin takes
+            it over (false from then on). docs/design/ldap-v0.md.
 
     TeamMemberPage:
       type: object

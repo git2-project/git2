@@ -170,6 +170,7 @@ func (s *memStore) PutTeamMember(_ context.Context, teamID, userID uuid.UUID, ro
 		m = authsvc.TeamMember{UserID: userID, Username: s.users[ui].Username, AddedAt: time.Now()}
 	}
 	m.Role = role
+	m.FromLDAP = false // an admin's PUT takes a synced membership over
 	s.members[teamID][userID] = m
 	return m, !existed, nil
 }
@@ -462,5 +463,24 @@ func TestTeamDatabaseFaultIsNotUnauthorized(t *testing.T) {
 		if rec := h.do(http.MethodGet, p, h.adminToken, nil); rec.Code != http.StatusServiceUnavailable {
 			t.Errorf("GET %s: status %d, want 503", p, rec.Code)
 		}
+	}
+}
+
+// The member list says which memberships the LDAP sync keeps, so Admin can
+// say that removing one does not last; an admin's PUT takes it over.
+func TestTeamMembersShowLDAPMemberships(t *testing.T) {
+	h := newHarness(t)
+	ada := h.addUser("ada@example.com", "ada", authsvc.RoleUser)
+	team := decode[Team](t, h.do(http.MethodPost, "/api/admin/teams", h.adminToken, map[string]any{"name": "devs"}))
+	h.store.mu.Lock()
+	h.store.members[team.ID] = map[uuid.UUID]authsvc.TeamMember{ada.ID: {UserID: ada.ID, Username: "ada", Role: authsvc.RoleMember, FromLDAP: true}}
+	h.store.mu.Unlock()
+	path := "/api/admin/teams/" + team.ID.String() + "/members"
+	if got := decode[TeamMemberPage](t, h.do(http.MethodGet, path, h.adminToken, nil)); len(got.Members) != 1 || !got.Members[0].FromLDAP {
+		t.Fatalf("members = %+v, want ada from LDAP", got.Members)
+	}
+	h.do(http.MethodPut, path+"/"+ada.ID.String(), h.adminToken, map[string]any{"role": "maintainer"})
+	if got := decode[TeamMemberPage](t, h.do(http.MethodGet, path, h.adminToken, nil)); got.Members[0].FromLDAP {
+		t.Fatal("still from LDAP after an admin's PUT")
 	}
 }

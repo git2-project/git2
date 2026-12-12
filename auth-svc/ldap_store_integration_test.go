@@ -173,6 +173,10 @@ func TestPostgresLDAP(t *testing.T) {
 	if r, _, _ := roleIn(leads, ada); r != RoleMaintainer {
 		t.Fatalf("leads: %s, want maintainer", r)
 	}
+	// The member list says which memberships the sync keeps.
+	if ms, err := store.ListTeamMembers(ctx, leads.ID, "", 10); err != nil || len(ms) != 1 || !ms[0].FromLDAP {
+		t.Fatalf("leads members = %+v, %v; want ada from LDAP", ms, err)
+	}
 	// A partial group list (only devs was read) removes and lowers nothing.
 	if err := store.SyncLDAPTeams(ctx, ada.ID, []string{devsDN}, false); err != nil {
 		t.Fatal(err)
