@@ -72,6 +72,7 @@ Every PR adds its lines under `## [Unreleased]`: one line per change, starting w
 - deps: `github.com/go-ldap/ldap/v3` v3.4.15
 
 ### Changed
+- auth-svc: `TestOIDCOff` checks where start sends the browser while OIDC is off (`/sign-in?sso_error=failed`, or Admin's sign-in page for an `/admin` return path) and that no flow begins (#97 review)
 - deps: git2-codeplane `v0.4.0` → `v0.5.0` in `go.mod`, for the merge request RPCs; nothing calls them yet (#78)
 - contracts: `git.v1` and `events.v1` references pinned to git2-codeplane `v0.5.0`; `events.v1` is unchanged, and the RPCs that were already there changed only in comments (page tokens are encoded, not encrypted) (#78)
 - deps: git2-codeplane `v0.1.0` → `v0.4.0` in `go.mod`, for the code-browsing RPCs; the gateway is unchanged (#57)
