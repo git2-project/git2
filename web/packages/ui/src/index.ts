@@ -8,6 +8,7 @@ export * from "./icons";
 export { Logo } from "./Logo";
 export { RegisterPage } from "./RegisterPage";
 export { RequireAuth } from "./RequireAuth";
+export { SignInCallbackPage } from "./SignInCallbackPage";
 export { SignInPage } from "./SignInPage";
 export { initTheme, setTheme, storedTheme, systemTheme } from "./theme";
 export type { Theme } from "./theme";
