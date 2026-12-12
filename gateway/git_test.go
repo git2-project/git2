@@ -579,7 +579,6 @@ func TestLFSRoutes(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, oidPath, nil)
 		req.RemoteAddr = "203.0.113.7:51234"
 		req.Host = "evil.example"
-		req.TLS = nil // plain HTTP behind a TLS proxy
 		for k, v := range hdr {
 			req.Header.Set(k, v)
 		}
@@ -590,6 +589,21 @@ func TestLFSRoutes(t *testing.T) {
 		}
 		if want := "https://git.example.com/deniz/api.git"; g.gitSvc.calls()[0].Header.Get(headerRepoURL) != want {
 			t.Fatalf("repo url = %q, want %q from GIT2_EXTERNAL_URL", g.gitSvc.calls()[0].Header.Get(headerRepoURL), want)
+		}
+	})
+
+	t.Run("lfs needs the external url", func(t *testing.T) {
+		g := newGitFixture(t)
+		svc, _ := url.Parse(g.gitSvc.srv.URL)
+		g.fixture = newFixture(t, func(d *Deps) {
+			d.Git = &GitDeps{Creds: g.creds, Repos: g.repos, Limiter: NewSignInLimiter(d.Redis), GitSvc: svc}
+		})
+		rec := g.do(t, http.MethodGet, oidPath, read)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("status %d, want 503 without GIT2_EXTERNAL_URL", rec.Code)
+		}
+		if n := len(g.gitSvc.calls()); n != 0 {
+			t.Fatalf("git-svc got %d requests", n)
 		}
 	})
 

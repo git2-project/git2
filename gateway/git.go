@@ -72,7 +72,7 @@ type GitDeps struct {
 	GitSvc  *url.URL // git-svc's Smart HTTP port
 	// ExternalURL is the address users type (GIT2_EXTERNAL_URL). LFS batch
 	// hrefs are built from it so a TLS proxy in front of the gateway still
-	// gets https. Nil falls back to the connection (loopback lab).
+	// gets https. Nil: LFS answers 503.
 	ExternalURL *url.URL
 	// Level reports the caller's role on the repository ("read", "write" or
 	// "maintain"). Nil uses the owner-only rule. An error, or an empty
@@ -262,7 +262,13 @@ func (h *gitHandler) serve(w http.ResponseWriter, r *http.Request) {
 
 	fwd := gitFwd{user: user.ID, role: role}
 	if kind != routeGit {
-		fwd.repoURL = clientRepoURL(h.deps.ExternalURL, r, gp)
+		repoURL, err := clientRepoURL(h.deps.ExternalURL, gp)
+		if err != nil {
+			slog.Error("gateway: lfs repo url", "request_id", requestID(r.Context()), "err", err)
+			gitError(w, http.StatusServiceUnavailable, "service unavailable, try again")
+			return
+		}
+		fwd.repoURL = repoURL
 	}
 	out := r.Clone(context.WithValue(r.Context(), gitFwdKey{}, fwd))
 	out.URL.Path = "/" + id.String() + ".git/" + gp.service
@@ -284,19 +290,14 @@ func ownerRole(userID, ownerID uuid.UUID, scopes []authsvc.Scope) (string, error
 }
 
 // clientRepoURL is the repository address git-svc puts into LFS batch
-// hrefs. Prefer ExternalURL (the same host clone URLs use) so a TLS proxy
-// in front of the gateway still yields https. Without it, fall back to the
-// connection; never to a Host header alone when ExternalURL is set.
-func clientRepoURL(base *url.URL, r *http.Request, gp gitPath) string {
-	path := "/" + gp.owner + "/" + gp.repo + ".git"
-	if base != nil && base.Scheme != "" && base.Host != "" {
-		return base.Scheme + "://" + base.Host + path
+// hrefs. It is GIT2_EXTERNAL_URL plus the owner and repo, the same host as
+// clone URLs. A TLS proxy in front of the gateway still yields https. The
+// client's Host header is never used.
+func clientRepoURL(base *url.URL, gp gitPath) (string, error) {
+	if base == nil || base.Scheme == "" || base.Host == "" {
+		return "", errors.New("GIT2_EXTERNAL_URL is required for Git LFS")
 	}
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-	return scheme + "://" + r.Host + path
+	return base.Scheme + "://" + base.Host + "/" + gp.owner + "/" + gp.repo + ".git", nil
 }
 
 // batchUpload reports whether a batch body asks to upload. Invalid JSON is

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -173,11 +172,7 @@ func run(ctx context.Context, cfg *config.Config) error {
 	// Liveness. Readiness stays /healthz; git2#111 makes that report Postgres
 	// and Redis. A liveness probe on /healthz would then restart the pod
 	// during a database outage.
-	r.Get("/livez", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, "ok\n")
-	})
+	r.Get("/livez", livez)
 	r.Route("/api", func(r chi.Router) {
 		auth.Mount(r)
 		admin.Mount(r)

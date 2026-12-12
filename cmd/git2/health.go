@@ -8,6 +8,14 @@ import (
 	"time"
 )
 
+// livez answers 200 while the process is serving. A liveness probe must not
+// use /healthz once that path reports Postgres or Redis.
+func livez(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, "ok\n")
+}
+
 // probeHealth exits 0 when this process answers /healthz. Compose uses it
 // as the healthcheck: the git2 image is distroless and has no wget.
 func probeHealth() int {
